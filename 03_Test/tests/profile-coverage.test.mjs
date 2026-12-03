@@ -1,0 +1,12 @@
+import assert from 'node:assert/strict';
+import {profileCoverage} from '../app/profile-coverage.ts';
+const p=(n,step=1,start='2027-01-01T00:00:00Z')=>({settings:{step},profiles:Array.from({length:n},(_,i)=>({profile:'Base',timestamp:new Date(Date.parse(start)+i*step*3600000).toISOString().slice(0,19).replace('T',' ')}))});
+assert.equal(profileCoverage(p(24))[0].hours,24);assert.equal(profileCoverage(p(24))[0].ok,false);
+assert.equal(profileCoverage(p(8760))[0].ok,true);
+assert.equal(profileCoverage(p(17520,.5))[0].hours,8760);assert.equal(profileCoverage(p(17520,.5))[0].ok,true);
+assert.equal(profileCoverage(p(8760,.5))[0].ok,false,'8760 rows do not necessarily represent 8760 hours');
+assert.equal(profileCoverage(p(8784,1,'2028-01-01T00:00:00Z'))[0].leap,true);
+const gaps=p(8760);gaps.profiles[100].timestamp=gaps.profiles[99].timestamp;assert.equal(profileCoverage(gaps)[0].gaps,true);assert.equal(profileCoverage(gaps)[0].ok,false);
+const short=p(24);short.profiles[0].timestamp='';assert.equal(profileCoverage(short)[0].missing,true);
+const repeated=p(8760);repeated.profile_patterns=[{profile:'Base',rows:p(24).profiles}];assert.equal(profileCoverage(repeated)[0].sourceHours,24);
+console.log('Coverage checks passed: hours vs rows, short/year/leap profiles, duplicate timestamps, original-pattern trace.');
