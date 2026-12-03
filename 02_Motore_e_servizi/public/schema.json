@@ -1,0 +1,1506 @@
+{
+  "version": 2,
+  "groups": {
+    "Project": [
+      [
+        "name",
+        "New project",
+        "Project name",
+        "text",
+        "Project identifier."
+      ],
+      [
+        "system",
+        "Grid connected",
+        "System type",
+        "choice",
+        "Off-grid removes grid imports and exports.",
+        [
+          "Grid connected",
+          "Off-grid"
+        ]
+      ],
+      [
+        "objective",
+        "Max NPV",
+        "Objective",
+        "choice",
+        "Max NPV and Max IRR compare incremental project flows against a simulated BAU. IRR includes monetized unserved energy; its financial variant is shown separately. Multi-objective compares two or three selected goals.",
+        [
+          "Max NPV",
+          "Max IRR",
+          "Max load served",
+          "Multi-objective"
+        ]
+      ],
+      [
+        "use_bau",
+        false,
+        "Compare with BAU",
+        "bool",
+        "Optional fixed baseline; identical demand, tariffs and blackout calendar."
+      ],
+      [
+        "study",
+        "Simulate",
+        "Study",
+        "choice",
+        "Optimize searches only components marked Optimize. Selected sizes can then be changed without another search.",
+        [
+          "Simulate",
+          "Optimize"
+        ]
+      ],
+      [
+        "life",
+        20,
+        "Economic life",
+        "years",
+        "One row per year in Years. Each row explicitly selects its load profile."
+      ],
+      [
+        "step",
+        1,
+        "Time step (hours)",
+        "hours",
+        "Hours per interval: 1 = 60 minutes; 0.5 = 30 minutes; 0.25 = 15 minutes. Timestamp marks the start of the interval."
+      ],
+      [
+        "period_mode",
+        "Full year",
+        "Profile treatment",
+        "choice",
+        "Full year requires a complete year. Annualize sample explicitly scales energy and costs by 8760/sample hours.",
+        [
+          "Full year",
+          "Annualize sample"
+        ]
+      ],
+      [
+        "load_margin",
+        0,
+        "Load margin",
+        "%",
+        "Fixed conservative uplift: provided load \u00d7 (1 + margin/100), once in every year; no compounding."
+      ],
+      [
+        "revenue_mode",
+        "Export only",
+        "Revenue model",
+        "choice",
+        "Export only: self-consumption is avoided cost. Retail and export: served energy is also billed to users.",
+        [
+          "Export only",
+          "Retail and export"
+        ]
+      ],
+      [
+        "base_currency",
+        "USD",
+        "Cost currency",
+        "ISO code",
+        "All costs, tariffs and budgets use this currency. Initial BoQ rates are unvalidated ADV USD reference quotes."
+      ],
+      [
+        "display_currency",
+        "USD",
+        "Report currency",
+        "ISO code",
+        "BoQ display currency only. Conversion does not change the physical design."
+      ],
+      [
+        "fx_rate",
+        1,
+        "Currency conversion rate",
+        "ratio",
+        "How many report-currency units equal 1 cost-currency unit. Example only: if 1 USD = 0.90 EUR, enter 0.90. This converts BoQ display totals, not project costs or tariffs."
+      ],
+      [
+        "fx_date",
+        "",
+        "Date of the exchange rate",
+        "date",
+        "Date on which this exchange rate was quoted, in YYYY-MM-DD format. Filled automatically by the ECB button; enter it only for a manual rate."
+      ],
+      [
+        "fx_source",
+        "Same currency",
+        "Where the exchange rate comes from",
+        "text",
+        "ECB reference feed, or the name/link of the source used for a manual exchange rate. This records the origin of the conversion; it is not a model parameter."
+      ],
+      [
+        "unserved_cost",
+        5,
+        "Unserved energy cost",
+        "currency/kWh",
+        "Applied to project and BAU cash flows. Zero is allowed. Separate continuity constraints still apply."
+      ],
+      [
+        "max_unserved_pct",
+        0,
+        "Maximum total unserved energy",
+        "%",
+        "Maximum percentage of total demanded kWh not served over the simulated horizon. Applies to either objective and system type only when its checkbox is enabled. This is an energy share, not instantaneous power. Disable the checkbox for no maximum."
+      ],
+      [
+        "export_limit",
+        0,
+        "Export limit",
+        "kW",
+        "Zero disables exports. Always zero in off-grid operation."
+      ],
+      [
+        "grid_mode",
+        "Always available",
+        "Grid availability",
+        "choice",
+        "Always available: no outage column is needed. Profile: use supplied 0/1 values. Random: use the explicit total outage hours per period.",
+        [
+          "Always available",
+          "Profile",
+          "Random"
+        ]
+      ],
+      [
+        "outage_period",
+        "weekly",
+        "Outage period",
+        "choice",
+        "Random outage total per ISO week/day/month; partial periods receive the same specified quota.",
+        [
+          "daily",
+          "weekly",
+          "monthly"
+        ]
+      ],
+      [
+        "outage_seed",
+        42,
+        "Outage seed",
+        "integer",
+        "Repeatable random event durations and positions. Same scenario used for BAU and project."
+      ],
+      [
+        "prices",
+        "Constant",
+        "Electricity prices",
+        "choice",
+        "Constant: enter one purchase price and, when exports are enabled, one selling price. Profile: supply prices for each interval. No monetary value is inferred.",
+        [
+          "Profile",
+          "Constant"
+        ]
+      ],
+      [
+        "buy_price",
+        0,
+        "Purchase price",
+        "currency/kWh",
+        "Explicit input; zero means free electricity, not missing data."
+      ],
+      [
+        "sell_price",
+        0,
+        "Export price",
+        "currency/kWh",
+        "Only exported electricity uses this tariff."
+      ],
+      [
+        "grant_other",
+        0,
+        "Grant on remaining project costs",
+        "%",
+        "One upfront percentage on gross BoQ costs outside the PV, BESS, PCS, diesel and distribution cost bases. It is added to the separate component grants below, without applying two grants to the same cost. It reduces net initial investment, not gross CAPEX, O&M or sizing budgets."
+      ],
+      [
+        "community_contribution",
+        0,
+        "Community contribution",
+        "currency",
+        "Upfront funding amount in the cost currency, additional to all grants. Net initial investment = gross BoQ CAPEX minus component grants minus the grant on remaining costs minus this contribution. Total funding cannot exceed gross CAPEX."
+      ],
+      [
+        "inputs_reviewed",
+        false,
+        "Inputs reviewed",
+        "bool",
+        "Confirm all technical defaults, ADV reference quotes and profiles before running."
+      ],
+      [
+        "investment_mode",
+        "Detailed BoQ",
+        "Investment estimate method",
+        "choice",
+        "Choose complete component costs for preliminary NPV and LCOE, or enable the detailed BoQ for itemized equipment, quantities and taxes.",
+        [
+          "Preliminary component costs",
+          "Detailed BoQ"
+        ]
+      ],
+      [
+        "capex_pv",
+        null,
+        "Installed PV cost",
+        "currency/kWp",
+        "All-in installed cost of PV modules, mounting, inverters and installation per kWp. Do not enter those items again separately."
+      ],
+      [
+        "capex_battery",
+        null,
+        "Installed BESS energy cost",
+        "currency/kWh",
+        "Installed battery storage, BMS and accessories per kWh. Include PCS here only if its separate cost below is explicitly set to zero."
+      ],
+      [
+        "capex_power",
+        null,
+        "Battery PCS cost",
+        "currency/kW",
+        "Separate installed battery power converter cost per kW. Enter 0 if already included in the BESS energy cost."
+      ],
+      [
+        "capex_diesel",
+        null,
+        "Installed diesel generator cost",
+        "currency/kW",
+        "Complete installed generator cost per continuous electrical kW, including its accessories and installation. This estimate does not require kVA or individual BoQ items."
+      ],
+      [
+        "capex_grid",
+        null,
+        "Grid connection and distribution investment",
+        "currency",
+        "One total investment amount for the grid connection and any included distribution network. Off-grid, this is the included distribution network only. Enter 0 explicitly if no new investment is needed."
+      ],
+      [
+        "capex_other",
+        0,
+        "Other initial investment",
+        "currency",
+        "One additional amount for initial costs not already included in the component estimates, such as engineering, civil works, logistics or taxes. Enter 0 for none; avoid counting the same cost twice."
+      ]
+    ],
+    "Supply": [
+      [
+        "pv_mode",
+        "AC factor",
+        "PV input",
+        "choice",
+        "AC factor already includes all losses. Irradiance uses POA W/m\u00b2 \u00d7 PR / 1000.",
+        [
+          "AC factor",
+          "Irradiance",
+          "No PV"
+        ]
+      ],
+      [
+        "pv_pr",
+        0.85,
+        "PV performance ratio",
+        "0\u20131",
+        "ADV Supply B11. Applied ONLY to irradiance input; never applied again to PVGIS AC production."
+      ],
+      [
+        "dod",
+        0.8,
+        "Battery maximum DoD",
+        "0\u20131",
+        "ADV Supply B12. Technical minimum SOC = 1 \u2212 DoD."
+      ],
+      [
+        "rte",
+        0.9,
+        "Battery round-trip efficiency",
+        "0\u20131",
+        "ADV Supply B13. Charge and discharge efficiencies each equal SQRT(RTE); loss only on battery flows."
+      ],
+      [
+        "distribution_loss",
+        0.04,
+        "Distribution loss ratio",
+        "0\u20131",
+        "ADV Supply B14 definition: additional loss = end-user demand \u00d7 ratio; bus demand = end-user demand \u00d7 (1 + ratio)."
+      ],
+      [
+        "connections",
+        0,
+        "Design connections",
+        "connections",
+        "ADV Supply B15. Infrastructure quantity; enter design number explicitly, independent of annual energy shares."
+      ],
+      [
+        "poles",
+        0,
+        "Electric poles",
+        "poles",
+        "ADV Supply B16; feeds BoQ LV poles and accessories."
+      ],
+      [
+        "main_line",
+        0,
+        "Main line length",
+        "m",
+        "ADV Supply B17; feeds cable, installation and streetlight quantities."
+      ],
+      [
+        "branch_line",
+        0,
+        "Secondary line length",
+        "m",
+        "ADV Supply B18; feeds cable and installation quantities."
+      ],
+      [
+        "c_rate",
+        0.5,
+        "Battery C-rate",
+        "1/h",
+        "Used to derive power when Power mode is C-rate."
+      ],
+      [
+        "power_mode",
+        "C-rate",
+        "Battery power mode",
+        "choice",
+        "C-rate links kW to kWh. Independent allows a separate selected PCS power.",
+        [
+          "C-rate",
+          "Independent"
+        ]
+      ],
+      [
+        "initial_soc",
+        50,
+        "Initial SOC",
+        "%",
+        "Applied once at the start; end SOC carries across intervals and selected yearly profiles."
+      ],
+      [
+        "reserve",
+        0,
+        "Blackout reserve",
+        "kWh stored",
+        "Stored energy protected above minimum SOC with grid and before a demand-triggered diesel start; released during startup and service. Also sets the optional diesel reserve recharge target."
+      ],
+      [
+        "dispatch_order",
+        "battery,grid,diesel",
+        "Residual dispatch order",
+        "text",
+        "PV always first. With grid, enter each of battery,grid,diesel once. Outage operation uses the separate diesel and BESS controls."
+      ],
+      [
+        "use_battery_grid",
+        true,
+        "Battery discharge with grid",
+        "bool",
+        "Subject to the reserve and dispatch order."
+      ],
+      [
+        "diesel_mode",
+        "Backup",
+        "Diesel mode",
+        "choice",
+        "Backup only during outages; Dispatchable follows the residual order with grid.",
+        [
+          "Backup",
+          "Dispatchable"
+        ]
+      ],
+      [
+        "startup_hours",
+        1,
+        "Diesel startup delay",
+        "h",
+        "Exact elapsed delay, with no rounding to the input time step. A 5-minute delay in an hourly profile is solved as 5 minutes of startup followed by 55 minutes of service. Power is assumed constant within each input interval."
+      ],
+      [
+        "diesel_pf",
+        0.8,
+        "Diesel power factor",
+        "0\u20131",
+        "Converts selected continuous kW to kVA for ADV BoQ; does not increase electrical output."
+      ],
+      [
+        "priority_mode",
+        "None",
+        "Priority load",
+        "choice",
+        "Priority is contained in the supplied total. The same conservative margin applies.",
+        [
+          "None",
+          "All",
+          "Profile"
+        ]
+      ],
+      [
+        "priority_unserved_pct",
+        0,
+        "Maximum priority unserved energy",
+        "%",
+        "Maximum percentage of priority demanded kWh not served over the simulated horizon, only when enabled. Deficits are assigned to non-priority demand first. This limit is independent of the total-energy maximum."
+      ],
+      [
+        "grid_emissions",
+        0,
+        "Grid emission factor",
+        "kgCO2/kWh",
+        "Zero disables this contribution; not evidence of carbon-free electricity."
+      ],
+      [
+        "diesel_emissions",
+        0,
+        "Diesel emission factor",
+        "kgCO2/litre",
+        "Fuel use \u00d7 factor; no embodied emissions."
+      ],
+      [
+        "diesel_start_trigger",
+        "At outage start",
+        "Diesel start command",
+        "choice",
+        "At outage start requests the generator immediately. When needed checks, at each interval boundary, whether PV and battery above the protected reserve can cover the entire interval. Once ready, the generator remains available until the grid returns.",
+        [
+          "At outage start",
+          "When needed"
+        ]
+      ],
+      [
+        "startup_load_scope",
+        "All load",
+        "Loads supplied during startup",
+        "choice",
+        "All load keeps the full demand connected. Priority load only disconnects non-priority demand during startup; PV and BESS supply the priority demand. All unserved energy is reported and valued. Define priority loads below.",
+        [
+          "All load",
+          "Priority load only"
+        ]
+      ],
+      [
+        "battery_running_scope",
+        "All load",
+        "Battery coverage after diesel startup",
+        "choice",
+        "Choose which residual loads the BESS may supply after the generator is ready. Priority is allocated to PV and earlier sources first. Disabled preserves the BESS for future starts.",
+        [
+          "All load",
+          "Priority load only",
+          "Disabled"
+        ]
+      ],
+      [
+        "outage_dispatch_order",
+        "Battery, then Diesel",
+        "Dispatch order after diesel startup",
+        "choice",
+        "PV serves demand first. This order supplies the residual load during outages once the generator is ready.",
+        [
+          "Battery, then Diesel",
+          "Diesel, then Battery"
+        ]
+      ],
+      [
+        "diesel_charge_battery",
+        false,
+        "Allow diesel to recharge BESS",
+        "bool",
+        "During outages, after serving the load, spare diesel and PCS power may recharge the BESS. No simultaneous charge and discharge within a phase. Generation, fuel, costs and emissions include this energy."
+      ],
+      [
+        "diesel_charge_target",
+        "Blackout reserve",
+        "Diesel recharge target",
+        "choice",
+        "Blackout reserve means technical minimum SOC plus the selected stored reserve, capped at battery capacity. Full battery means 100% SOC. PV may continue charging above the diesel target.",
+        [
+          "Blackout reserve",
+          "Full battery"
+        ]
+      ],
+      [
+        "limit_unserved",
+        true,
+        "Set a maximum for total unserved energy",
+        "bool",
+        "When off, total unserved energy is still reported and valued, but no maximum is imposed. When on, 0% requires every kWh of demand to be served."
+      ],
+      [
+        "limit_priority_unserved",
+        true,
+        "Set a maximum for priority unserved energy",
+        "bool",
+        "Independent of the total-load limit. When off, no priority-energy maximum is imposed; priority demand and shortages are still tracked."
+      ],
+      [
+        "initial_soc_mode",
+        "Fixed percentage",
+        "Initial battery state",
+        "choice",
+        "Fixed percentage uses the entered SOC. Minimum plus reserve recalculates the initial stored energy for every candidate as technical minimum plus the selected reserve; the BAU has no additional project reserve.",
+        [
+          "Fixed percentage",
+          "Minimum plus reserve"
+        ]
+      ],
+      [
+        "annual_state_mode",
+        "Continuous",
+        "State between economic years",
+        "choice",
+        "Continuous carries the final battery SOC and generator state into the next economic year. Repeat initial state restarts each selected annual profile from its initial condition, matching a representative-year calculation. The supplied blackout calendar and annual prices remain explicit.",
+        [
+          "Continuous",
+          "Repeat initial state"
+        ]
+      ],
+      [
+        "reserve_design_enforced",
+        false,
+        "Guarantee reserve at peak critical load",
+        "bool",
+        "Require stored reserve and BESS power sufficient for the maximum critical demand plus the extra margin during the diesel startup delay, assuming zero PV. Also verify the actual reserve at the start of every blackout. This is separate from energy-not-served limits."
+      ],
+      [
+        "reserve_extra_power_kW",
+        0,
+        "Extra critical power for reserve sizing",
+        "kW",
+        "Additional conservative AC power above the critical-load peak. It changes required BESS power and minimum stored startup reserve; it does not add consumption to the supplied load profile."
+      ]
+    ],
+    "PVGIS": [
+      [
+        "latitude",
+        null,
+        "Latitude",
+        "degrees",
+        "South is negative; sent only when you request PVGIS."
+      ],
+      [
+        "longitude",
+        null,
+        "Longitude",
+        "degrees",
+        "East is positive."
+      ],
+      [
+        "tilt",
+        30,
+        "Tilt",
+        "degrees",
+        "Inclination from horizontal."
+      ],
+      [
+        "azimuth",
+        0,
+        "Azimuth",
+        "degrees",
+        "PVGIS convention: 0 south; \u00b1180 north; \u221290 east; +90 west."
+      ],
+      [
+        "loss",
+        14,
+        "PVGIS system losses",
+        "%",
+        "Included in returned AC production. No second PR is applied."
+      ],
+      [
+        "weather_year",
+        2023,
+        "Weather year",
+        "year",
+        "One explicit source year; availability depends on database/location."
+      ],
+      [
+        "database",
+        "PVGIS-SARAH3",
+        "PVGIS database",
+        "choice",
+        "Source is recorded; no silent fallback.",
+        [
+          "PVGIS-SARAH3",
+          "PVGIS-ERA5",
+          "PVGIS-NSRDB"
+        ]
+      ],
+      [
+        "utc_offset",
+        0,
+        "Local standard UTC offset",
+        "h",
+        "UTC timestamps shifted to local standard time. No daylight-saving changes."
+      ],
+      [
+        "leap_day",
+        "Stop",
+        "Missing 29 February",
+        "choice",
+        "Stop or explicitly reuse 28 February. No unrecorded filling.",
+        [
+          "Stop",
+          "Use 28 February"
+        ]
+      ]
+    ],
+    "GA": [
+      [
+        "population",
+        28,
+        "Population",
+        "candidates",
+        "More candidates explore more combinations; slower."
+      ],
+      [
+        "generations",
+        18,
+        "Generations",
+        "iterations",
+        "More generations may improve the best found design; no global-optimum certificate."
+      ],
+      [
+        "elite",
+        2,
+        "Elite",
+        "candidates",
+        "Best designs carried unchanged."
+      ],
+      [
+        "mutation",
+        0.14,
+        "Mutation probability",
+        "0\u20131",
+        "Probability of changing each optimized capacity."
+      ],
+      [
+        "tournament",
+        3,
+        "Tournament size",
+        "candidates",
+        "Parent selection compares this many candidates."
+      ],
+      [
+        "seed",
+        42,
+        "GA seed",
+        "integer",
+        "Same input, version and seed reproduce the search."
+      ],
+      [
+        "search_method",
+        "Fast search",
+        "Search method",
+        "choice",
+        "Complete search checks every allowed size combination. Genetic algorithm uses a bounded search; in multi-objective mode it uses NSGA-II. Fast search is available for single-objective studies.",
+        [
+          "Genetic algorithm",
+          "Fast search",
+          "Complete search"
+        ]
+      ],
+      [
+        "fast_evaluations",
+        100,
+        "Maximum simulated designs per solution",
+        "designs",
+        "Fast search stops at this limit or the generation limit. Rejected budget proposals do not consume simulations."
+      ],
+      [
+        "budget_policy",
+        "Best objective",
+        "How to use the budget",
+        "choice",
+        "Best objective maximizes the selected KPI within the budget. Use available budget prioritizes budget utilization after service and reserve targets; the KPI breaks ties. Without-budget results always use the selected KPI. Multi-objective mode uses the budget as a hard constraint and does not prioritize spending it.",
+        [
+          "Best objective",
+          "Use available budget"
+        ]
+      ],
+      [
+        "pv_size_step",
+        1,
+        "PV size step",
+        "kWp",
+        "Allowed capacities are minimum + n \u00d7 step, without exceeding the technical maximum. Only optimized independent capacities use this step."
+      ],
+      [
+        "battery_size_step",
+        1,
+        "BESS energy size step",
+        "kWh",
+        "Allowed capacities are minimum + n \u00d7 step, without exceeding the technical maximum. Only optimized independent capacities use this step."
+      ],
+      [
+        "power_size_step",
+        1,
+        "PCS size step",
+        "kW",
+        "Allowed capacities are minimum + n \u00d7 step, without exceeding the technical maximum. Only optimized independent capacities use this step."
+      ],
+      [
+        "diesel_size_step",
+        1,
+        "Diesel size step",
+        "kW",
+        "Allowed capacities are minimum + n \u00d7 step, without exceeding the technical maximum. Only optimized independent capacities use this step."
+      ],
+      [
+        "grid_size_step",
+        1,
+        "Grid import size step",
+        "kW",
+        "Allowed capacities are minimum + n \u00d7 step, without exceeding the technical maximum. Only optimized independent capacities use this step."
+      ],
+      [
+        "ga_max_evaluations",
+        60,
+        "GA maximum simulated designs",
+        "integer",
+        "Hard limit per solution. Repeated designs reuse cached results. Smaller limits reduce runtime but explore less."
+      ],
+      [
+        "ga_stall_generations",
+        3,
+        "Stop after generations without improvement",
+        "integer",
+        "0 disables this stopping rule. Counts generations without an improvement in the actual feasibility/budget/objective ranking."
+      ]
+    ],
+    "BoQ inputs": [
+      [
+        "container_units",
+        1,
+        "Plant containers",
+        "units",
+        "Explicit quantity; original ADV formula is undefined above 250 kWp."
+      ],
+      [
+        "fence_length",
+        180,
+        "Fence length",
+        "m",
+        "ADV used (30 + 60) \u00d7 2. Explicit site input here."
+      ],
+      [
+        "mv_poles",
+        0,
+        "MV poles",
+        "units",
+        "Additional MV network."
+      ],
+      [
+        "mv_line",
+        0,
+        "MV line length",
+        "m",
+        "Additional MV cable."
+      ],
+      [
+        "stepup",
+        0,
+        "Step-up transformers",
+        "units",
+        "Explicit quantity."
+      ],
+      [
+        "stepdown",
+        0,
+        "Step-down transformers",
+        "units",
+        "Explicit quantity."
+      ],
+      [
+        "shs",
+        0,
+        "Separate solar home systems",
+        "units",
+        "Outside the simulated microgrid; BoQ only, no invented demand or production."
+      ],
+      [
+        "streetlight_spacing",
+        40,
+        "Streetlight spacing",
+        "m",
+        "ADV quantity = main line length / spacing, not rounded."
+      ],
+      [
+        "pv_spares",
+        2,
+        "PV spare modules",
+        "% of kWp",
+        "ADV quantity = PV capacity \u00d7 percentage."
+      ],
+      [
+        "meter_spares",
+        10,
+        "Spare meters",
+        "% of connections",
+        "Rounded to nearest integer, as ADV."
+      ],
+      [
+        "logistics",
+        15,
+        "Logistics",
+        "%",
+        "ADV subtotal basis; see BoQ formulas."
+      ],
+      [
+        "duties",
+        20,
+        "Import duties",
+        "%",
+        "ADV selective item basis; see BoQ formulas."
+      ],
+      [
+        "vat",
+        18,
+        "VAT",
+        "%",
+        "ADV selective item basis. Reference assumption, not jurisdiction-specific tax advice."
+      ],
+      [
+        "epc",
+        15,
+        "EPC mark-up",
+        "%",
+        "ADV basis excludes logistics. Formula retained and visible."
+      ],
+      [
+        "shipping_capacity",
+        200,
+        "Shipping quantity scale",
+        "kWp",
+        "ADV shipping = 1 + ROUND(PV / scale, 0)."
+      ]
+    ],
+    "Operating costs": [
+      [
+        "om_mode",
+        "Component percentages",
+        "O&M model",
+        "choice",
+        "Choose one to avoid double counting. ADV itemized costs exclude the arbitrary 5% diesel estimate; actual dispatch supplies fuel.",
+        [
+          "Component percentages",
+          "ADV itemized"
+        ]
+      ],
+      [
+        "watchmen",
+        0,
+        "Watchmen",
+        "people",
+        "Annual staffing input."
+      ],
+      [
+        "watchman_salary",
+        0,
+        "Watchman salary",
+        "currency/year",
+        "Annual cost per person."
+      ],
+      [
+        "technicians",
+        0,
+        "Plant technicians",
+        "people",
+        "Annual staffing input."
+      ],
+      [
+        "technician_salary",
+        0,
+        "Technician salary",
+        "currency/year",
+        "Annual cost per person."
+      ],
+      [
+        "linemen",
+        0,
+        "Linemen",
+        "people",
+        "Annual staffing input."
+      ],
+      [
+        "lineman_salary",
+        0,
+        "Lineman salary",
+        "currency/year",
+        "Annual cost per person."
+      ],
+      [
+        "monitoring_fixed",
+        140,
+        "Monitoring minimum fee",
+        "currency/year",
+        "ADV reference amount, review currency and quote."
+      ],
+      [
+        "monitoring_threshold",
+        108,
+        "Monitoring threshold",
+        "kWp",
+        "ADV: fixed fee below threshold, per-kWp fee otherwise."
+      ],
+      [
+        "monitoring_per_kw",
+        1.3,
+        "Monitoring per-kWp fee",
+        "currency/kWp/year",
+        "ADV reference rate."
+      ],
+      [
+        "repairs_pct",
+        0.5,
+        "Consumables and repairs",
+        "% of gross BoQ",
+        "Annual base before O&M multiplier."
+      ],
+      [
+        "billing_pct",
+        1,
+        "Billing transaction cost",
+        "% of retail revenue",
+        "Applied to actual current-year retail revenue, not a fixed future-year cell."
+      ]
+    ],
+    "Existing assets": [
+      [
+        "retain_bau_sizes",
+        false,
+        "Keep BAU sizes in the studied project",
+        "bool",
+        "Explicit project-specific choice. Optimized sizes are additional to the reference. A fixed size is the final installed total, so existing equipment is never added twice. Initial component costs and grants apply only to new capacity."
+      ],
+      [
+        "existing_pv_blackout_project",
+        true,
+        "Existing PV operates during project blackouts",
+        "bool",
+        "Confirm that the retained existing array can operate with the proposed islanded system."
+      ],
+      [
+        "existing_pv_blackout_bau",
+        false,
+        "Existing PV operates during BAU blackouts",
+        "bool",
+        "Grid-tied PV usually stops when the grid is unavailable. Confirm the actual baseline configuration."
+      ],
+      [
+        "bau_cost_mode",
+        "Estimate from project costs",
+        "Existing-asset lifecycle cost method",
+        "choice",
+        "Independent amounts do not use new equipment prices. The estimate option retains earlier percentage calculations.",
+        [
+          "Independent amounts",
+          "Estimate from project costs"
+        ]
+      ],
+      [
+        "bau_om_pv",
+        0,
+        "Solar PV \u00b7 Annual O&M",
+        "currency/year",
+        "Existing-asset amount in the cost currency. Applies in BAU; retained PV costs also apply in the proposed project. Initial historical purchases are excluded."
+      ],
+      [
+        "bau_om_battery",
+        0,
+        "BESS energy \u00b7 Annual O&M",
+        "currency/year",
+        "Existing-asset amount in the cost currency. Applies in BAU; retained PV costs also apply in the proposed project. Initial historical purchases are excluded."
+      ],
+      [
+        "bau_om_power",
+        0,
+        "PCS \u00b7 Annual O&M",
+        "currency/year",
+        "Existing-asset amount in the cost currency. Applies in BAU; retained PV costs also apply in the proposed project. Initial historical purchases are excluded."
+      ],
+      [
+        "bau_om_diesel",
+        0,
+        "Diesel generator \u00b7 Annual O&M",
+        "currency/year",
+        "Existing-asset amount in the cost currency. Applies in BAU; retained PV costs also apply in the proposed project. Initial historical purchases are excluded."
+      ],
+      [
+        "bau_om_grid",
+        0,
+        "Grid connection \u00b7 Annual O&M",
+        "currency/year",
+        "Existing-asset amount in the cost currency. Applies in BAU; retained PV costs also apply in the proposed project. Initial historical purchases are excluded."
+      ],
+      [
+        "bau_replacement_pv",
+        0,
+        "Solar PV \u00b7 Replacement cost",
+        "currency",
+        "Existing-asset amount in the cost currency. Applies in BAU; retained PV costs also apply in the proposed project. Initial historical purchases are excluded."
+      ],
+      [
+        "bau_replacement_battery",
+        0,
+        "BESS energy \u00b7 Replacement cost",
+        "currency",
+        "Existing-asset amount in the cost currency. Applies in BAU; retained PV costs also apply in the proposed project. Initial historical purchases are excluded."
+      ],
+      [
+        "bau_replacement_power",
+        0,
+        "PCS \u00b7 Replacement cost",
+        "currency",
+        "Existing-asset amount in the cost currency. Applies in BAU; retained PV costs also apply in the proposed project. Initial historical purchases are excluded."
+      ],
+      [
+        "bau_replacement_diesel",
+        0,
+        "Diesel generator \u00b7 Replacement cost",
+        "currency",
+        "Existing-asset amount in the cost currency. Applies in BAU; retained PV costs also apply in the proposed project. Initial historical purchases are excluded."
+      ],
+      [
+        "bau_replacement_grid",
+        0,
+        "Grid connection \u00b7 Replacement cost",
+        "currency",
+        "Existing-asset amount in the cost currency. Applies in BAU; retained PV costs also apply in the proposed project. Initial historical purchases are excluded."
+      ],
+      [
+        "bau_residual_pv",
+        0,
+        "Solar PV \u00b7 End-of-study residual value",
+        "currency",
+        "Existing-asset amount in the cost currency. Applies in BAU; retained PV costs also apply in the proposed project. Initial historical purchases are excluded."
+      ],
+      [
+        "bau_residual_battery",
+        0,
+        "BESS energy \u00b7 End-of-study residual value",
+        "currency",
+        "Existing-asset amount in the cost currency. Applies in BAU; retained PV costs also apply in the proposed project. Initial historical purchases are excluded."
+      ],
+      [
+        "bau_residual_power",
+        0,
+        "PCS \u00b7 End-of-study residual value",
+        "currency",
+        "Existing-asset amount in the cost currency. Applies in BAU; retained PV costs also apply in the proposed project. Initial historical purchases are excluded."
+      ],
+      [
+        "bau_residual_diesel",
+        0,
+        "Diesel generator \u00b7 End-of-study residual value",
+        "currency",
+        "Existing-asset amount in the cost currency. Applies in BAU; retained PV costs also apply in the proposed project. Initial historical purchases are excluded."
+      ],
+      [
+        "bau_residual_grid",
+        0,
+        "Grid connection \u00b7 End-of-study residual value",
+        "currency",
+        "Existing-asset amount in the cost currency. Applies in BAU; retained PV costs also apply in the proposed project. Initial historical purchases are excluded."
+      ]
+    ]
+  },
+  "boq_items": [
+    {
+      "row": 15,
+      "code": "A.1.1",
+      "label": "Feasibility studies and licensing",
+      "unit": "ls",
+      "rate": 17000,
+      "source": "ADV BoQ!F15",
+      "formula": "Entered unit price"
+    },
+    {
+      "row": 16,
+      "code": "A.1.2",
+      "label": "Detailed engineering",
+      "unit": "ls",
+      "rate": 10000,
+      "source": "ADV BoQ!F16",
+      "formula": "Entered unit price"
+    },
+    {
+      "row": 21,
+      "code": "A.2.1",
+      "label": "Supply and installation of photovoltaic modules , according to the design and drawings of the project. These must be properly protected with anti-theft screws.",
+      "unit": "kW",
+      "rate": 220,
+      "source": "ADV BoQ!F21",
+      "formula": "Entered unit price"
+    },
+    {
+      "row": 22,
+      "code": "A.2.2",
+      "label": "Supply and installation of mounting structures for PV modules",
+      "unit": "kW",
+      "rate": 480,
+      "source": "ADV BoQ!F22",
+      "formula": "Entered unit price"
+    },
+    {
+      "row": 23,
+      "code": "A.2.3",
+      "label": "Supply and installation of inverters for photovoltaic panels according to the project and technical specifications presented ",
+      "unit": "kW",
+      "rate": 120,
+      "source": "ADV BoQ!F23",
+      "formula": "Entered unit price"
+    },
+    {
+      "row": 24,
+      "code": "A.2.4",
+      "label": "Supply and installation of Battery Management System according to project and technical specifications presented ",
+      "unit": "ls",
+      "rate": 10000,
+      "source": "ADV BoQ!F24",
+      "formula": "Entered unit price"
+    },
+    {
+      "row": 25,
+      "code": "A.2.5",
+      "label": "Supply and installation of Lithium Batteries and their accessories (connection cables) according to the project and technical specifications presented ",
+      "unit": "kWh",
+      "rate": 350,
+      "source": "ADV BoQ!F25",
+      "formula": "Entered unit price"
+    },
+    {
+      "row": 26,
+      "code": "A.2.6",
+      "label": "Supply and installation of pre-assembled 40 ft container container with distribution boards, equipped with the switchgear, protections, insulationg and a/c system as specified in the project. ",
+      "unit": "ls",
+      "rate": 20000,
+      "source": "ADV BoQ!F26",
+      "formula": "Entered unit price"
+    },
+    {
+      "row": 27,
+      "code": "A.2.7",
+      "label": "Execution of all the wirings, earthing and electrical connections between the various equipment of the plant, using appropriate cables specified in the project.",
+      "unit": "ls",
+      "rate": 12000,
+      "source": "ADV BoQ!F27",
+      "formula": "Entered unit price"
+    },
+    {
+      "row": 28,
+      "code": "A.2.8",
+      "label": "Supply and assembly of a diesel generator set for backup service, including all accessories for its proper operation.",
+      "unit": "kVA",
+      "rate": 200,
+      "source": "ADV BoQ!F28",
+      "formula": "Entered unit price"
+    },
+    {
+      "row": 30,
+      "code": "A.2.9",
+      "label": "Battery PCS (zero when included in battery rate)",
+      "unit": "kW",
+      "rate": 0,
+      "source": "Additional explicit item",
+      "formula": "Entered unit price"
+    },
+    {
+      "row": 33,
+      "code": "A.3.1",
+      "label": "Land clearing and access road preparation",
+      "unit": "ls",
+      "rate": 8000,
+      "source": "ADV BoQ!F33",
+      "formula": "Entered unit price"
+    },
+    {
+      "row": 34,
+      "code": "A.3.2",
+      "label": "Supply and installation of fencing and external lighting along the fence of the photovoltaic generator area according to ToR specifications",
+      "unit": "m",
+      "rate": 88,
+      "source": "ADV BoQ!F34",
+      "formula": "Entered unit price"
+    },
+    {
+      "row": 35,
+      "code": "A.3.3",
+      "label": "Toilet/office building building with local materials or preassembled container",
+      "unit": "ls",
+      "rate": 7000,
+      "source": "ADV BoQ!F35",
+      "formula": "Entered unit price"
+    },
+    {
+      "row": 36,
+      "code": "A.3.4",
+      "label": "Provision of fire estinguishers, first aid box and safey equipment",
+      "unit": "ls",
+      "rate": 5000,
+      "source": "ADV BoQ!F36",
+      "formula": "Entered unit price"
+    },
+    {
+      "row": 37,
+      "code": "A.3.5",
+      "label": "Supply and Installation of a Remote Monitoring/Supervision and Operation Unit, with all equipment and applications of international standards, including CCTV, as proposed.",
+      "unit": "ls",
+      "rate": 9500,
+      "source": "ADV BoQ!F37",
+      "formula": "Entered unit price"
+    },
+    {
+      "row": 43,
+      "code": "B.1.1",
+      "label": "Overhead line stakeout and users mapping",
+      "unit": "ls",
+      "rate": 2500,
+      "source": "ADV BoQ!F43",
+      "formula": "Entered unit price"
+    },
+    {
+      "row": 44,
+      "code": "B.1.2",
+      "label": "Drawings and plans",
+      "unit": "ls",
+      "rate": 4500,
+      "source": "ADV BoQ!F44",
+      "formula": "Entered unit price"
+    },
+    {
+      "row": 50,
+      "code": "B.2.1",
+      "label": "Supply of wooden poles for MV lines",
+      "unit": "n",
+      "rate": 320,
+      "source": "ADV BoQ!F50",
+      "formula": "Entered unit price"
+    },
+    {
+      "row": 51,
+      "code": "B.2.2",
+      "label": "Supply of wooden poles for main  and secondary LV lines",
+      "unit": "n",
+      "rate": 188,
+      "source": "ADV BoQ!F51",
+      "formula": "Entered unit price"
+    },
+    {
+      "row": 52,
+      "code": "B.2.3",
+      "label": "Supply of cable ferret MV Line",
+      "unit": "m",
+      "rate": 0.4760999999999999,
+      "source": "ADV BoQ!F52",
+      "formula": "=0.414*(1+0.15)"
+    },
+    {
+      "row": 53,
+      "code": "B.2.4",
+      "label": "Supply  of cable 3x70mmq Main Line",
+      "unit": "m",
+      "rate": 3.0929249999999997,
+      "source": "ADV BoQ!F53",
+      "formula": "=((2.197+3.182)/2)*(1+0.15)"
+    },
+    {
+      "row": 54,
+      "code": "B.2.5",
+      "label": "Supply  of cable 3x35mmq Secondary branches",
+      "unit": "m",
+      "rate": 1.9273999999999998,
+      "source": "ADV BoQ!F54",
+      "formula": "=1.676*(1+0.15)"
+    },
+    {
+      "row": 55,
+      "code": "B.2.6",
+      "label": "Supply and installation of Step-up transformer 0.4kV/20,0kV (including supporting structures and electric boards)",
+      "unit": "n",
+      "rate": 12360,
+      "source": "ADV BoQ!F55",
+      "formula": "=(6000+4300)*(1+0.2)"
+    },
+    {
+      "row": 56,
+      "code": "B.2.7",
+      "label": "Supply and installation of Step-down Transformers 20,0kV/0,4kV (including supporting structures and electric boards)",
+      "unit": "n",
+      "rate": 12360,
+      "source": "ADV BoQ!F56",
+      "formula": "=(6000+4300)*(1+0.2)"
+    },
+    {
+      "row": 57,
+      "code": "B.2.8",
+      "label": "Supply of MV accessories (stays, protections, rods, earthing) per pole",
+      "unit": "n",
+      "rate": 480,
+      "source": "ADV BoQ!F57",
+      "formula": "=5*80*(1+0.2)"
+    },
+    {
+      "row": 58,
+      "code": "B.2.9",
+      "label": "Supply of LV accessories (stays, protections, rods, earthing) per pole",
+      "unit": "n",
+      "rate": 158.4,
+      "source": "ADV BoQ!F58",
+      "formula": "=3.3*40*(1+0.2)"
+    },
+    {
+      "row": 59,
+      "code": "B.2.10",
+      "label": "Grid installation",
+      "unit": "m",
+      "rate": 8.4,
+      "source": "ADV BoQ!F59",
+      "formula": "=7*(1+0.2)"
+    },
+    {
+      "row": 64,
+      "code": "B.3.1",
+      "label": "Users' house wiring, including earthing and safety equipment as per Technical Specifications",
+      "unit": "n",
+      "rate": 100,
+      "source": "ADV BoQ!F64",
+      "formula": "Entered unit price"
+    },
+    {
+      "row": 65,
+      "code": "B.3.2",
+      "label": "Supply of Smart meters PAYG",
+      "unit": "n",
+      "rate": 50,
+      "source": "ADV BoQ!F65",
+      "formula": "Entered unit price"
+    },
+    {
+      "row": 66,
+      "code": "B.3.3",
+      "label": "Meters' base station and billing communication system",
+      "unit": "ls",
+      "rate": 5000,
+      "source": "ADV BoQ!F66",
+      "formula": "Entered unit price"
+    },
+    {
+      "row": 67,
+      "code": "B.3.4",
+      "label": "Supply and installation of top-pole boxes and connection cables",
+      "unit": "n",
+      "rate": 60.16,
+      "source": "ADV BoQ!F67",
+      "formula": "=(40*0.27*1.2)+28+16*1.2"
+    },
+    {
+      "row": 68,
+      "code": "B.3.5",
+      "label": "Supply and installation of LED streetlights",
+      "unit": "n",
+      "rate": 150,
+      "source": "ADV BoQ!F68",
+      "formula": "Entered unit price"
+    },
+    {
+      "row": 69,
+      "code": "B.3.6",
+      "label": "Solar Home Systems for left-out population - 50W",
+      "unit": "n",
+      "rate": 120,
+      "source": "ADV BoQ!F69",
+      "formula": "Entered unit price"
+    },
+    {
+      "row": 75,
+      "code": "C.1.1",
+      "label": "Photovoltaic modules - 2%",
+      "unit": "kW",
+      "rate": 220,
+      "source": "ADV BoQ!F75",
+      "formula": "=F21"
+    },
+    {
+      "row": 76,
+      "code": "C.1.2",
+      "label": "Smart meters - 10 %",
+      "unit": "n",
+      "rate": 100,
+      "source": "ADV BoQ!F76",
+      "formula": "=F64"
+    },
+    {
+      "row": 77,
+      "code": "C.1.3",
+      "label": "Toolbox, ancillaries spare parts",
+      "unit": "ls",
+      "rate": 2000,
+      "source": "ADV BoQ!F77",
+      "formula": "Entered unit price"
+    },
+    {
+      "row": 81,
+      "code": "C.2.1",
+      "label": "O&M Logsheets, Manuals, As Built drawings",
+      "unit": "ls",
+      "rate": 4000,
+      "source": "ADV BoQ!F81",
+      "formula": "Entered unit price"
+    },
+    {
+      "row": 82,
+      "code": "C.2.2",
+      "label": "Field commissioning, document preparations and training of 4 local operators",
+      "unit": "ls",
+      "rate": 5000,
+      "source": "ADV BoQ!F82",
+      "formula": "Entered unit price"
+    },
+    {
+      "row": 86,
+      "code": "D.1.1",
+      "label": "Shipping of containers",
+      "unit": "ls",
+      "rate": 20000,
+      "source": "ADV BoQ!F86",
+      "formula": "Entered unit price"
+    }
+  ],
+  "component_names": [
+    "PV",
+    "BESS energy",
+    "BESS power",
+    "Diesel",
+    "Grid import"
+  ],
+  "component_keys": [
+    "pv",
+    "battery",
+    "power",
+    "diesel",
+    "grid"
+  ],
+  "year_columns": [
+    "Year",
+    "Profile",
+    "Households",
+    "Businesses",
+    "Anchor loads",
+    "Household share %",
+    "Business share %",
+    "Anchor share %",
+    "Discount %",
+    "Grid price factor",
+    "Export price factor",
+    "Diesel price / litre",
+    "Diesel kWh / litre",
+    "Household tariff",
+    "Business tariff",
+    "Anchor tariff",
+    "Household connection fee",
+    "Business connection fee",
+    "Anchor connection fee",
+    "Capacity revenue / year",
+    "O&M factor",
+    "Replacement factor",
+    "Unserved cost factor"
+  ]
+}

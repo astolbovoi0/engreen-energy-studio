@@ -1,0 +1,13 @@
+{
+  "default_mode": "Detailed BoQ",
+  "preliminary_mode": "Preliminary component costs",
+  "fields": [
+    {"key":"capex_pv","component":"pv","label":"Installed PV cost","unit":"currency/kWp","default":null,"help":"All-in installed cost of PV modules, mounting, inverters and installation per kWp. Do not enter those items again separately."},
+    {"key":"capex_battery","component":"battery","label":"Installed BESS energy cost","unit":"currency/kWh","default":null,"help":"Installed battery storage, BMS and accessories per kWh. Include PCS here only if its separate cost below is explicitly set to zero."},
+    {"key":"capex_power","component":"power","label":"Battery PCS cost","unit":"currency/kW","default":null,"help":"Separate installed battery power converter cost per kW. Enter 0 if already included in the BESS energy cost."},
+    {"key":"capex_diesel","component":"diesel","label":"Installed diesel generator cost","unit":"currency/kW","default":null,"help":"Complete installed generator cost per continuous electrical kW, including its accessories and installation. This estimate does not require kVA or individual BoQ items."},
+    {"key":"capex_grid","component":"grid","label":"Grid connection and distribution investment","unit":"currency","default":null,"help":"One total investment amount for the grid connection and any included distribution network. Off-grid, this is the included distribution network only. Enter 0 explicitly if no new investment is needed."},
+    {"key":"capex_other","component":"other","label":"Other initial investment","unit":"currency","default":0,"help":"One additional amount for initial costs not already included in the component estimates, such as engineering, civil works, logistics or taxes. Enter 0 for none; avoid counting the same cost twice."}
+  ],
+  "detail_neutral": {"container_units":0,"fence_length":0,"mv_poles":0,"mv_line":0,"stepup":0,"stepdown":0,"shs":0,"pv_spares":0,"meter_spares":0,"logistics":0,"duties":0,"vat":0,"epc":0,"shipping_capacity":1,"connections":0,"poles":0,"main_line":0,"branch_line":0,"streetlight_spacing":1,"diesel_pf":1}
+}

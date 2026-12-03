@@ -1,0 +1,267 @@
+# Engreen Energy Studio — calculation guide
+
+## Define the system before entering its inputs
+
+In Project setup choose Grid connected or Off-grid, then include Solar PV, Battery storage (BESS) and/or Diesel generator. New projects start with these three technologies unchecked; grid supply follows the connection choice. Excluded equipment does not require capacities, fuel data, efficiencies or prices. Battery selection includes its power/PCS; C-rate and independent power remain available. An enabled BAU has its own equipment selection and may include diesel even when the project does not.
+
+Optional details are Demand categories, Additional annual revenue, Export electricity to the grid, Distribution network and connections, Additional project costs, and Emissions assessment. With categories off, only total demand is used; no user counts or shares are invented. Additional annual payments are zero when excluded. With export off, no selling price or export limit is required and surplus is stored within the available battery limits or curtailed. With distribution off, demand is evaluated at its connection point without additional distribution losses or network costs. Additional project costs enables the detailed ADV items; selected generation and storage equipment costs remain required. Enter an explicit zero for an active item already included in another quote.
+
+Selections control navigation, inputs, profile columns, BoQ rates, scenario variables and required-field checks. A missing common annual value produces one message, while genuinely different annual values keep separate checks. The displayed dispatch order contains only included sources; PV always serves load first. Without grid supply, battery precedes diesel when included and available.
+
+The public system_options.json file declares every selection-to-input and BoQ relationship. Both the website and system_config.py use these rules. Unchecking equipment retains entered editor values; the calculation copy sets excluded sizes, ranges, costs and contributions to zero, using neutral constants only in unused denominators. A scenario change or selected-size override cannot silently re-enable an excluded component. Include it in Project setup first. For projects with explicit selection, the lump-sum BMS item applies only to a positive battery capacity.
+
+The exported Excel report includes System setup with the same selections. Rerun after changing them; changing a selection alone does not create updated results. Neutral excluded inputs remain visible in the report. Project JSON also retains inactive editor values. Legacy files without explicit selection retain their original engine semantics; importing them into the site preserves existing economic details and derives the initial component list from the declared sizes/ranges for review in Project setup.
+
+## Repeat a day or short profile
+
+Load profiles accepts one complete day: 24 hourly, 48 half-hourly or 96 quarter-hourly rows. Multiple whole-day patterns are supported too. Set template to one day adjusts the template row count to the chosen step. A single-column CSV with load_kW or load_kWh is accepted.
+
+Repeat a day or short profile offers One full year or Custom number of days (1–366). Select a supplied profile and a local start time. The start is derived from supplied timestamps when available, otherwise it must be entered. Existing timestamps must be complete and consecutive; gaps and duplicates are rejected. If all timestamps are absent, they are created from the explicit start and time step. Every source row requires load data; kW and kWh must agree when both are supplied.
+
+Output rows = days × 24 / step_hours. Source row = output interval index modulo pattern row count. Interval kW/kWh are copied, never multiplied. The final cycle is truncated as needed. A complete year follows the actual calendar from the chosen start and contains 8,760 or 8,784 hours. A 29 February start needs another date in full-year mode.
+
+Load and priority load only leaves solar production, grid availability and prices to be completed separately. All supplied columns repeats those too; a repeated solar day has no seasonal variability. Retrieve PVGIS after expanding demand for a seasonal annual production series. Random blackouts are generated on the expanded calendar at run time.
+
+Stored battery energy carries across every interval and every repeated day. There is no daily SOC reset. All generated intervals are simulated; Years continues to select each economic year's profile. Custom shorter periods require explicit annualization: annual energy and variable costs = simulated totals × 8760 / simulated hours. A full year uses factor 1. There is no second multiplication by the copy count.
+
+Annual profile check is always visible. It counts rows × time step, compares against 8,760 hours and flags short profiles for review or repetition. A valid 8,784-hour leap year is identified separately. Gaps or duplicate timestamps prevent a complete-year indication even when row hours total 8,760. An explicitly annualized sample remains labelled as a sample. After expansion both original-pattern hours and generated hours are shown.
+
+The original pattern is retained in project JSON and the exported Profile patterns worksheet. Profiles contains the actual expanded inputs. Methodology sources record the dates, duration, repeated columns and annualization factor. Repeating again uses the saved original pattern. Restore original pattern restores those rows and the earlier temporal treatment, replacing any edits to expanded rows. A new profile upload replaces the dataset and clears earlier repetition records.
+
+## Guided setup and required inputs
+
+Back and Continue guide the study. Continue validates the current page; shortcuts to later setup pages also check earlier pages. Go to field opens the relevant page, annual category or 100-row profile segment and focuses the input. PV, BAU, grid and GA pages depend on the selected study. Earlier pages remain editable.
+
+Blank is not zero. New projects do not infer demand, location, prices, capacities or spending limits. Deselect absent components in Project setup. Enter 0 explicitly for an active cost item you want to exclude. Choose None, Separate or Shared for budgets and supply the applicable amounts. ADV reference quotes are not applied to new projects. Imported values are preserved.
+
+The only offered missing-input defaults are a 1-hour step, 90% BESS round-trip efficiency, 50% initial SOC and 0.5 C-rate. Each requires an explicit Use default click. Efficiency is displayed as a percentage and stored as a fraction (90% = 0.90). Accepted suggestions and their timestamps are retained in project JSON and Excel source metadata. Other visible operating assumptions must be reviewed before running; they are not offered as substitutes for missing inputs.
+
+Location and UTC offset are required for a PVGIS request, not when an existing production profile is supplied. Retrieved AC production already includes PVGIS losses; no second PR is applied.
+
+Review & run summarizes the study. Check all inputs validates scenario-specific requirements and invokes the shared engine's validator. Editing inputs invalidates the previous confirmation. Confirm the assumptions, then simulate or optimize. Validation itself does not run an optimization.
+
+Only mathematically inactive fields receive neutral engine placeholders: unused size ranges, disabled BAU sizes and off-grid grid capacity are zero; unused constant tariffs are zero when profile prices apply; absent-battery efficiency and C-rate are 1 with 100% initial SOC; absent-diesel price is 0 with yield 1; unused retail tariffs are zero. These are not assumptions for active equipment. Preparation does not alter the entered project. Inputs activated by a scenario must be provided too.
+
+Configure the project on the site. Excel is optional: it records inputs, native calculation formulas and the three result views. No generative AI is used during data import, sizing, dispatch or financial calculations.
+
+## Workflow
+
+1. **Project:** choose Grid connected or Off-grid, economic life, interval duration, objective and optional BAU. `Use my sizes` simulates entered capacities; `Optimize sizes` searches only components marked Optimize.
+2. **Load profiles:** enter rows directly, paste a table, or import Excel/CSV. Creating blank intervals creates dates only. A missing load is never invented. A file import replaces the profile dataset; pasting or creating a new profile adds a separately named profile.
+3. **Years:** select the profile for every economic year, user counts, category energy shares and annual economic inputs. Repeat a profile name to repeat its supplied data. Use different supplied profiles for growth.
+4. **Supply / Components / Scenarios / BoQ:** review physical rules, fixed sizes or ranges, grants, costs, budgets and outages. New-project equipment prices are blank and must be entered explicitly. The calculation currency is the default for entered prices and budgets. Optional source currencies let equipment purchases, local revenues, operating costs and budgets use different currencies. Labels always show the currency of the entered amount; changing a label does not rewrite it.
+5. In **Review & run**, select **Check all inputs**, confirm the assumptions, then calculate. Results are not created from incomplete data.
+6. **Energy:** compare Suggested and Selected sizes. Edit any selected capacity to run a fixed-size resimulation. This updates Energy, Business Plan and BoQ together. It does not perform a new optimization. Budget and continuity failures remain visible. Accept the selected design when satisfied.
+7. Inspect interval results and charts, edit chart window/title/colours, and download JPEG or full dispatch CSV. Export Excel if wanted. Save a project JSON or a new local snapshot to retain the project. Browser snapshots are local to that browser; exported files are portable.
+
+## Input conventions
+
+Navigation groups the work into Project & goals, Demand & users, Energy system, Costs & scenarios, Advanced settings and Results. The overview links directly to the task you want to change.
+
+In Annual assumptions, one value applies to all years by default. `Set values by year` opens individual values for that parameter only. Imported annual differences stay intact. Turning customization off explicitly applies the Year 1 value to all years.
+
+## General scenarios and sensitivity
+
+Every scenario has a name, enabled flag, budget/outage controls and a list of variable/value changes from the base project. Unspecified values are inherited. Supported changes cover operating rules, tariffs, reliability targets, component sizes/ranges/grants/O&M, BoQ prices and quantities, GA settings, and annual users/profiles/economic values. Each enabled scenario is evaluated independently using its resolved input set; BAU is recomputed consistently for that set.
+
+Annual changes can apply to all years or to one economic year. Specific-year changes take precedence regardless of list order. Duplicate changes to the exact same target are rejected. For expansion select a previously supplied load-profile ID; no load is derived from changing user counts.
+
+The sensitivity generator creates one visible scenario per explicit value of one variable. It copies the selected source scenario, replaces that variable and retains its other changes. It does not silently create a Cartesian product. Multiple variables can instead be edited together within any named scenario. Generated cases must be reviewed before running.
+
+Time-step, economic horizon, base currency and raw PVGIS request parameters are project-level inputs, not scenario overrides: changing those requires preparing the corresponding data explicitly. The PVGIS request is retained on the site. Existing supplied production/profile data, not speculative new weather data, feed the simulations.
+
+The Excel report has a visible Scenario changes record and, when needed, Scenario inputs containing each case's resolved values. Output formulas link to the correct case values. The three output views remain Energy, Business Plan and BoQ. The base assumptions are not overwritten by a scenario.
+
+## Profile and annual-input details
+
+- `Time step (hours)`: 1 = 60 minutes, 0.5 = 30 minutes, 0.25 = 15 minutes.
+- Timestamp: `YYYY-MM-DD HH:MM`, interval **start**, local standard time without daylight-saving shifts. Rows for each profile must be chronological, equally spaced and unique. No automatic compression of gaps.
+- Supply average power `load_kW` **or** interval energy `load_kWh`. `kWh = kW × step_hours`. If both are filled, they must agree. Use decimal points when pasting CSV/TSV.
+- Each profile has an explicit name. `Full year` requires exactly a complete calendar-anniversary year, including leap-day hours when applicable. `Annualize sample` must be selected explicitly for shorter profiles: annual energy/costs = simulated sample totals × 8760/sample_hours. This scaling is not a chronological annual reliability simulation.
+- The same profile can be selected for all economic years. It is not expanded from user counts. Supplied annual profiles determine growth. The fixed conservative margin is applied once in every year: adjusted load = supplied load × (1 + margin/100), with no compounding.
+- Households, businesses and anchor-load counts are explicit annual inputs. Energy shares must total 100% each year. Category load = adjusted total load × share/100. A positive share with zero users stops validation. These are allocated shares, not separately measured category profiles.
+- Annual price/O&M/replacement/unserved multipliers refer **directly to the base value**, not to the previous year. For a cumulative 3% path, enter 1, 1.03, 1.0609, etc. Discount rates are year-specific and compound instead.
+- Priority load is part of total demand, never additional. It cannot exceed total demand.
+
+## PV, grid and diesel
+
+AC-factor mode: PV_kW = installed_kWp × factor. Irradiance mode: PV_kW = installed_kWp × plane-of-array irradiance_W_m2 / 1000 × PR. This is a simplified constant-PR conversion, not a detailed inverter or module-temperature model.
+
+The optional PVGIS request uses the official JRC v5.3 series API, 1 kWp crystalline-silicon fixed system and the user’s coordinates, tilt, azimuth, weather year, database and losses. `P/1000` is the AC production factor. PVGIS losses are already included: no second PR. UTC hourly samples are assigned to their containing hour, shifted using the selected fixed UTC offset, matched by month/day/hour and averaged over each target interval. Sub-hourly intervals reuse hourly means; they do not create measured sub-hourly variability. A missing leap day stops the request unless the user explicitly chooses the 28-February rule. Request details and retrieval date are saved.
+
+Grid availability is either supplied 0/1 or a seeded random calendar. Random mode assigns exactly the requested number of unavailable intervals per day/ISO week/month, with random event lengths and positions. A partial period gets the same quota; an impossible quota stops the run. Same seed/year gives the same calendar for a given scenario, shared by BAU and project. Different quotas are separate random realizations, not necessarily nested outages.
+
+Off-grid always has zero grid import and export. All model PV is assumed island-capable; grid-forming hardware, protection and synchronisation are not assessed.
+
+Diesel output is limited by continuous kW. BoQ kVA = kW / power factor. Startup delay is exact elapsed time, independent of the input time step. A 5-minute delay inside an hourly interval is solved as 5 minutes of startup followed by 55 minutes of service; a longer delay carries into following rows. Powers are assumed constant within each input row and reported as interval averages. SOC is updated sequentially. Choose an immediate start at each outage or a demand-triggered start: at the row boundary, PV and BESS above the protected reserve must be able to cover the entire row, otherwise startup begins. Once ready, diesel stays available until the grid returns. Off-grid has one continuous event. Startup may supply all load or priority load only; intentional non-priority shedding remains visible in unserved energy, reliability targets and costs. After startup choose battery coverage (all, priority only, or disabled) and battery/diesel priority. Optional diesel recharge is load-first, uses spare generator and PCS power, respects charge efficiency and targets either the technical SOC floor plus reserve or full capacity. There is no charging while discharging within a phase. The average row can show both when discharge during startup precedes charging during service. Total diesel output, fuel, cost and emissions include recharge. This does not automatically size a startup reserve or change the initial SOC. These remain explicit inputs. The same controls apply to BAU and project, with their respective physical sizes. Backup mode permits diesel only without grid; Dispatchable permits the selected residual dispatch order with grid. Fuel litres = generated kWh / electrical yield_kWh_per_litre. Fuel cost = litres × annual price_per_litre. No no-load consumption, minimum output, startup fuel or nonlinear fuel curve is represented.
+
+## Dispatch and storage, every interval
+
+1. Bus demand = adjusted end-user demand × (1 + distribution loss ratio), matching the ADV definition of an additional load-side loss.
+2. PV serves bus demand first. Surplus charges the battery, then exports within the grid export limit, then is curtailed.
+3. Remaining load follows the specified order of battery/grid/diesel when the grid is available. In a blackout the selected startup and service controls apply. There is no knowledge of the next blackout or future prices.
+4. Unserved end-user demand = remaining bus deficit / (1 + loss ratio). Non-priority demand is shed first.
+5. Charge/discharge efficiency = square root of round-trip efficiency. SOC_next = SOC_start + charge_kW × dt × efficiency − discharge_kW × dt / efficiency. Initial SOC is used once. SOC carries across every interval and economic-year boundary.
+
+Technical floor = battery_kWh × (1 − DoD). With grid, the protected floor is min(capacity, technical floor + reserve_kWh). During startup and diesel service it is the technical floor; before a demand-triggered start the reserve remains protected: **all** stored energy above it can be discharged. A reserve is a discharge restriction, not a promise that energy will be available; PV-only charging may not replenish it. The reserve is stored DC energy; useful AC output is reduced by discharge efficiency and the kW limit. Charge and discharge cannot occur simultaneously within one phase.
+
+C-rate mode: battery power_kW = capacity_kWh × C-rate. Independent mode uses the entered power. In the results, power can also be explicitly overridden. No temperature, cycle degradation or equipment catalogue is modeled.
+
+## BoQ, grants and budgets
+
+The ADV item structure, quantities and selective tax bases are preserved in the BoQ formulas. User-approved corrections:
+
+- Spare meters use the meter unit price (ADV row 65), not the internal wiring price.
+- Container count is an explicit input; the ADV incomplete capacity IF could return zero from 250 kWp upward.
+
+An optional PCS line is added separately. Set its rate to zero only if the battery quote already includes it. Fixed/lump-sum items and the ADV shipping rule `1 + ROUND(PV_kWp/shipping_capacity,0)` are retained; review their applicability even for a zero-PV design. Streetlights retain main-line-length/spacing without integer rounding. EPC retains the ADV base excluding logistics. These are visible conventions, not engineering sizing certificates.
+
+Gross asset cost bases: PV = items 21+22+23+75; battery = 24+25; PCS = 30; diesel = 28; distribution = subtotals 46+60+70. Other cost = total minus these bases. Component grants apply to those gross bases; the other-items grant applies to the remainder. Net initial investment = gross BoQ − grants − community contribution. Funding cannot exceed investment. Grants do not reduce physical quantities, O&M bases or budget consumption.
+
+Separate budgets constrain direct PV and battery+PCS costs. Shared budget constrains the entire gross BoQ, including infrastructure/taxes. Budgets are maxima, not compulsory spending. Over-budget GA candidates are excluded. Manual designs may exceed the budget, but are clearly flagged.
+
+Currencies have three explicit roles. **Input currency** is the currency of each entered equipment quote, tariff, fuel price, operating amount, BAU amount, contribution or investment budget. **Calculation currency** is the common currency used for project and BAU cash flows, budget checks, NPV and LCOE. **Reporting currency** is used by the dashboards, financial and scenario comparisons, Pareto monetary axes and Excel outputs. Projects without source-currency assignments retain their earlier single-currency input behavior.
+
+For each foreign input currency, enter a positive fixed rate in the form **1 input-currency unit = X calculation-currency units**, with its date and source or manual planning assumption. Conversion takes place exactly once, after scenario overrides are resolved and before financial calculation. Original source amounts and assignments remain in the saved project. Normalized calculation records contain no active foreign-currency assignments, so reusing them cannot convert the prices twice. Imported tariff values are preserved at import; their header currency must match the configured purchase or revenue source currency. Saved repeating-profile patterns retain coherent tariff units as well.
+
+Reporting uses **1 calculation-currency unit = X reporting-currency units**. Monetary inputs and outputs in the exported formula workbook are consistently converted to the chosen reporting currency, including BAU, budgets, NPV, LCOE, cash flows and price columns. The **Currency assumptions** worksheet records the source amounts and rates. Reimported report inputs are already in the reporting currency and are not converted again. Energy, capacities, percentages, discount factors and IRR are not scaled. The raw project JSON preserves the calculation basis and original entered amounts.
+
+Rates are fixed assumptions for the entire economic horizon; the model does not forecast exchange-rate movements or transaction spreads. Changing a currency label preserves its entered numbers and requires review. Changing the calculation currency invalidates source rates recorded for a different pair. Changing reporting assumptions requires recalculation before the new displayed results can be used. For identical calculation/reporting currencies the rate is 1 and no date/source is needed. The ECB button retrieves official reference rates and computes a cross rate from EUR quotes; unsupported currencies require manual assumptions. ECB reference rates are not transaction prices.
+
+## Financial model
+
+DF_0 = 1; DF_t = DF_(t−1) / (1 + discount_rate_t/100).
+
+Cash_t = retail sales + connection fees + export revenue + capacity revenue − grid purchases − diesel fuel − O&M − unserved-energy cost − replacement + residual value.
+
+NPV = −net initial investment + sum(Cash_t × DF_t).
+
+When BAU is enabled, the objective NPV is project NPV − BAU NPV; absolute values are also shown. BAU uses fixed capacities, the same total demand/calendar/tariffs and an explicit initial CAPEX (zero for sunk investment). It is resimulated for consistency in each scenario.
+
+`Export only`: self-consumption is an avoided cost, not a sale. `Retail and export`: actual served energy is allocated to categories and billed at their annual tariffs; positive increments in user counts generate connection fees. Year-one counts are all considered new connections. Capacity revenue is an explicit annual input.
+
+O&M is either gross component asset bases × annual percentages or the ADV itemized staffing/monitoring/repair/billing calculation; the two are not added together. Each component can have one explicit replacement year (0 = none). Replacement = gross asset base × replacement percentage × year multiplier. A replacement is a financial event only; battery ageing/recommissioning is not simulated.
+
+Residual value = gross asset base × residual percentage, received in the final economic year and discounted from that year. It is **not** automatically prorated from remaining useful life. The percentage is an explicit assumption, and refers to gross replacement value, not the grant-reduced cost.
+
+LCOE_full = [gross initial CAPEX + sum((technical OPEX + replacement − residual) × DF)] / sum(served end-user kWh × DF). LCOE_net replaces only initial CAPEX with net investment. Revenues and the monetary valuation of unserved energy are excluded from LCOE; actual unserved kWh reduce its denominator. Unserved-energy cost is included in NPV for both project and BAU.
+
+ADV corrections beyond BoQ: the initial investment occurs at year zero (not inside Excel NPV); one explicit discount path replaces inconsistent fixed rates; the LCOE discounts costs and served energy separately; diesel fuel comes from dispatch instead of an arbitrary percentage; billing is based on the current year. The dispatch is chronological and applies battery efficiency only to battery flows.
+
+## Genetic algorithm
+
+An individual is a vector of component capacities within the input ranges. Fixed/unselected components remain fixed; linked battery power follows C-rate. A seeded first population includes boundary combinations and random candidates. Every candidate receives the same scenario calendar. Duplicate designs are cached.
+
+For each candidate: calculate BoQ and budget validity → simulate every supplied annual profile chronologically → calculate annual financials and NPV → rank. `Max NPV` first minimizes continuity-target violation, then maximizes NPV. If no design is feasible it returns the least violation found with a warning. Violation is the sum of total and priority kWh exceeding their allowed limits; these can overlap when priority equals all load. `Max load served` minimizes total unserved kWh first, then discounted technical cost (NPC). This is a lexicographic order, not an undisclosed penalty tariff.
+
+Tournament selection chooses parents; arithmetic crossover mixes their capacities; mutation replaces a gene with a new random value; elites survive unchanged. Repeat for the specified generations. The log reports best-so-far NPV and number of unique evaluated designs, so an unchanged NPV does not mean no alternatives were tested. Population/generations trade runtime for search coverage. There is no certificate of global optimality. Use repeated seeds or an independent comparison for design assurance.
+
+## Traceability and limits
+
+The source viewer exposes `model.py` (validation, dispatch, BoQ, finances, GA), `project_io.py` (imports and official data retrieval) and `reports.py` (Excel formulas/charts). JSON records retain inputs and provenance; Excel retains profiles, assumptions and formulas. Editing selected-size cells recalculates in Excel. Structural changes such as adding years/scenarios, changing profile mappings or dispatch order require a new site run.
+
+This is an interval energy/economic model, not a transient electrical or protection study. The best found design is not a guaranteed optimum. Annualised samples do not prove year-round continuity. Large multi-year/multi-scenario calculations and full formula Excel exports require browser memory/time; Excel's row limit is checked before export. Full dispatch CSV and JSON remain available. No AI calls or external upload of load data occurs: PVGIS receives location/PV settings, ECB receives currency codes. The browser loads its Python runtime from the Pyodide CDN.
+
+Official sources: [JRC PVGIS API](https://joint-research-centre.ec.europa.eu/photovoltaic-geographical-information-system-pvgis/using-pvgis-5/api-non-interactive-service_en), [ECB reference rates](https://www.ecb.europa.eu/stats/policy_and_exchange_rates/euro_reference_exchange_rates/html/index.en.html).
+
+## Opening and saving projects
+
+Each visit starts at the welcome screen. Choose New project, Open saved project, or Import project file. The site does not reopen the previous draft automatically. The saved-project list loads immediately, includes the latest autosaved draft and named versions, and distinguishes an empty list from a storage error. Back returns to the preceding screen without changing the open project.
+
+An active project saves its inputs, results, selected sizes, table page and chart settings in this browser. Home finishes saving the current draft before returning to welcome. Choosing a different project, a new project or imported project inputs preserves the previous work as a separate version first. Explicitly opening a saved project starts at Project overview. Download project keeps a portable snapshot for another browser or device.
+
+Before migrating an older automatic draft, the site keeps an untouched copy available in Open saved project. An update notice lists changed rule meanings and newly added controls. Existing input values are retained. Acknowledging the notice is stored with the project; previous results remain marked for recalculation when their calculation inputs or revision change. Browser storage belongs to this device and browser; it is not a cloud project account.
+
+## Visual planning and results
+
+The guided setup groups only the sections used by the current project. Its stage buttons show where you are and the next section in the actual route; visiting a section does not mark its inputs as complete. Results become available in this navigation after a calculation.
+
+Project overview includes a schematic of the enabled candidate equipment, electricity bus and load. Click a component to open its capacity inputs. Fixed capacities are final installed totals; optimization ranges distinguish new additions from retained equipment. PCS power follows the chosen independent-size or C-rate rule. Missing values are shown as To define. The schematic uses the current single aggregate PV component.
+
+The results overview includes annual demand coverage and the source composition at the electricity bus. Choose an economic year to inspect its saved totals. Battery charging is separate from energy delivered to load, so storage is not counted twice. Distribution losses, exports, unused PV and battery conversion losses remain visible. Missing totals are labelled unavailable and inconsistent balances are flagged. Annualized samples retain their displayed scaling factor; they are not annualized a second time for the charts.
+
+## Reserve inputs during diesel startup
+
+When the candidate project includes BESS and diesel, Operating rules groups the diesel delay in minutes, extra conservative power in kW and selected stored reserve in kWh. New projects start with a configurable five-minute delay and the conservative Excel reserve checks enabled. Imported projects keep their entered delay and reserve, including a ten-minute delay if supplied by their workbook. Older projects that did not enable the extra checks keep their rule until Apply Excel reserve checks is selected.
+
+The displayed minimum is (peak critical demand plus extra power) times the startup delay in hours, divided by discharge efficiency. The peak is measured at the model bus, including the configured load margin and distribution losses. The sizing check assumes zero PV; actual available PV still supplies load in dispatch. The chosen reserve is not increased automatically. The energy comparison is separate from the simulation checks on capacity, PCS power and reserve at blackout onset. Critical demand must be selected explicitly; a missing profile is not assumed to be zero.
+
+The conservative candidate-design checks do not apply merely because BESS and diesel exist in BAU. BAU keeps its normal reserve, startup and SOC assumptions. Selecting candidate components with a zero size still subjects that design to the active reserve checks.
+
+## Service maxima, currency and grants
+
+Total and priority unserved-energy limits have independent enable checkboxes. Disabling a limit retains its entered percentage, removes that feasibility restriction, and keeps shortages and their economic costs in the results. The selected objective still applies. Existing projects retain enabled limits. Choose the calculation currency in Project setup before entering monetary assumptions; annual price fields show their configured input currency and unit. Optional source-currency assignments and fixed rates are configured under Currencies and exchange rates. Existing currency codes and amounts are retained until explicitly edited. Grants by component are entered in Prices & funding using the existing component grant percentages. PV, BESS energy, PCS, diesel and distribution have separate gross BoQ bases; the grant on remaining costs applies to the remainder. The distribution grant is linked to distribution costs even off-grid. Grants and community funding reduce net initial investment, not gross CAPEX, O&M bases or budget consumption. The report retains these switches and percentages and includes a native Excel service-target check.
+
+## Preliminary financial analysis or detailed BoQ
+
+Project setup has Prepare a detailed BoQ. New site projects start with this unchecked; existing studies retain their detailed cost method and original inputs. Preliminary component costs always calculate CAPEX, grants, NPV, LCOE, O&M, replacements, residual value and cash flows. Enter all-in installed costs per PV kWp, BESS kWh, separate PCS kW and diesel electrical kW, plus a lump sum for grid connection/distribution and optional other initial costs. Installation, taxes and logistics belong in these estimates; no detailed ADV prices, infrastructure quantities, power-factor conversion or extra item percentages are requested or added. Explicit zero is allowed; active missing costs remain errors. Separate and shared optimization budgets use these cost bases. BAU lifecycle assets use the same rate assumptions and its upfront investment is entered separately.
+
+Selecting Detailed BoQ restores the item prices, quantities and tax bases. Switching methods keeps both input sets but does not infer or convert one estimate from the other. Cost-method scenario assumptions are retained and inactive when the other method is chosen. The method is selected for the whole project. A preliminary Excel export contains a native Investment summary and the financial KPIs; it does not contain a computed BoQ sheet. Original detailed price inputs are retained in a hidden input sheet for reuse. Selected capacities and unit costs recalculate the native financial formulas. A detailed report retains the ADV BoQ format. Review and rerun after changing investment method or structural inputs.
+
+
+## Discrete sizing and budget comparison
+
+Set a size step for each independently optimized capacity. The grid is minimum + n × step and never exceeds the entered technical maximum. C-rate links PCS power to the BESS energy grid. A maximum that is not on the grid is rounded down to the last allowed size; unused budget can remain.
+
+Fast search samples a reproducible subset, including budget-boundary, demand-scale and nearby candidates. Its maximum simulated designs and generation settings are visible; it does not prove a global optimum. Complete search checks every combination on the chosen grid, up to 100,000 combinations per solution; larger grids require larger steps, lower technical limits or Fast search. Exact non-negative investment costs prune unaffordable size ranges before dispatch; shared budgets are checked on every combination.
+
+Budgeted optimization calculates two results: within the entered gross-cost budget and without the spending limit. Both use the same inputs, technical bounds, size steps, blackout calendar and BAU. The constrained result is also a seed for the unrestricted search. Best objective prioritizes the selected objective after service and reserve targets; Use available budget prioritizes utilization after those targets and uses the objective to break ties. The unrestricted solution always uses the selected objective. A result that fails a service, reserve or budget constraint is explicitly flagged.
+
+Both results, selected sizes, search resolution and checks are retained in project/run JSON. Excel adds linked Budget comparison and Sizing search sheets and reuses the shared BAU. The existing project is backed up before the model upgrade; entered values including BESS efficiency are retained, and prior results require recalculation. Newly introduced size steps are 1 in the corresponding unit and must be reviewed.
+
+
+Existing PV and genetic search update
+
+Keep BAU sizes in the studied project is an explicit choice in Component sizes and is off by default. For included optimized components, selected capacities are NEW additions above the reference. Fixed and simulated capacities are FINAL installed totals: new component capacity priced is max(0, final total minus retained reference capacity). A reference diesel of 560 kW fixed at 560 kW in the project remains 560 kW and is not purchased twice. Reference retained, newly installed and total capacities are reported separately. Existing PV outage availability is specified separately for BAU and the proposed project. Existing maintenance, future replacement and residual amounts can be independent of new equipment prices. Earlier percentage estimates remain available and are retained on migration.
+
+Genetic algorithm is a population-based search with tournament selection, crossover, per-component mutation and elite retention. Quick exploration uses population 12, 6 generations, mutation 25%, cap 60 simulated designs per solution, and stopping after 3 generations without improvement. Balanced and Thorough increase the effort; no sampled method proves a global optimum. Earlier hybrid Fast search is retained. Both budget variants have independent effort limits and share the same inputs and physical constraints.
+
+Load calendar corrections are explicit: demand row order is retained, earlier dates and solar values are saved in project history, and solar production is cleared for a new PVGIS alignment. A year starting in October must not be silently relabelled as January.
+
+
+## Multi-objective studies and comparison with BAU
+
+In Project setup, choose Optimize sizes, then Compare trade-offs. Select two or
+three distinct goals: maximize NPV versus BAU, minimize net-investment LCOE,
+maximize load served, or minimize operational CO2. Each goal has an information
+control with its formula, units and definitions. Max NPV requires an explicitly
+configured and simulated BAU. Min CO2 requires emissions assessment and stated
+emission factors.
+
+Complete search returns the non-dominated feasible frontier on the selected
+size grid. Genetic algorithm uses NSGA-II: non-dominated rank, crowding distance,
+and selection from the combined parent and offspring population. Its frontier
+is approximate unless the entire grid has been checked. Fast search is a
+single-objective option. Initial Pareto results show one disclosed representative
+near the normalized ideal point; this only chooses the initial displayed design
+and does not decide the user's preferred compromise. Preview another point and
+apply it to simulate its complete dispatch and financial results. The alternative
+points remain available.
+
+Budget limits apply to gross initial CAPEX before grants and contributions. In
+multi-objective mode they are hard constraints, not another objective or an
+instruction to spend the entire amount. The comparison without a budget retains
+all technical and service constraints. Reused simulations do not consume its
+limit on new simulations.
+
+Results overview reconciles NPV(project) minus NPV(BAU). Year-zero net initial
+investment and each annual incremental economic flow are included with the
+configured cumulative discount factors. Monetized unserved energy is identified
+separately because it is not necessarily a cash payment. A fixed-size simulation
+without BAU still reports project costs, but no investment benefit versus BAU.
+
+The full Excel report includes the editable Objective selection sheet and a
+Pareto sheet for each multi-objective result. Frontier metrics are snapshots of
+the search: changing inputs requires a new calculation. The displayed-solution
+flag is linked to the selected capacities in the Energy sheet.
+
+## Readable dispatch Excel
+
+In Energy, Download dispatch Excel (.xlsx) exports the selected scenario's saved
+project dispatch as native numeric and date cells. It does not rerun or aggregate
+the simulation. Dispatch sheets contain the main power flows and stored energy;
+Details sheets retain the additional fields, with a guide defining every column.
+The workbook separates economic years while preserving the original profile
+calendar, uses two-decimal display formats without rounding the stored values,
+and includes filters, frozen headings, blackout highlighting and landscape print
+settings. Raw CSV remains available separately for data processing.

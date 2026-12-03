@@ -1,0 +1,22 @@
+{
+  "retain_bau_pv": false,
+  "existing_pv_blackout_project": true,
+  "existing_pv_blackout_bau": false,
+  "bau_cost_mode": "Estimate from project costs",
+  "bau_om_pv": 0,
+  "bau_om_battery": 0,
+  "bau_om_power": 0,
+  "bau_om_diesel": 0,
+  "bau_om_grid": 0,
+  "bau_replacement_pv": 0,
+  "bau_replacement_battery": 0,
+  "bau_replacement_power": 0,
+  "bau_replacement_diesel": 0,
+  "bau_replacement_grid": 0,
+  "bau_residual_pv": 0,
+  "bau_residual_battery": 0,
+  "bau_residual_power": 0,
+  "bau_residual_diesel": 0,
+  "bau_residual_grid": 0,
+  "retain_bau_sizes": false
+}

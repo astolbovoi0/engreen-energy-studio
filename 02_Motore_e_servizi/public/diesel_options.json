@@ -1,0 +1,8 @@
+{
+  "diesel_start_trigger": "At outage start",
+  "startup_load_scope": "All load",
+  "battery_running_scope": "All load",
+  "outage_dispatch_order": "Battery, then Diesel",
+  "diesel_charge_battery": false,
+  "diesel_charge_target": "Blackout reserve"
+}

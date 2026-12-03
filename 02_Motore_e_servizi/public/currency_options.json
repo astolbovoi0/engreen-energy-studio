@@ -1,0 +1,18 @@
+{
+  "groups": [
+    {"key":"pv","label":"Solar PV purchases","help":"PV modules, mounting, PV inverters and PV spare parts.","settings":["capex_pv"],"boq":[21,22,23,75]},
+    {"key":"battery","label":"Battery purchases","help":"Battery energy capacity, BMS and battery accessories.","settings":["capex_battery"],"boq":[24,25]},
+    {"key":"power","label":"Battery inverter / PCS","help":"Separate battery power converter purchases.","settings":["capex_power"],"boq":[30]},
+    {"key":"diesel","label":"Generator purchases","help":"Generator equipment and installation; fuel has its own currency below.","settings":["capex_diesel"],"boq":[28]},
+    {"key":"network","label":"Grid and distribution purchases","help":"Network design, lines, transformers, meters, connections and associated spare parts.","settings":["capex_grid"],"boq":[43,44,50,51,52,53,54,55,56,57,58,59,64,65,66,67,68,69,76]},
+    {"key":"other_capex","label":"Other initial costs","help":"Engineering, container, shared electrical works, civil works, monitoring equipment, commissioning and shipping. Percentage taxes and fees are applied after conversion.","settings":["capex_other"],"boq":[15,16,26,27,33,34,35,36,37,77,81,82,86]},
+    {"key":"opex","label":"Operating staff and monitoring","help":"Itemized salaries and monitoring charges. Percentage-based O&M follows the converted asset cost.","settings":["watchman_salary","technician_salary","lineman_salary","monitoring_fixed","monitoring_per_kw"]},
+    {"key":"fuel","label":"Diesel fuel","help":"Fuel price per litre in each economic year.","years":["diesel_price"]},
+    {"key":"grid_purchase","label":"Grid electricity purchases","help":"Constant purchase tariff and imported grid-price series.","settings":["buy_price"],"profiles":["grid_price"]},
+    {"key":"revenue","label":"Revenues and export tariff","help":"Retail tariffs, connection fees, capacity revenue and constant or imported export prices.","settings":["sell_price"],"years":["hh_tariff","business_tariff","anchor_tariff","hh_fee","business_fee","anchor_fee","capacity_revenue"],"profiles":["export_price"]},
+    {"key":"existing_assets","label":"BAU and existing-asset costs","help":"BAU initial investment and explicit annual O&M, replacement and residual amounts. The same amounts apply consistently to retained assets.","settings":["bau_om_pv","bau_om_battery","bau_om_power","bau_om_diesel","bau_om_grid","bau_replacement_pv","bau_replacement_battery","bau_replacement_power","bau_replacement_diesel","bau_replacement_grid","bau_residual_pv","bau_residual_battery","bau_residual_power","bau_residual_diesel","bau_residual_grid"],"root":["bau_initial_capex"]},
+    {"key":"funding","label":"Community contribution","help":"Initial community contribution. Grants entered as percentages do not have a currency.","settings":["community_contribution"]},
+    {"key":"unserved","label":"Value of unserved energy","help":"Economic valuation per kWh, shared by project and BAU.","settings":["unserved_cost"]},
+    {"key":"budget","label":"Investment budgets","help":"Total, PV and BESS + PCS budget limits, compared with gross costs after conversion.","scenarios":["pv_budget","bess_budget","total_budget"]}
+  ]
+}

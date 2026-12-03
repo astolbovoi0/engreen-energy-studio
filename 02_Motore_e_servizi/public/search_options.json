@@ -1,0 +1,12 @@
+{
+  "search_method": "Fast search",
+  "fast_evaluations": 100,
+  "budget_policy": "Best objective",
+  "pv_size_step": 1,
+  "battery_size_step": 1,
+  "power_size_step": 1,
+  "diesel_size_step": 1,
+  "grid_size_step": 1,
+  "ga_max_evaluations": 60,
+  "ga_stall_generations": 3
+}

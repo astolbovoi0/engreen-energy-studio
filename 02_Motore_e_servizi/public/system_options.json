@@ -1,0 +1,64 @@
+{
+  "features": [
+    {"key":"demand_categories","label":"Demand categories","help":"Describe households, businesses and anchor loads, with user counts and annual energy shares. Leave off to use only the total load profile."},
+    {"key":"capacity_revenue","label":"Additional annual revenue","help":"Include a separately entered annual payment, such as a capacity payment. This is separate from electricity sales and savings."},
+    {"key":"grid_export","label":"Export electricity to the grid","help":"Enter an export limit and selling price. When off, exports and export revenue are zero."},
+    {"key":"distribution","label":"Distribution network and connections","help":"Model distribution losses, cables, poles, transformers, meters and end-user connections. Leave off for a study at the load connection point."},
+    {"key":"extra_costs","label":"Additional project costs","help":"Add the detailed ADV items: engineering, civil works, containers, commissioning, spare parts, shipping and taxes. Component equipment costs remain available when this is off."},
+    {"key":"emissions","label":"Emissions assessment","help":"Enter emission factors for grid electricity and diesel, if present. Leave off when emissions are outside the study."}
+  ],
+  "settings": {
+    "pv":{"pv_mode":"No PV","pv_pr":1},
+    "battery":{"power_mode":"C-rate","c_rate":1,"dod":0,"rte":1,"initial_soc":100,"reserve":0,"use_battery_grid":false},
+    "diesel":{"diesel_mode":"Backup","startup_hours":0,"diesel_pf":1,"diesel_emissions":0,"diesel_start_trigger":"At outage start","startup_load_scope":"All load","battery_running_scope":"All load","outage_dispatch_order":"Battery, then Diesel","diesel_charge_battery":false,"diesel_charge_target":"Blackout reserve"},
+    "grid":{"buy_price":0,"sell_price":0,"export_limit":0,"grid_emissions":0},
+    "grid_export":{"sell_price":0,"export_limit":0},
+    "demand_categories":{"revenue_mode":"Export only"},
+    "distribution":{"distribution_loss":0,"connections":0,"poles":0,"main_line":0,"branch_line":0,"mv_poles":0,"mv_line":0,"stepup":0,"stepdown":0,"shs":0,"streetlight_spacing":1,"meter_spares":0},
+    "extra_costs":{"container_units":0,"fence_length":0,"pv_spares":0,"logistics":0,"duties":0,"vat":0,"epc":0,"shipping_capacity":1},
+    "emissions":{"grid_emissions":0,"diesel_emissions":0}
+  },
+  "years": {
+    "diesel":{"diesel_price":0,"diesel_yield":1},
+    "grid":{"grid_factor":1},
+    "grid_export":{"export_factor":1},
+    "demand_categories":{"households":0,"businesses":0,"anchors":0,"hh_share":0,"business_share":0,"anchor_share":0,"hh_tariff":0,"business_tariff":0,"anchor_tariff":0,"hh_fee":0,"business_fee":0,"anchor_fee":0},
+    "capacity_revenue":{"capacity_revenue":0}
+  },
+  "rates": {
+    "15":["extra_costs"],"16":["extra_costs"],
+    "21":["pv"],"22":["pv"],"23":["pv"],
+    "24":["battery"],"25":["battery"],"30":["battery"],"28":["diesel"],
+    "26":["extra_costs"],"27":["extra_costs"],"33":["extra_costs"],"34":["extra_costs"],"35":["extra_costs"],"36":["extra_costs"],"37":["extra_costs"],
+    "43":["distribution"],"44":["distribution"],"50":["distribution"],"51":["distribution"],"52":["distribution"],"53":["distribution"],"54":["distribution"],"55":["distribution"],"56":["distribution"],"57":["distribution"],"58":["distribution"],"59":["distribution"],"64":["distribution"],"65":["distribution"],"66":["distribution"],"67":["distribution"],"68":["distribution"],"69":["distribution"],
+    "75":["pv","extra_costs"],"76":["distribution"],"77":["extra_costs"],"81":["extra_costs"],"82":["extra_costs"],"86":["extra_costs"]
+  },
+  "quantity_basis": {
+    "21":{"component":"pv"},
+    "22":{"component":"pv"},
+    "23":{"component":"pv"},
+    "24":{"component":"battery","legacy_fixed":true},
+    "25":{"component":"battery"},
+    "28":{"component":"diesel"},
+    "30":{"component":"power"},
+    "26":{"settings":["container_units"]},
+    "34":{"settings":["fence_length"]},
+    "50":{"settings":["mv_poles"]},
+    "51":{"settings":["poles"]},
+    "52":{"settings":["mv_line"]},
+    "53":{"settings":["main_line"]},
+    "54":{"settings":["branch_line"]},
+    "55":{"settings":["stepup"]},
+    "56":{"settings":["stepdown"]},
+    "57":{"settings":["mv_poles"]},
+    "58":{"settings":["poles"]},
+    "64":{"settings":["connections"]},
+    "65":{"settings":["connections"]},
+    "67":{"settings":["connections"]},
+    "68":{"settings":["main_line"]},
+    "69":{"settings":["shs"]},
+    "59":{"settings":["mv_line","main_line","branch_line"]},
+    "75":{"component":"pv","factors":["pv_spares"],"scale":100},
+    "76":{"settings":["connections"],"factors":["meter_spares"],"scale":100,"round":true}
+  }
+}

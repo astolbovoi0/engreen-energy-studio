@@ -1,0 +1,191 @@
+# Engreen — istruzioni e metodologia
+
+## Definire il sistema prima degli input
+
+In Project setup si sceglie Grid connected oppure Off-grid e si selezionano Solar PV, Battery storage (BESS) e Diesel generator. Nei nuovi progetti le tre tecnologie sono inizialmente non selezionate: la rete dipende dalla scelta Grid connected. Componenti esclusi non richiedono taglie, combustibile, rendimenti o prezzi. Il BESS include la propria potenza/PCS; il C-rate e la potenza indipendente restano disponibili. Il BAU, se abilitato, ha selezioni proprie e può contenere un diesel assente nel progetto.
+
+I dettagli opzionali sono: Demand categories, Additional annual revenue, Export electricity to the grid, Distribution network and connections, Additional project costs ed Emissions assessment. Senza categorie viene usato il solo carico totale: non si inventano utenti o quote. Senza ricavi aggiuntivi il relativo pagamento annuo è zero. Senza export non si chiedono tariffa di vendita e limite di immissione, e l'energia non esportabile viene accumulata nei limiti disponibili o tagliata. Senza rete di distribuzione il carico è valutato al punto di connessione, senza perdite o costi di distribuzione aggiuntivi. Additional project costs attiva le voci dettagliate ADV; i costi di FV, BESS e diesel selezionati restano sempre richiesti. Le voci di un componente attivo già comprese in un preventivo possono essere poste esplicitamente a zero.
+
+Le scelte filtrano pagine, parametri, colonne dei profili, prezzi BoQ, variabili degli scenari e controlli obbligatori. Gli errori comuni a tutti gli anni sono mostrati una sola volta; i valori annuali effettivamente diversi mantengono controlli separati. L'ordine di dispatch mostra solo le risorse incluse; il FV serve sempre prima il carico. A rete assente la batteria precede il diesel, se presenti e disponibili.
+
+Il file pubblico system_options.json dichiara tutte le corrispondenze tra selezioni, parametri e voci BoQ. Il sito e system_config.py leggono le stesse regole. I valori inseriti sono conservati nell'editor quando si deseleziona un componente; la copia usata dal calcolo azzera taglie, range, costi e contributi esclusi, con valori neutri soltanto nei denominatori inutilizzati. Una sensitivity o una modifica manuale non può riattivare di nascosto un componente escluso: occorre selezionarlo in Project setup. La voce BMS a corpo è applicata soltanto a una batteria di taglia positiva nei progetti con selezione esplicita.
+
+L'Excel esportato include System setup con le stesse selezioni. Dopo averle modificate occorre rilanciare il calcolo; non basta cambiare una casella per creare nuovi risultati. Gli input neutri degli elementi esclusi sono visibili nel report. Il JSON del progetto conserva invece anche i valori inattivi dell'editor. I progetti precedenti senza selezioni mantengono la logica originaria nel motore; quando importati sul sito conservano i dettagli economici esistenti e propongono i componenti in base alle taglie/range già dichiarati, da ricontrollare nella prima pagina.
+
+## Ripetere un giorno o un profilo breve
+
+In Load profiles si può importare anche un solo giorno: 24 righe orarie, 48 righe da 30 minuti o 96 righe da 15 minuti. Sono accettati anche pattern composti da più giorni interi. Set template to one day imposta la lunghezza del template in base al passo scelto. L'importazione CSV supporta anche una singola colonna load_kW o load_kWh.
+
+Repeat a day or short profile consente di scegliere il profilo, la data iniziale e One full year oppure Custom number of days (da 1 a 366 giorni). La data è letta dai timestamp forniti oppure deve essere inserita esplicitamente. Se i timestamp originali sono presenti, devono essere tutti consecutivi; non si correggono buchi o duplicati ripetendoli. Se sono tutti assenti, vengono costruiti dalla data scelta e dal passo temporale. Il carico deve essere compilato in tutte le righe e kW/kWh, se entrambi presenti, devono essere coerenti.
+
+Il numero di righe generato è giorni × 24 / passo_in_ore. La riga sorgente è indice_intervallo modulo numero_righe_pattern. Si copiano i valori di potenza o di energia dell'intervallo: non si moltiplicano i kW. L'ultimo ciclo può essere troncato per raggiungere esattamente il periodo richiesto. Un anno completo segue il calendario dalla data iniziale e contiene 8.760 oppure 8.784 ore. L'avvio il 29 febbraio richiede un'altra data per la modalità anno completo.
+
+Load and priority load only ripete soltanto carico totale e prioritario: FV, disponibilità rete e prezzi vengono lasciati da completare. All supplied columns ripete anche le altre colonne presenti; un giorno FV ripetuto non rappresenta la stagionalità. Per una serie FV annuale stagionale, richiedere PVGIS dopo l'espansione del carico. I blackout casuali sono generati sul calendario espanso durante il run.
+
+Il SOC finale di ogni intervallo passa a quello successivo, anche tra due copie del giorno. Non viene reimpostato a ogni mezzanotte. La simulazione utilizza tutte le righe espanse, mentre il Business Plan usa gli stessi anni e le stesse assegnazioni dei profili in Years. Per periodi personalizzati inferiori all'anno occorre confermare esplicitamente l'annualizzazione: energia e costi variabili annuali = totali simulati × 8760 / ore_simulate. Per un anno completo il fattore è 1. Non si applica una seconda moltiplicazione per il numero di copie.
+
+Il controllo Annual profile check è sempre visibile e confronta le ore effettive (righe × passo) con 8.760. Un profilo più breve mostra Short profile — recheck or repeat. Un anno bisestile completo da 8.784 ore viene identificato separatamente. Anche con 8.760 ore, buchi o timestamp duplicati impediscono l'indicazione di anno completo. Un campione annualizzato resta segnalato come campione: non diventa un anno misurato. Dopo la ripetizione si vedono sia le ore del pattern originale sia quelle generate.
+
+Il pattern originale viene conservato nel progetto e nel foglio Profile patterns dell'Excel esportato; le righe effettivamente usate sono in Profiles. Methodology conserva durata, data, colonne ripetute e fattore annuale. Ripetere nuovamente usa il pattern originale, non le righe già espanse. Restore original pattern ripristina l'originale e la precedente modalità temporale; eventuali modifiche alle righe espanse vengono sostituite. Un nuovo upload di profili sostituisce il dataset e le precedenti registrazioni di ripetizione.
+
+## Percorso guidato e dati obbligatori
+
+Back e Continue accompagnano la compilazione. Continue controlla i dati della pagina; anche i collegamenti diretti alle pagine successive controllano i passaggi precedenti. Go to field apre la pagina corretta, la categoria annuale o il gruppo di 100 righe del profilo, e porta il cursore al campo. È sempre possibile tornare indietro. I passaggi PV, BAU, rete e GA dipendono dal sistema e dal tipo di studio.
+
+Un campo vuoto non significa zero. Nei nuovi progetti carico, posizione, prezzi, taglie e limiti di spesa non ricevono valori impliciti. Per un componente assente basta non selezionarlo in Project setup; per escludere una singola voce di costo attiva occorre inserire 0 esplicitamente. Nei budget occorre scegliere None (nessun limite), Separate o Shared; gli importi richiesti dipendono dalla scelta. I prezzi BoQ iniziali ADV non vengono applicati al nuovo progetto. I file importati conservano i valori forniti.
+
+Gli unici default offerti per un dato mancante sono: intervallo di 1 ora, rendimento round-trip BESS del 90%, SOC iniziale del 50% e C-rate di 0,5. L'utente deve premere Use default sul singolo campo; non avviene alcuna compilazione automatica. Il rendimento è mostrato in percentuale sul sito e conservato come frazione nel motore (90% = 0,90). Le accettazioni sono registrate nel JSON e nelle fonti del report Excel, con data e ora. Gli altri parametri operativi già visibili devono essere verificati nella revisione finale e non vengono proposti come sostituti dei dati mancanti.
+
+Per PVGIS la posizione e lo scostamento UTC sono obbligatori solo quando si richiede la serie alla fonte. Se il profilo produttivo è già stato fornito, la posizione non è richiesta per il calcolo. Nessun PR aggiuntivo viene applicato alla produzione AC recuperata.
+
+Review & run raccoglie le scelte. Check all inputs controlla anche gli input attivati dai singoli scenari e richiama la validazione del motore condiviso. Una modifica invalida la conferma precedente. Dopo il controllo l'utente conferma le assunzioni e avvia la simulazione oppure l'ottimizzazione. Le verifiche preliminari non eseguono l'ottimizzazione.
+
+Campi matematicamente inutilizzati vengono trasmessi al motore con valori neutri dichiarati: range non usati a zero, taglie BAU disabilitate a zero, rete off-grid a zero; prezzi costanti non usati con tariffa da profilo a zero; parametri BESS senza batteria con rendimento e C-rate pari a 1 e SOC 100%; diesel assente con costo 0 e rendimento 1; tariffe retail senza vendita retail a zero. Questi valori non costituiscono ipotesi per un componente attivo. Il progetto originale non viene modificato. I campi attivi e le variabili richieste dagli scenari devono sempre essere compilati.
+
+## Come si usa
+
+Il sito è il punto principale per inserire tutti i parametri, simulare e ottimizzare. Il file Excel è un report facoltativo con input, formule native e risultati. I file di progetto JSON permettono di conservare e trasferire l'intero caso. I salvataggi nel browser restano in quel browser: per conservare una copia indipendente scaricare il JSON.
+
+1. In Project scegliere sistema con rete o off-grid, orizzonte economico e durata degli intervalli in ore: 1 = 60 minuti, 0,5 = 30 minuti, 0,25 = 15 minuti.
+2. Scegliere Use my sizes per simulare taglie proprie, oppure Optimize sizes per cercare le taglie nei range. In Components si inseriscono taglie fisse, intervalli, O&M, grant, replacement e residual value.
+3. In Load profiles caricare un file, incollare una tabella o creare intervalli vuoti e compilarli. La generazione crea soltanto i timestamp: nessun consumo viene inventato. L'importazione da file sostituisce il dataset; nuovi profili creati o incollati vengono aggiunti con un nome distinto.
+4. Compilare Years, Supply, Scenarios, BoQ inputs e BoQ rates. I prezzi BoQ dei nuovi progetti sono vuoti e vanno compilati esplicitamente.
+5. In Review & run eseguire Check all inputs, confermare le assunzioni ed eseguire il calcolo. Le tre viste risultanti sono Energy, Business Plan e BoQ.
+6. In Energy confrontare Suggested e Selected. Modificare anche una sola taglia Selected avvia una simulazione a taglie fisse e aggiorna tutte e tre le viste; non ripete l'ottimizzazione. Restano visibili violazioni di budget e continuità. Confermare il progetto scelto.
+7. Modificare titolo, colori e finestra dei grafici e scaricarli in JPEG. Esportare tutto il dispatch in CSV o il report Excel con formule se necessario.
+
+## Profili, anni e utenti
+
+La navigazione è divisa in Project & goals, Demand & users, Energy system, Costs & scenarios, Advanced settings e Results. La pagina iniziale collega direttamente alle varie attività.
+
+Annual assumptions richiede un solo valore per tutto l'orizzonte. Attivando Set values by year per un parametro compaiono i valori dei singoli anni. Eventuali differenze di un progetto importato vengono mantenute. Disattivare l'opzione significa applicare il valore del primo anno a tutti gli anni.
+
+## Scenari generali e sensitivity
+
+Ogni scenario ha un nome, limiti budget/blackout e un elenco di variabili da cambiare rispetto al progetto base. I valori non indicati sono ereditati. Si possono cambiare insieme regole operative, riserva, prezzi, taglie/range/grant/O&M dei componenti, voci BoQ, impostazioni GA e parametri annuali di utenti, profili ed economia.
+
+Una modifica annuale può riguardare tutti gli anni oppure un singolo anno; quella specifica prevale, indipendentemente dall'ordine dell'elenco. Due modifiche alla stessa identica variabile sono rifiutate. Per espansioni si seleziona un profilo di carico già fornito: i conteggi utenti non generano consumi.
+
+Il generatore di sensitivity crea un caso visibile per ciascun valore esplicito di una variabile, copiando gli altri parametri dallo scenario scelto. Non crea combinazioni cartesiane nascoste. Per cambiare più variabili insieme si inseriscono più modifiche nello stesso scenario. Ogni caso è calcolato autonomamente e il BAU viene aggiornato coerentemente.
+
+Passo temporale, durata economica, valuta base e parametri della richiesta PVGIS restano a livello progetto: modificarli richiede preparare i dati corrispondenti. PVGIS resta richiamabile dal sito. Nessun nuovo profilo viene inventato dentro la sensitivity.
+
+Nell'Excel il foglio Scenario changes registra le modifiche; Scenario inputs raccoglie, quando necessario, gli input effettivi di ogni caso. Le formule dei tre risultati principali puntano ai valori dello scenario corretto. Il progetto base non viene sovrascritto.
+
+## Dettagli dei profili
+
+Timestamp = inizio intervallo, in ora locale standard, formato YYYY-MM-DD HH:MM. Nessuna ora legale automatica. Ogni profilo deve avere intervalli consecutivi e univoci. Fornire potenza media in load_kW oppure energia di intervallo in load_kWh. La conversione è kWh = kW × ore. Se si compilano entrambi, devono coincidere. Nei dati incollati usare il punto decimale.
+
+Ogni anno economico seleziona esplicitamente un profilo tramite il suo nome. Ripetendo il nome si ripete il profilo. Per aumentare il carico si forniscono profili diversi. Il numero di utenti NON moltiplica il profilo. I conteggi annuali di Households, Businesses e Anchor loads descrivono il progetto e servono anche alle eventuali tariffe di connessione. Le quote energetiche devono sommare al 100%; carico della categoria = carico totale × quota. Sono ripartizioni dichiarate, non profili separatamente misurati.
+
+La maggiorazione conservativa è fissa: carico corretto = carico fornito × (1 + margine/100), una volta per ogni anno, senza capitalizzazione.
+
+Full year richiede un anno completo, incluse eventuali ore del 29 febbraio. Per campioni più corti l'utente deve scegliere Annualize sample: energia e costi del campione sono moltiplicati per 8760/ore_campione. Questo NON ricostruisce la cronologia di un anno e non dimostra la continuità annuale. La batteria mantiene la sua energia tra i periodi effettivamente simulati e tra gli anni; non viene azzerata o ricaricata automaticamente.
+
+## Produzione FV e fonti esterne
+
+Con AC factor: produzione_kW = taglia_kWp × fattore. Con irradianza: produzione_kW = taglia_kWp × irradianza sul piano_W/m² / 1000 × PR.
+
+PVGIS usa l'API ufficiale JRC v5.3, una taglia di 1 kWp, silicio cristallino, impianto fisso e i parametri esplicitamente inseriti. L'uscita AC P in W viene divisa per 1000. Le perdite PVGIS sono già comprese: il PR non viene riapplicato. Si considera l'ora UTC contenente il campione, si applica l'offset locale scelto e si allinea per mese/giorno/ora, mediando le sovrapposizioni per intervalli di diversa durata. Intervalli sotto l'ora usano la media oraria, non variabilità misurata. Il 29 febbraio mancante richiede una regola esplicita; nessun riempimento nascosto. Parametri, fonte e data vengono salvati.
+
+La conversione valuta riguarda solo la presentazione della BoQ. Tasso = unità della valuta di report per una unità della valuta dei costi. Esempio puramente illustrativo: 1 USD = 0,90 EUR richiede 0,90. Data e fonte identificano la quotazione. Il comando ECB usa i cambi ufficiali rispetto all'euro e ricava il rapporto tra le due valute. Con la stessa valuta il rapporto è 1. Cambiare il nome della valuta dei costi NON converte prezzi e budget già inseriti.
+
+## Dispatch e batteria
+
+Per ogni intervallo:
+
+1. Domanda al bus = domanda agli utenti × (1 + rapporto perdite di distribuzione), coerentemente con la definizione ADV.
+2. FV prima al carico. Surplus alla batteria, poi esportazione entro il limite e infine curtailment.
+3. Il residuo segue l'ordine scelto tra batteria, rete e diesel quando la rete è presente. In blackout: batteria e poi diesel disponibile. Non si conosce il blackout futuro.
+4. Il deficit al bus viene riportato al carico finale dividendo per (1 + perdite). Il carico non prioritario viene interrotto per primo; il prioritario è sempre parte del totale.
+5. Energia finale = energia iniziale + carica_kW × ore × rendimento_carica − scarica_kW × ore / rendimento_scarica. Entrambi i rendimenti sono la radice quadrata del rendimento round-trip. Il SOC iniziale vale una sola volta.
+
+Soglia tecnica = capacità × (1 − DoD). Con rete la soglia protetta è il minore tra capacità e soglia tecnica + riserva. In blackout si usa TUTTA l'energia sopra la soglia tecnica, non soltanto la riserva. La riserva è energia stoccata: l'energia AC utilizzabile è ridotta dal rendimento e dalla potenza. È un limite alla scarica, non una garanzia che l'energia sia stata ricaricata. La ricarica avviene solo dal FV.
+
+Con C-rate: potenza_kW = capacità_kWh × C-rate. Con Independent si sceglie la potenza separatamente. Nei risultati la potenza può essere forzata esplicitamente. Non sono modellati temperatura, degrado ciclico, transitori o compatibilità di catalogo.
+
+## Rete, blackout e diesel
+
+La rete usa un profilo 0/1 oppure blackout casuali con seed dichiarato. Le ore totali per giorno/settimana ISO/mese sono quelle inserite, con durata e posizione casuali degli eventi. Anche i periodi parziali ricevono la quota intera; se impossibile il run si ferma. BAU e progetto condividono lo stesso calendario per confronto equo. Quote diverse non implicano eventi necessariamente annidati.
+
+Off-grid impone import/export zero. Tutto il FV del modello è considerato capace di funzionare in isola; la progettazione elettrica necessaria non viene verificata.
+
+Il diesel e limitato dai kW continuativi. Il ritardo di avvio e effettivo e indipendente dal passo: con 5 minuti e dati orari si calcolano in sequenza 5 minuti di avvio e 55 di servizio, aggiornando il SOC fra le fasi. Ritardi superiori al passo proseguono nelle righe successive. Le potenze sono assunte costanti dentro ogni riga e riportate come medie. Si sceglie avvio immediato oppure su necessita: FV e BESS sopra la riserva protetta devono poter coprire l'intero intervallo, altrimenti si avvia il diesel. Una volta pronto, resta disponibile fino al ritorno rete. Durante l'avvio si sceglie tutto il carico o solo il prioritario; il distacco resta energia non servita nelle soglie e nei costi. Dopo l'avvio si scelgono copertura BESS (totale, prioritaria, disabilitata) e ordine batteria/diesel. La ricarica opzionale da diesel serve prima il carico e usa potenza residua di generatore e PCS, rispettando rendimento e capacita, fino a minimo tecnico piu riserva oppure capacita piena. Non avvengono carica e scarica nella stessa fase; le medie possono mostrarle entrambe se successive. Produzione diesel, carburante, costi ed emissioni includono la ricarica. SOC iniziale e riserva restano input espliciti. Il BAU usa le stesse regole con le sue taglie. Backup opera solo senza rete, Dispatchable segue l'ordine scelto con rete. Litri = kWh prodotti / resa elettrica kWh/litro. Non sono simulati consumo a vuoto, minimo tecnico, carburante di avviamento o curve non lineari. BoQ kVA = kW / fattore di potenza.
+
+## BoQ e differenze rispetto ad ADV
+
+Sono ripresi voci, quantità e basi selettive di imposte/logistica. Due correzioni approvate:
+
+- I contatori di scorta usano il prezzo del contatore (riga 65), non del cablaggio.
+- Il numero di container viene inserito dall'utente: la formula ADV incompleta poteva restituire zero da 250 kWp in su.
+
+È aggiunta una voce PCS, da mettere a zero solo se già incluso nel prezzo BESS. Sono mantenute le voci a corpo, la regola spedizione 1 + ROUND(PV/capacità_spedizione), i lampioni come lunghezza/spacing non arrotondata e la base EPC che esclude la logistica. L'utente deve verificare la pertinenza delle voci fisse anche quando una taglia è zero.
+
+Basi dei costi: FV = righe 21+22+23+75; batteria = 24+25; PCS = 30; diesel = 28; distribuzione = subtotali 46+60+70. Gli altri costi sono il residuo della BoQ. I grant si applicano alle rispettive basi. Investimento netto = BoQ lorda − grant − contributo iniziale. Non sono ammessi finanziamenti superiori all'investimento.
+
+Budget separati: costi diretti FV e batteria+PCS. Budget comune: intera BoQ lorda, comprese infrastrutture e imposte. Sono tetti, non spese obbligatorie. Il grant riduce l'investimento netto, non il consumo del budget. Un override può superare il budget ma viene segnalato.
+
+## Business Plan
+
+DF_0 = 1; DF_t = DF_(t−1)/(1+tasso_t/100).
+
+Flusso_t = ricavi vendita utenti + connessioni + export + ricavo capacità − acquisto rete − diesel − O&M − costo energia non servita − sostituzioni + valore residuo.
+
+NPV = −investimento netto iniziale + somma(Flusso_t × DF_t).
+
+Con BAU l'obiettivo è NPV_progetto − NPV_BAU; sono mostrati anche i due NPV assoluti. BAU è facoltativo, a taglie fisse, con stesso carico/prezzi/blackout. Il CAPEX iniziale BAU è esplicito, zero per investimenti già sostenuti. Per coerenza viene risimulato per scenario.
+
+Export only non tratta l'autoconsumo come vendita. Retail and export applica le tariffe per categoria all'energia effettivamente servita e le tariffe di connessione agli aumenti positivi di utenti. Nel primo anno gli utenti sono tutti considerati nuove connessioni.
+
+I moltiplicatori annuali di prezzi/O&M/sostituzioni/costo energia non servita sono rispetto al valore BASE, non all'anno precedente. Per un aumento cumulativo del 3% si scrive 1, 1,03, 1,0609, ecc. I tassi di sconto invece si concatenano nel DF.
+
+O&M: scegliere percentuali dei costi lordi dei componenti oppure voci ADV di personale, monitoraggio, riparazioni e fatturazione. Non si sommano i due metodi. Ogni componente ha un anno esplicito di sostituzione, 0 per nessuna, una percentuale del costo lordo e il moltiplicatore annuale. La sostituzione è finanziaria e non introduce una curva di degrado.
+
+Valore residuo = costo lordo del componente × percentuale inserita, nell'ultimo anno, quindi attualizzato. Non viene stimato automaticamente dagli anni di vita residui e non usa il costo ridotto dal grant.
+
+LCOE lordo = [CAPEX lordo + somma((OPEX tecnico + sostituzioni − valore residuo) × DF)] / somma(energia effettivamente servita × DF). LCOE netto sostituisce solo l'investimento iniziale con quello netto. Ricavi e valorizzazione monetaria del non servito sono esclusi da LCOE. Il costo dell'energia non servita entra invece nell'NPV di progetto e BAU.
+
+Altre correzioni ADV: investimento al tempo zero fuori dalla funzione NPV; tasso esplicito coerente; costi ed energia scontati separatamente nell'LCOE; diesel dal dispatch e non da un 5% arbitrario; fatturazione sull'anno corrente; efficienza batteria applicata ai soli flussi della batteria.
+
+## Algoritmo genetico
+
+Ogni candidato è una combinazione di taglie nei range. Le taglie non ottimizzate restano fisse, la potenza segue C-rate quando collegata. La prima popolazione contiene estremi e combinazioni casuali con seed ripetibile. Per ciascun candidato: BoQ e verifica budget, dispatch cronologico, Business Plan, classificazione. Si memorizzano i candidati già valutati.
+
+Max NPV confronta prima la violazione dei limiti di continuità, poi il maggiore NPV. Se non trova un candidato fattibile mostra il minore scostamento trovato e segnala il problema. La violazione somma kWh totali e prioritari eccedenti i rispettivi limiti; se il prioritario è tutto il carico le due misure possono sovrapporsi. Max load served minimizza prima i kWh non serviti e, a parità, il costo tecnico attualizzato NPC. Non è un costo nascosto per kWh.
+
+La selezione a torneo sceglie genitori; crossover aritmetico mescola le taglie; mutazione sostituisce una variabile con un valore casuale; gli elite passano invariati. Si ripete per le generazioni impostate. Il log riporta il migliore trovato finora e il numero di candidati unici: NPV invariato non significa nessun nuovo tentativo. Popolazioni/generazioni maggiori aumentano tempo e copertura della ricerca, senza garantire l'ottimo globale.
+
+## Trasparenza e limiti
+
+La pagina Code & methodology mostra codice e descrizioni: model.py per controlli, dispatch, BoQ, finanza e GA; project_io.py per import/PVGIS/ECB; reports.py per formule e grafici Excel. JSON e report conservano input e provenienza. Il report Excel ricalcola cambiando Selected size; per aggiungere anni/scenari, cambiare mappatura dei profili, ordine del dispatch o rieseguire GA, tornare al sito.
+
+Non si usano chiamate AI. I profili restano nel browser/file esportati. PVGIS riceve solo posizione e parametri FV, ECB le valute. Il runtime Python viene caricato dal CDN Pyodide. È un modello energetico ed economico a intervalli, non una verifica dei transitori elettrici o della continuità sotto-secondo. Esportazioni Excel con tutti gli intervalli di molti anni/scenari possono richiedere molta memoria; viene verificato il limite righe Excel. CSV e JSON permettono di conservare i dati completi.
+
+## Comandi locali facoltativi
+
+Il pacchetto locale conserva RUN.cmd, CHECK.cmd, FETCH_PVGIS.cmd e FETCH_FX.cmd, con Python e openpyxl richiesti. Tenere _engine accanto al Master. Chiudere Excel prima di aggiornare PVGIS o cambio. RUN salva nuovi risultati datati, non sovrascrive i precedenti. I comandi non sono necessari per usare il sito.
+
+## Saving and resuming after updates
+
+The automatic draft includes inputs, results, selected sizes and the current section, table page and chart settings. Use the same browser and site address to resume. Download project keeps a portable snapshot. Before migrating an older automatic draft, the site saves an untouched copy in My projects. A persistent update notice lists changed rule meanings and newly added controls. Existing input values are retained. Acknowledging the notice is stored with the project; previous results remain marked for recalculation when the calculation revision changes. Browser data is local to the device and browser.
+
+## Service maxima, currency and grants
+
+Total and priority unserved-energy limits have independent enable checkboxes. Disabling a limit retains its entered percentage, removes that feasibility restriction, and keeps shortages and their economic costs in the results. The selected objective still applies. Existing projects retain enabled limits. Choose the cost currency in Project setup before entering any monetary annual assumptions; annual price fields show the currency and unit. Existing currency codes and amounts are retained, without automatic conversion. Grants by component are entered in Prices & funding using the existing component grant percentages. PV, BESS energy, PCS, diesel and distribution have separate gross BoQ bases; the grant on remaining costs applies to the remainder. The distribution grant is linked to distribution costs even off-grid. Grants and community funding reduce net initial investment, not gross CAPEX, O&M bases or budget consumption. The report retains these switches and percentages and includes a native Excel service-target check.
+
+## Preliminary financial analysis or detailed BoQ
+
+Project setup has Prepare a detailed BoQ. New site projects start with this unchecked; existing studies retain their detailed cost method and original inputs. Preliminary component costs always calculate CAPEX, grants, NPV, LCOE, O&M, replacements, residual value and cash flows. Enter all-in installed costs per PV kWp, BESS kWh, separate PCS kW and diesel electrical kW, plus a lump sum for grid connection/distribution and optional other initial costs. Installation, taxes and logistics belong in these estimates; no detailed ADV prices, infrastructure quantities, power-factor conversion or extra item percentages are requested or added. Explicit zero is allowed; active missing costs remain errors. Separate and shared optimization budgets use these cost bases. BAU lifecycle assets use the same rate assumptions and its upfront investment is entered separately.
+
+Selecting Detailed BoQ restores the item prices, quantities and tax bases. Switching methods keeps both input sets but does not infer or convert one estimate from the other. Cost-method scenario assumptions are retained and inactive when the other method is chosen. The method is selected for the whole project. A preliminary Excel export contains a native Investment summary and the financial KPIs; it does not contain a computed BoQ sheet. Original detailed price inputs are retained in a hidden input sheet for reuse. Selected capacities and unit costs recalculate the native financial formulas. A detailed report retains the ADV BoQ format. Review and rerun after changing investment method or structural inputs.
+
+
+## Discrete sizing and budget comparison
+
+Set a size step for each independently optimized capacity. The grid is minimum + n × step and never exceeds the entered technical maximum. C-rate links PCS power to the BESS energy grid. A maximum that is not on the grid is rounded down to the last allowed size; unused budget can remain.
+
+Fast search samples a reproducible subset, including budget-boundary, demand-scale and nearby candidates. Its maximum simulated designs and generation settings are visible; it does not prove a global optimum. Complete search checks every combination on the chosen grid, up to 100,000 combinations per solution; larger grids require larger steps, lower technical limits or Fast search. Exact non-negative investment costs prune unaffordable size ranges before dispatch; shared budgets are checked on every combination.
+
+Budgeted optimization calculates two results: within the entered gross-cost budget and without the spending limit. Both use the same inputs, technical bounds, size steps, blackout calendar and BAU. The constrained result is also a seed for the unrestricted search. Best objective prioritizes the selected objective after service and reserve targets; Use available budget prioritizes utilization after those targets and uses the objective to break ties. The unrestricted solution always uses the selected objective. A result that fails a service, reserve or budget constraint is explicitly flagged.
+
+Both results, selected sizes, search resolution and checks are retained in project/run JSON. Excel adds linked Budget comparison and Sizing search sheets and reuses the shared BAU. The existing project is backed up before the model upgrade; entered values including BESS efficiency are retained, and prior results require recalculation. Newly introduced size steps are 1 in the corresponding unit and must be reviewed.
