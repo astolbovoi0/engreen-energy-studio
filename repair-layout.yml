@@ -1,0 +1,135 @@
+name: Repair uploaded source layout (one time)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: engreen-source-layout-repair
+  cancel-in-progress: false
+
+jobs:
+  repair:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - name: Check out main
+        uses: actions/checkout@v6
+        with:
+          ref: main
+          persist-credentials: true
+
+      - name: Validate every move, then repair layout
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import hashlib
+          import os
+          from pathlib import Path, PurePosixPath
+          import subprocess
+
+          def git(*args):
+              return subprocess.check_output(["git", *args])
+
+          def stop(message):
+              raise SystemExit("Layout repair stopped: " + message)
+
+          def digest(path):
+              return hashlib.sha256(path.read_bytes()).hexdigest()
+
+          allowed = {
+              "01_Sito_e_configurazione": {
+                  ".gitignore", "README.md", "app", "cloudflare-env.d.ts", "docs",
+                  "next.config.ts", "package-lock.json", "package.json",
+                  "postcss.config.mjs", "tsconfig.json", "vite.config.ts",
+              },
+              "02_Motore_e_servizi": {".openai", "lib", "public", "scripts", "vendor", "worker"},
+              "03_Test": {"tests"},
+          }
+          required = {
+              ".gitignore", ".openai/hosting.json", "README.md", "package.json",
+              "package-lock.json", "tsconfig.json", "vite.config.ts", "cloudflare-env.d.ts",
+              "app/page.tsx", "worker/index.ts", "lib/connector-context.ts",
+              "scripts/install-ci.mjs", "scripts/run-framework.mjs",
+              "public/Engreen_Master.xlsx", "public/defaults.json", "public/schema.json",
+              "public/model.py", "public/compute-worker.js",
+          }
+          if git("status", "--porcelain").strip():
+              stop("checkout is not clean")
+          readme = Path("README.md")
+          if readme.is_symlink() or not readme.is_file() or not readme.stat().st_size:
+              stop("add the final root README.md before running this workflow")
+          root_readme_hash = digest(readme)
+          entries = git("ls-files", "--stage", "-z", "--", *allowed).split(b"\0")
+          entries = [entry for entry in entries if entry]
+          if not entries:
+              missing = sorted(path for path in required if not Path(path).is_file())
+              if missing:
+                  stop("no upload wrappers found and root files are missing: " + ", ".join(missing))
+              print("The source layout is already repaired; no changes made.")
+              raise SystemExit(0)
+          plan = {}
+          seen_wrappers = set()
+          for entry in entries:
+              metadata, raw_source = entry.split(b"\t", 1)
+              mode, _, stage = metadata.split()
+              source = os.fsdecode(raw_source)
+              parts = PurePosixPath(source).parts
+              wrapper, relative = parts[0], PurePosixPath(*parts[1:])
+              if mode not in (b"100644", b"100755") or stage != b"0":
+                  stop("only ordinary tracked files are supported: " + source)
+              if not relative.parts or relative.parts[0] not in allowed[wrapper]:
+                  stop("unexpected path: " + source)
+              seen_wrappers.add(wrapper)
+              destination = str(relative)
+              if wrapper == "01_Sito_e_configurazione" and destination == "README.md":
+                  destination = "docs/uploaded-source-README.md"
+              path = Path(destination)
+              if destination in plan or path.exists() or path.is_symlink():
+                  stop("destination already exists; nothing was moved: " + destination)
+              for parent in path.parents:
+                  if parent.is_symlink() or (parent.exists() and not parent.is_dir()):
+                      stop("destination parent is not an ordinary directory: " + str(parent))
+              plan[destination] = (source, digest(Path(source)))
+          if seen_wrappers != set(allowed):
+              stop("all three upload folders must be present before repair")
+          missing = sorted(required - (set(plan) | {"README.md"}))
+          if missing:
+              stop("required source files are missing from the upload: " + ", ".join(missing))
+          if not any(path.startswith("tests/") and path.endswith(".test.mjs") for path in plan):
+              stop("Node test files are missing from the upload")
+          if not any(path.startswith("tests/test_") and path.endswith(".py") for path in plan):
+              stop("Python test files are missing from the upload")
+          print("Preflight passed for", len(plan), "files. Root README.md will be preserved.")
+          for destination, (source, _) in sorted(plan.items()):
+              Path(destination).parent.mkdir(parents=True, exist_ok=True)
+              git("mv", "--", source, destination)
+          for destination, (_, original_hash) in plan.items():
+              if digest(Path(destination)) != original_hash:
+                  stop("post-move content verification failed: " + destination)
+          if digest(readme) != root_readme_hash:
+              stop("root README.md changed unexpectedly")
+          if git("ls-files", "-z", "--", *allowed).strip(b"\0"):
+              stop("tracked files remain inside the upload folders")
+          print("All source file hashes are unchanged; layout repair is ready to commit.")
+          PY
+
+      - name: Commit and push the verified layout
+        shell: bash
+        run: |
+          set -euo pipefail
+          if git diff --cached --quiet; then
+            echo 'No changes to commit.'
+            exit 0
+          fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m 'Move uploaded Engreen source to repository root'
+          git push origin HEAD:main
+          printf '%s\n' 'Layout repaired. Run the Validate Engreen workflow manually on main.' >> "$GITHUB_STEP_SUMMARY"
