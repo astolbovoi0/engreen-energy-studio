@@ -1,0 +1,7 @@
+'use client';
+import InfoPopover from './InfoPopover';
+import {preliminary} from './investment';
+type D=Record<string,any>;
+export default function InvestmentMode({project,change,busy=false}:{project:D;change:(p:D)=>void;busy?:boolean}){
+ return <section className="card"><div className="heading-with-info"><h2>Investment estimate</h2><InfoPopover title="Investment estimate"><h4>Preliminary financial analysis</h4><p>Enter complete installed costs by component and optional other initial costs. The model calculates CAPEX, NPV, LCOE, operating costs and cash flows without individual ADV items.</p><h4>Detailed BoQ</h4><p>Enter the individual BoQ prices, quantities and applicable taxes. These build the investment used for NPV, LCOE and cash flows.</p><p>Both methods retain energy simulation, optimization and component grants. Switching methods keeps both sets of entered prices for later use; it does not convert one estimate into the other. Review the selected costs and recalculate after switching.</p></InfoPopover></div><label className="toggle"><input aria-label="Prepare a detailed BoQ" type="checkbox" checked={!preliminary(project)} disabled={busy} onChange={event=>change({...project,settings:{...project.settings,investment_mode:event.target.checked?'Detailed BoQ':'Preliminary component costs',inputs_reviewed:false}})}/>Prepare a detailed BoQ</label><p>Current method: <b>{preliminary(project)?'Preliminary component costs':'Detailed BoQ'}</b>.</p></section>;
+}

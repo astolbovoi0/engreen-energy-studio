@@ -1,0 +1,13 @@
+'use client';
+import {useMemo,useState} from 'react';
+import {rebaseLoadCalendar} from './load-calendar';
+import InfoPopover from './InfoPopover';
+type D=Record<string,any>;
+export default function LoadCalendar({project,change,busy}:{project:D;change:(p:D)=>void;busy:boolean}){
+ const [profile,Profile]=useState(''),[start,Start]=useState(''),[error,Error]=useState('');
+ const calendar=useMemo(()=>{const firstByName=new Map<string,unknown>();for(const row of project.profiles)if(!firstByName.has(String(row.profile)))firstByName.set(String(row.profile),row.timestamp);return {names:[...firstByName.keys()],firstByName};},[project.profiles]);
+ const names=calendar.names,selected=names.includes(profile)?profile:names[0];
+ if(!selected)return null;
+ const first=calendar.firstByName.get(selected);
+ return <details className="card"><summary>Correct the start date of an existing profile (optional) <InfoPopover title="Keep the original seasonal calendar"><p>Use the month and day represented by the measured load. A full year may start in October; it need not start in January. PVGIS aligns solar to the displayed month, day and local hour.</p><p>This correction preserves all demand values and their row order, assigns consecutive timestamps from your chosen start, and clears the previous solar series for this profile. Retrieve PVGIS again afterwards. Review any imported blackout and price calendars too. The previous dates and solar values remain in the downloaded project history.</p></InfoPopover></summary><p>Displayed start for {selected}: <b>{String(first)}</b>. Only use this correction if the dates in the loaded profile are wrong. It changes dates at the current interval duration; it does not convert hourly data into 15-minute data.</p><div className="formgrid"><div className="field"><label htmlFor="calendar-profile">Load profile</label><select id="calendar-profile" value={selected} disabled={busy} onChange={e=>{Profile(e.target.value);Start('');}}>{names.map(name=><option key={name}>{name}</option>)}</select></div><div className="field"><label htmlFor="correct-load-start">Actual load start date and time</label><input id="correct-load-start" type="datetime-local" value={start} disabled={busy} onChange={e=>Start(e.target.value)}/></div></div><p>Applying this correction clears solar values for {selected}. Retrieve PVGIS again and recalculate. Imported blackout and price calendars retain their row order and need review.</p><button disabled={busy||!start} onClick={()=>{try{change(rebaseLoadCalendar(project,selected,start));Error('');Start('');}catch(e){Error(String(e));}}}>Apply calendar and clear solar production</button>{error&&<p role="alert">{error}</p>}</details>;
+}

@@ -1,0 +1,132 @@
+import {existingDefaults,newCostQuantity} from './existing-assets.ts';
+import {searchDefaults} from './sizing-search.ts';
+import {investmentDefaults,preliminary,detailedOnlySetting,distributionCostIncluded} from './investment.ts';
+import rules from '../public/system_options.json' with {type:'json'};
+import serviceDefaults from '../public/service_options.json' with {type:'json'};
+import dieselDefaults from '../public/diesel_options.json' with {type:'json'};
+import {operatingDefaults} from './operating-assumptions.ts';
+type D=Record<string,any>;
+export const featureOptions=rules.features;
+export function componentSelected(p:D,k:string,scope='components'):boolean {
+ if(k==='grid')return p.settings.system!=='Off-grid'&&(scope!=='bau_components'||p.settings.use_bau);
+ if(scope==='bau_components'&&!p.settings.use_bau)return false;
+ return !p.configuration||p.configuration[scope]?.[k==='power'?'battery':k]===true;
+}
+/** Reserve design constrains the candidate system, including selected zero sizes. */
+export function hasProjectReserveComponents(p:D):boolean {
+ return componentSelected(p,'battery')&&componentSelected(p,'diesel');
+}
+export function featureEnabled(p:D,key:string):boolean {
+ if(key==='grid_export'&&p.settings.system==='Off-grid')return false;
+ return !p.configuration||p.configuration[key]===true;
+}
+export function gateEnabled(p:D,key:string):boolean {
+ if(key==='grid')return p.settings.system!=='Off-grid';
+ if(['pv','battery','diesel'].includes(key))return componentSelected(p,key)||componentSelected(p,key,'bau_components');
+ return featureEnabled(p,key);
+}
+export function settingEnabled(p:D,k:string){return Object.entries(rules.settings).every(([gate,fields])=>!(k in fields)||gateEnabled(p,gate));}
+export function yearEnabled(p:D,k:string){return Object.entries(rules.years).every(([gate,fields])=>!(k in fields)||gateEnabled(p,gate))&&!(/_(tariff|fee)$/.test(k)&&p.settings.revenue_mode!=='Retail and export');}
+export function rateEnabled(p:D,row:number|string){return ((rules.rates as D)[row]||[]).every((key:string)=>gateEnabled(p,key));}
+/** Resolve scalar case inputs before deciding which dependent values are used. */
+export function resolveScenarioInputs(project:D,scenario:D):D {
+ const p:D={...project,settings:{...project.settings},components:structuredClone(project.components),bau_components:structuredClone(project.bau_components),boq_rates:{...project.boq_rates},years:project.years.map((row:D)=>({...row})),scenarios:[{...scenario,changes:[]}]};
+ for(const change of [...(scenario.changes||[])].sort((a:D,b:D)=>Number(!String(a.target).startsWith('years.*.'))-Number(!String(b.target).startsWith('years.*.')))){
+  const parts=String(change.target).split('.');
+  if(parts[0]==='years'&&parts.length===3){for(const y of p.years)if(parts[1]==='*'||String(y.year)===parts[1])y[parts[2]]=change.value;}
+  else if(parts.length===1&&parts[0]==='bau_initial_capex')p.bau_initial_capex=change.value;
+  else if(['settings','components','bau_components','boq_rates'].includes(parts[0])){let object:D|undefined=p;for(const key of parts.slice(0,-1))object=object?.[key];if(object&&(Object.hasOwn(object,parts.at(-1)!)||change.target==='settings.pareto_objectives'||parts[0]==='settings'&&Object.hasOwn(operatingDefaults,parts.at(-1)!)))object[parts.at(-1)!]=change.value;}
+ }
+ return p;
+}
+const quantityNumber=(value:any):number|null=>value===null||value===undefined||typeof value==='string'&&!value.trim()||typeof value==='boolean'||!Number.isFinite(Number(value))||Number(value)<0?null:Number(value);
+const product=(values:(number|null)[])=>values.includes(0)?0:values.some(v=>v===null)?null:values.reduce<number>((a,v)=>a*v!,1);
+function sizingVariants(p:D):D[] {
+ const variants=[p];
+ for(const c of p.scenarios||[]){
+  if(!c.enabled||!(c.changes||[]).length)continue;
+  const q:D={...p,settings:{...p.settings},components:Object.fromEntries(Object.entries(p.components).map(([k,v])=>[k,{...(v as D)}])),bau_components:Object.fromEntries(Object.entries(p.bau_components).map(([k,v])=>[k,{...(v as D)}]))};
+  for(const change of c.changes){const a=String(change.target).split('.');if(a[0]==='settings'&&a.length===2)q.settings[a[1]]=change.value;else if(['components','bau_components'].includes(a[0])&&a.length===3&&q[a[0]][a[1]])q[a[0]][a[1]][a[2]]=change.value;}
+  variants.push(q);
+ }
+ return variants;
+}
+function componentQuantity(p:D,key:string,scope='components'):number|null {
+ if(!componentSelected(p,key,scope))return 0;
+ if(key==='power'&&p.settings.power_mode==='C-rate')return product([componentQuantity(p,'battery',scope),quantityNumber(p.settings.c_rate)]);
+ const c=p[scope][key],fields=scope==='components'&&p.settings.study==='Optimize'&&c.optimize?['min','max']:['fixed'];
+ const values=fields.map(f=>quantityNumber(c[f]));return values.some(v=>v===null)?null:Math.max(...values as number[]);
+}
+export function componentPotential(p:D,key:string,scope?:string):boolean {
+ return sizingVariants(p).some(q=>(scope?[scope]:['components',...(q.settings.use_bau?['bau_components']:[])]).some(s=>componentQuantity(q,key,s)!==0));
+}
+/** Null means a quantity still needs an input; zero alone makes a rate optional. */
+function rateQuantity(p:D,row:number|string,scope='components'):number|null {
+ if(!rateEnabled(p,row))return 0;
+ const basis=((rules as D).quantity_basis||{})[row];
+ if(!basis||basis.legacy_fixed&&!p.configuration)return 1;
+ let amount:number|null=basis.component?componentQuantity(p,basis.component,scope):1;
+ if(scope==='components'&&basis.component)amount=newCostQuantity(p,basis.component,amount);
+ if(basis.settings){const values=basis.settings.map((k:string)=>quantityNumber(p.settings[k]));amount=values.some((v:any)=>v===null)?null:values.reduce((a:number,v:number)=>a+v,0);}
+ if(basis.factors)amount=product([amount,...basis.factors.map((k:string)=>quantityNumber(p.settings[k]))]);
+ if(amount!==null&&basis.scale)amount/=basis.scale;
+ if(amount!==null&&basis.round)amount=Math.floor(amount+.5);
+ return amount;
+}
+export function rateRequired(p:D,row:number|string):boolean {
+ if(preliminary(p))return false;
+ return sizingVariants(p).some(q=>['components',...(q.settings.use_bau&&q.settings.bau_cost_mode!=='Independent amounts'?['bau_components']:[])].some(scope=>rateQuantity(q,row,scope)!==0));
+}
+export function newConfiguration(){return {version:1,components:{pv:false,battery:false,diesel:false},bau_components:{pv:false,battery:false,diesel:false},...Object.fromEntries(featureOptions.map(x=>[x.key,false]))};}
+export function withConfiguration(project:D){
+ const missing=Object.keys({...dieselDefaults,...serviceDefaults,...investmentDefaults,...searchDefaults,...existingDefaults}).some(k=>project.settings[k]===undefined);
+ if(project.configuration&&!missing)return project;
+ const p=structuredClone(project),c=newConfiguration();
+ p.settings={...dieselDefaults,...serviceDefaults,...investmentDefaults,...searchDefaults,...p.settings};
+ if(p.configuration)return p;
+ for(const scope of ['components','bau_components'] as const)for(const k of ['pv','battery','diesel']){
+  const row=p[scope][k];(c[scope] as D)[k]=['fixed','min','max'].some(f=>row[f]===null||row[f]===undefined||row[f]===''||Number(row[f])>0);
+ }
+ // Legacy models retain all existing optional calculations; never discard imported assumptions.
+ for(const x of featureOptions)(c as D)[x.key]=true;
+ p.configuration=c;return p;
+}
+export function applyConfiguration(p:D):D {
+ if(!p.configuration)return p;
+ const n=structuredClone(p);
+ for(const scope of ['components','bau_components'])for(const k of ['pv','battery','power','diesel','grid'])if(!componentSelected(n,k,scope)){
+  for(const f of ['fixed','min','max','om','grant','replacement_year','replacement_pct','residual'])if(!(scope==='components'&&k==='grid'&&f==='grant'&&featureEnabled(n,'distribution')))n[scope][k][f]=0;
+  n[scope][k].optimize=false;
+ }
+ for(const [gate,fields] of Object.entries(rules.settings))if(!gateEnabled(n,gate))Object.assign(n.settings,fields);
+ const battery=gateEnabled(n,'battery'),diesel=gateEnabled(n,'diesel');
+ const resetOptional=(key:string,value:any)=>{if(Object.hasOwn(n.settings,key))n.settings[key]=value;};
+ if(!hasProjectReserveComponents(n)){resetOptional('reserve_design_enforced',false);resetOptional('reserve_extra_power_kW',0);}
+ if(!battery)resetOptional('initial_soc_mode','Fixed percentage');
+ if(!battery&&!diesel)resetOptional('annual_state_mode','Continuous');
+ for(const [gate,fields] of Object.entries(rules.years))if(!gateEnabled(n,gate))for(const y of n.years)Object.assign(y,fields);
+ for(const k of Object.keys(n.boq_rates))if(!rateEnabled(n,k))n.boq_rates[k]=0;
+ return n;
+}
+export function targetEnabled(p:D,target:string){
+ const a=target.split('.');
+ if(a[0]==='settings'){
+  if(['reserve_design_enforced','reserve_extra_power_kW'].includes(a[1]))return hasProjectReserveComponents(p);
+  if(a[1]==='initial_soc_mode')return gateEnabled(p,'battery');
+  if(a[1]==='annual_state_mode')return gateEnabled(p,'battery')||gateEnabled(p,'diesel');
+ }
+ if(a[0]==='settings'&&preliminary(p)&&detailedOnlySetting(a[1]))return false;
+ if(a[0]==='settings'&&a[1].startsWith('capex_'))return preliminary(p);
+ if(target==='components.grid.grant')return featureEnabled(p,'distribution')||preliminary(p)&&distributionCostIncluded(p);
+ if(['components','bau_components'].includes(a[0]))return componentSelected(p,a[1],a[0]);
+ if(a[0]==='settings')return settingEnabled(p,a[1]);
+ if(a[0]==='years')return yearEnabled(p,a[2]);
+ if(a[0]==='boq_rates')return rateEnabled(p,a[1]);
+ return target!=='bau_initial_capex'||p.settings.use_bau;
+}
+export function activeDispatch(p:D){return String(p.settings.dispatch_order).replaceAll(' ','').split(',').filter(k=>componentSelected(p,k));}
+export function dispatchChoices(p:D):string[][] {
+ const permute=(a:string[]):string[][]=>a.length?a.flatMap((k,i)=>permute(a.filter((_,j)=>j!==i)).map(t=>[k,...t])):[[]];
+ return permute(['battery','grid','diesel'].filter(k=>componentSelected(p,k)));
+}
+export function profileFields(p:D){return ['profile','timestamp','load_kW','load_kWh',...(gateEnabled(p,'pv')?[p.settings.pv_mode==='Irradiance'?'irradiance_W_m2':'pv_capacity_factor']:[]),...(p.settings.system!=='Off-grid'&&p.settings.grid_mode==='Profile'?['grid_available']:[]),...(p.settings.system!=='Off-grid'&&p.settings.prices==='Profile'?['grid_price',...(featureEnabled(p,'grid_export')?['export_price']:[])]:[]),...(p.settings.priority_mode==='Profile'?['priority_load_kW']:[])];}

@@ -1,0 +1,106 @@
+'use client';
+import {reportingEntry} from './currency-inputs';
+import InfoPopover from './InfoPopover';
+import InvestmentReturns from './InvestmentReturns';
+import EnergyFlowOverview from './EnergyFlowOverview';
+import {annualComparisons, budgetSummary, finiteNumber, incrementalNpv, unservedValueContribution, type ComparisonRow} from './financial-comparison';
+import './results-dashboard.css';
+
+type D = Record<string, any>;
+type Props = {
+  entry: D;
+  currency: string;
+  stale: boolean;
+  onEnergy: () => void;
+  onFinance: () => void;
+  onBudget: () => void;
+  onBau: () => void;
+};
+
+const fmt = (value: unknown, digits = 0) => {
+  const number = finiteNumber(value);
+  return number === null ? '—' : new Intl.NumberFormat('en-GB', {maximumFractionDigits: digits}).format(number);
+};
+const signed = (value: unknown, digits = 0) => {
+  const number = finiteNumber(value);
+  return number === null ? '—' : (number > 0 ? '+' : '') + fmt(number, digits);
+};
+
+function ComparisonTable({rows, currency, label}: {rows: ComparisonRow[]; currency: string; label: string}) {
+  return <div className="tablewrap rd-comparison-table"><table aria-label={label}>
+    <thead><tr><th>Indicator</th><th>BAU</th><th>Project</th><th>Difference<small>Project − BAU</small></th></tr></thead>
+    <tbody>{rows.map(row => <tr key={row.key} className={row.emphasis ? 'total' : undefined}>
+      <th scope="row">{row.label}<small>{row.unit === 'currency' ? currency : row.unit}</small></th>
+      <td>{fmt(row.bau, row.unit === '%' ? 2 : 0)}</td>
+      <td>{fmt(row.project, row.unit === '%' ? 2 : 0)}</td>
+      <td>{signed(row.difference, row.unit === '%' ? 2 : 0)}{row.unit === '%' && row.difference !== null ? ' pp' : ''}</td>
+    </tr>)}</tbody>
+  </table></div>;
+}
+
+export default function ResultsDashboard({entry, currency, stale, onEnergy, onFinance, onBudget, onBau}: Props) {
+  entry=reportingEntry(entry);currency=entry._reporting_currency||currency;
+  const r = entry.result || {}, settings = entry.inputs?.settings || {};
+  const npv = incrementalNpv(entry), valuation = unservedValueContribution(entry), comparison = annualComparisons(entry);
+  const budget = budgetSummary(entry), years = r.financial?.years?.length ?? settings.life;
+  const costOfUnserved = finiteNumber(settings.unserved_cost);
+  const assets = [
+    ['pv', 'Solar PV', 'kWp'], ['battery', 'Battery storage', 'kWh'],
+    ['power', 'Battery inverter', 'kW'], ['diesel', 'Diesel generator', 'kW'], ['grid', 'Grid import limit', 'kW'],
+  ].map(([key, label, unit]) => ({key, label, unit, total: finiteNumber(r.total_sizes?.[key] ?? r.sizes?.[key]), added: finiteNumber(r.new_sizes?.[key] ?? r.sizes?.[key]), retained: finiteNumber(r.retained_sizes?.[key]) ?? 0})).filter(asset => asset.total !== null && asset.total > 0);
+  const financialRows = comparison.financial.filter(row => ['grid_cost', 'diesel_cost', 'om', 'unserved_cost', 'cash'].includes(row.key) || (row.project !== null && row.project !== 0) || (row.bau !== null && row.bau !== 0));
+  const energyRows = comparison.energy.filter(row => ['load', 'served_pct', 'unserved'].includes(row.key) || (row.project !== null && row.project !== 0) || (row.bau !== null && row.bau !== 0));
+  const optimization = settings.study === 'Optimize' || !!entry.search?.method;
+  const unavailableIrr = settings.objective === 'Max IRR' && (r.irr_status !== 'OK_UNIQUE' || !entry.manual_override && entry.search?.objective_status === 'NO_FEASIBLE_UNIQUE_IRR');
+  const frontier = entry.search?.pareto;
+  const selectedPareto = frontier?.selected_id != null && frontier.points?.some((point: D) => String(point.id) === String(frontier.selected_id));
+  const frontierMethod = entry.search?.algorithm || settings.search_method || 'Pareto search';
+  return <div className="results-dashboard" aria-label="Results overview">
+    <div className="rd-heading"><div><span className="eyebrow">YOUR STUDY AT A GLANCE</span><h2>Results overview</h2><p>{entry.name || 'Selected solution'}{years ? ` · ${years}-year study` : ''} · {currency}</p></div><div className="actions"><button onClick={onEnergy}>Energy details</button><button onClick={onFinance}>Financial details</button></div></div>
+    {stale && <p className="warning" role="status">These results belong to the previous inputs. Recalculate to update this comparison.</p>}
+    {r.feasible === false && <p className="warning" role="status"><b>One or more service or battery reserve targets are not met.</b> Review the energy results before adopting this solution.</p>}
+    {unavailableIrr && <p className="warning" role="status"><b>No feasible solution with a unique investment IRR was found.</b> This is a diagnostic design. Review the investment flows and service or reserve constraints before using it as a decision.</p>}
+    <div className="rd-top-grid">
+      <section className="card rd-benefit">
+        <div className="heading-with-info"><h3>NPV versus BAU</h3><InfoPopover title="NPV versus BAU: formula and terms">
+          <p>The BAU (business as usual) is simulated first: it represents continuing without the proposed investment. The project is then simulated with the same demand, reporting horizon and blackout calendar.</p>
+          <p className="rd-formula">NPV versus BAU = NPV(project) − NPV(BAU)</p>
+          <p className="rd-formula">= −(I₀,project − I₀,BAU) + Σₜ [(CFₜ,project − CFₜ,BAU) × DFₜ]</p>
+          <p><b>I₀</b> is gross initial investment less initial grants and community contributions. <b>CFₜ</b> is annual revenue less grid purchases, diesel fuel, operation and maintenance, monetized unserved energy and replacements, plus residual value. <b>DFₜ</b> is the cumulative discount factor: the product of 1 ÷ (1 + rⱼ) for years 1 through t, with each discount rate rⱼ expressed as a decimal.</p>
+          <p>A positive result means the proposed project improves the modelled economic outcome relative to BAU. The investment budget is a spending limit; it is not an extra cost in this formula.</p>
+          <p>Monetized unserved energy is included in this model's NPV. It is an assigned economic value and is not necessarily a cash payment.</p>
+        </InfoPopover></div>
+        {npv === null ? <div className="rd-missing-bau"><strong>Set the BAU to calculate the benefit</strong><p>An absolute project value does not establish the advantage over continuing with the existing system.</p><button className="primary" onClick={onBau}>Configure BAU</button></div> : <>
+          <div className={'rd-main-value ' + (npv > 0 ? 'rd-positive' : npv < 0 ? 'rd-negative' : '')}>{signed(npv)}<span>{currency}</span></div>
+          <p className="rd-benefit-caption">{npv > 0 ? 'Economic improvement compared with continuing under BAU.' : npv < 0 ? 'Economic reduction compared with continuing under BAU.' : 'The model gives the same discounted economic value as BAU.'}</p>
+          <div className="rd-valuation"><b>Includes the value assigned to unserved energy</b><span>{valuation === null ? 'Open the financial details to inspect this assumption.' : `${signed(valuation)} ${currency} of the NPV difference comes from the change in monetized unserved energy.`}{costOfUnserved === null ? '' : ` Base value: ${fmt(costOfUnserved, 4)} ${currency}/kWh, with the configured annual factors.`}</span></div>
+          <details className="rd-reconciliation"><summary>See how the NPV difference is obtained</summary><dl><div><dt>Project NPV · absolute</dt><dd>{fmt(r.financial?.npv, 2)} {currency}</dd></div><div><dt>BAU NPV · absolute</dt><dd>{fmt(entry.bau?.financial?.npv, 2)} {currency}</dd></div><div className="rd-reconciliation-total"><dt>Project − BAU</dt><dd>{signed(npv, 2)} {currency}</dd></div>{valuation !== null && <div><dt>Difference excluding unserved energy valuation</dt><dd>{signed(npv - valuation, 2)} {currency}</dd></div>}</dl><p>The two absolute values explain the comparison. They are not separate investment benefits.</p></details>
+          <button onClick={onFinance}>Explore the financial comparison</button>
+        </>}
+      </section>
+      <section className="card rd-budget">
+        <div className="rd-card-heading"><h3>Investment budget</h3><button onClick={onBudget}>{budget.mode === 'None' ? 'Set budget' : 'Edit budget'}</button></div>
+        {budget.mode === 'None' ? <><strong className="rd-no-budget">No investment limit set</strong><p>This result was calculated without a spending limit. Set a budget to constrain optimization or check a fixed design.</p></> : <>
+          {budget.referenceOnly && <p className="rd-budget-reference"><b>Solution calculated without the budget limit.</b> The values below compare it with the original budget.</p>}
+          <div className="rd-budget-limits">{budget.limits.map(limit => <div key={limit.label} className="rd-budget-limit"><h4>{limit.label}</h4><dl><div><dt>Budget</dt><dd>{fmt(limit.limit)} {currency}</dd></div><div><dt>Gross investment</dt><dd>{fmt(limit.investment)} {currency}</dd></div><div className={limit.within === false ? 'rd-over-budget' : undefined}><dt>{limit.remaining !== null && limit.remaining < -1e-7 ? 'Over budget' : 'Remaining budget'}</dt><dd>{fmt(limit.remaining === null ? null : Math.abs(limit.remaining))} {currency}</dd></div></dl>{limit.within === null && <p>The limit or investment amount is unavailable.</p>}</div>)}</div>
+        </>}
+        <p className="rd-small">{budget.mode === 'Separate' ? 'Separate limits cover new PV and new BESS + PCS investment. Other investment is outside these two limits.' : 'The total limit covers the gross initial investment.'} Grants and contributions do not reduce the amount checked against the budget.</p>
+      </section>
+    </div>
+    <div className="rd-funding-grid" aria-label="Investment and funding">
+      <button className="rd-stat" onClick={onFinance}><span>Gross project investment</span><strong>{fmt(r.boq?.gross)} <small>{currency}</small></strong><span>Initial CAPEX before funding</span></button>
+      <button className="rd-stat" onClick={onFinance}><span>Initial grants</span><strong>{fmt(r.boq?.grants)} <small>{currency}</small></strong><span>{Number(settings.community_contribution) > 0 ? `Plus ${fmt(settings.community_contribution)} ${currency} community contribution` : 'Funding deducted from initial CAPEX'}</span></button>
+      <button className="rd-stat rd-stat-net" onClick={onFinance}><span>Net initial investment</span><strong>{fmt(r.boq?.equity)} <small>{currency}</small></strong><span>CAPEX less grants and contributions</span></button>
+    </div>
+    <InvestmentReturns entry={entry}/>
+    <EnergyFlowOverview entry={entry} onEnergy={onEnergy} stale={stale}/>
+    <div className="rd-annual-heading"><h3>{comparison.year === null ? 'Annual comparison' : `Year ${comparison.year} · BAU and project`}</h3><p>Differences are project minus BAU. A negative cost difference means a lower cost; a positive net-flow difference means an improvement. Percentage differences are percentage points.</p></div>
+    {npv === null && <p className="notice">Only project figures are available. Configure and simulate the BAU to fill in the reference and difference columns.</p>}
+    <div className="rd-comparison-grid">
+      <section className="card"><div className="rd-card-heading"><h3>Economic operation</h3><button onClick={onFinance}>All years</button></div><ComparisonTable rows={financialRows} currency={currency} label="First-year BAU and project financial comparison"/><p className="rd-small">The net annual economic flow includes unserved energy valuation. Initial investment is shown separately above and enters the NPV at year zero.</p></section>
+      <section className="card"><div className="rd-card-heading"><h3>Energy and service</h3><button onClick={onEnergy}>Dispatch and energy</button></div><ComparisonTable rows={energyRows} currency={currency} label="First-year BAU and project energy comparison"/><p className="rd-small">Energy quantities cover the displayed economic year; the NPV above covers the full study horizon.</p></section>
+    </div>
+    {!!assets.length && <section className="card rd-system"><div className="rd-card-heading"><h3>Installed system</h3><button onClick={onEnergy}>Inspect operation</button></div><div className="rd-assets">{assets.map(asset => <div key={asset.key}><span>{asset.label}</span><strong>{fmt(asset.total, 2)} <small>{asset.unit}</small></strong><span>{fmt(asset.retained, 2)} retained + {fmt(asset.added, 2)} new</span></div>)}</div><p className="rd-small">Dispatch uses total installed capacity. New equipment investment uses only the new capacity.</p></section>}
+    {optimization && (frontier ? <p className="rd-search-note"><b>{selectedPareto ? 'Selected Pareto design' : entry.manual_override ? 'Manually adjusted design outside the saved frontier' : 'Representative Pareto design'}</b>. Original search: {frontierMethod}{finiteNumber(frontier.evaluations) !== null ? ` · ${fmt(frontier.evaluations)} evaluated designs` : ''}{finiteNumber(frontier.new_evaluations) !== null ? ` · ${fmt(frontier.new_evaluations)} new simulations` : ''}{finiteNumber(frontier.reused_evaluations) !== null ? ` · ${fmt(frontier.reused_evaluations)} reused evaluations` : ''}. {frontier.exact ? 'All allowed grid combinations were checked in that search.' : 'The saved frontier covers evaluated designs; unevaluated designs may improve it.'} {entry.manual_override ? 'The current detailed results were recalculated at fixed sizes; the saved Pareto search was not rerun.' : 'The detailed results show one starting point; open the frontier to compare alternative trade-offs.'}</p> : <p className="rd-search-note"><b>{unavailableIrr ? 'Diagnostic design · no eligible IRR optimum' : entry.manual_override ? 'Manually adjusted solution' : entry.search?.complete ? 'Complete search on the selected size grid' : 'Best solution found'}</b>{entry.search?.method ? ` · ${entry.search.method}` : ''}{finiteNumber(entry.search?.evaluations) !== null ? ` · ${fmt(entry.search.evaluations)} evaluated designs` : ''}. {entry.search?.stop_reason || (!entry.search?.complete && !entry.manual_override ? 'This does not guarantee a global optimum.' : '')}</p>)}
+  </div>;
+}
