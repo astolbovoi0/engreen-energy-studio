@@ -12,7 +12,7 @@ from datetime import datetime, timedelta
 KEYS=['pv','battery','power','diesel','grid']
 YEAR_KEYS=['year','profile','households','businesses','anchors','hh_share','business_share','anchor_share','discount','grid_factor','export_factor','diesel_price','diesel_yield','hh_tariff','business_tariff','anchor_tariff','hh_fee','business_fee','anchor_fee','capacity_revenue','om_factor','replacement_factor','unserved_factor']
 SUBTOTALS={17:[15,16],29:list(range(21,29))+[30],38:list(range(33,38)),46:[43,44],60:list(range(50,60)),70:list(range(64,70)),78:[75,76,77],83:[81,82],91:list(range(86,91))}
-OPERATING_DEFAULTS={'initial_soc_mode':'Fixed percentage','annual_state_mode':'Continuous','reserve_design_enforced':False,'reserve_extra_power_kW':0}
+OPERATING_DEFAULTS={'initial_soc_mode':'Fixed percentage','annual_state_mode':'Continuous','reserve_design_enforced':False,'reserve_extra_power_kW':0,'reserve_coverage_pct':100}
 
 def numeric(v,label,lo=0,hi=float('inf')):
     if isinstance(v,bool) or v is None or v=='':raise ValueError(f'{label}: a number is required; blank is not zero.')
@@ -84,6 +84,9 @@ def validate(p):
     enforce_reserve=truth(s.get('reserve_design_enforced',False))
     if 'reserve_design_enforced' in s:s['reserve_design_enforced']=enforce_reserve
     numeric(s.get('reserve_extra_power_kW',0),'Extra reserve power',0)
+    numeric(s.get('reserve_coverage_pct',100),'Critical-load time coverage (%)',0,100)
+    if s.get('bau_power_mode','Follow project') not in ['Follow project','Independent','C-rate']:raise ValueError('Choose the BAU battery power mode.')
+    if s['use_bau'] and existing_assets.power_mode(p,'bau_components')=='C-rate':numeric(existing_assets.c_rate(p,'bau_components'),'BAU battery C-rate',1e-9)
     if enforce_reserve and s['priority_mode']=='None':raise ValueError('Define priority loads before enforcing the critical-load reserve design.')
     for k in ['reserve','startup_hours','load_margin','unserved_cost','export_limit','connections','poles','main_line','branch_line','grid_emissions','diesel_emissions','community_contribution']:numeric(s[k],k)
     numeric(s['grant_other'],'Grant on remaining project costs',0,100)
@@ -218,7 +221,7 @@ def availability(rows,s,case,year):
 
 def sizes(p,scope='components'):
     z={k:p[scope][k]['fixed'] for k in KEYS}
-    if p['settings']['power_mode']=='C-rate':z['power']=z['battery']*p['settings']['c_rate']
+    if existing_assets.power_mode(p,scope)=='C-rate':z['power']=z['battery']*existing_assets.c_rate(p,scope)
     if p['settings']['system']=='Off-grid':z['grid']=0
     return z
 
@@ -236,12 +239,21 @@ def battery_state(settings,z,baseline=False):
 
 
 def reserve_requirements(p,grouped):
-    """Conservative critical AC peak; solar is never credited to reserve sizing."""
+    """Excel PERCENTILE.INC over selected equal-duration critical-load intervals.
+
+    Include zeros, count each selected profile once, never credit PV. The
+    percentile is a design threshold, not a promise of service or peak fraction.
+    """
     s=p['settings'];profiles={year['profile'] for year in p['years']}
-    peak=max((row['priority'] for profile in profiles for row in grouped[profile]),default=0)
-    peak*=(1+s['load_margin']/100)*(1+s['distribution_loss'])
-    power=peak+s.get('reserve_extra_power_kW',0) if s['startup_hours']>0 else 0.
-    return dict(critical_peak_kW=peak,required_battery_power_kW=power,
+    loads=sorted(row['priority'] for profile in profiles for row in grouped[profile])
+    coverage=s.get('reserve_coverage_pct',100);rank=(len(loads)-1)*coverage/100;index=math.floor(rank)
+    factor=(1+s['load_margin']/100)*(1+s['distribution_loss'])
+    design=(loads[index]+(loads[min(index+1,len(loads)-1)]-loads[index])*(rank-index))*factor
+    peak=loads[-1]*factor;threshold=design+s.get('reserve_extra_power_kW',0)
+    covered=sum(load*factor<=threshold+1e-9 for load in loads)
+    power=threshold if s['startup_hours']>0 else 0.
+    return dict(critical_peak_kW=peak,critical_design_kW=design,reserve_coverage_pct=coverage,
+        observed_time_coverage_pct=100*covered/len(loads),covered_hours=covered*s['step'],profile_hours=len(loads)*s['step'],required_battery_power_kW=power,
         minimum_stored_reserve_kWh=power*s['startup_hours']/math.sqrt(s['rte']))
 
 

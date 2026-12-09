@@ -1,3 +1,4 @@
+import {capacityPowerMode,capacityCRate} from './bau-configuration.ts';
 import {currencyIssues} from './currency-inputs.ts';
 import {existingDefaults,retainedPV,keepReference,referenceSizes} from './existing-assets.ts';
 import {searchDefaults,independentSearchKeys,gridSummary,COMPLETE_LIMIT} from './sizing-search.ts';
@@ -43,6 +44,7 @@ export function freshProject(seed:D):D {
   for(const k of ['step','rte','initial_soc','c_rate','buy_price','sell_price','unserved_cost','latitude','longitude','utc_offset','export_limit','watchman_salary','technician_salary','lineman_salary','monitoring_fixed','monitoring_per_kw'])p.settings[k]=null;
   p.model_revision=MODEL_REVISION;p.settings.investment_mode='Preliminary component costs';
   p.settings.reserve_design_enforced=true;
+  p.settings.reserve_coverage_pct=100;
   p.settings.startup_hours=5/60;
   p.settings.base_currency='';p.settings.display_currency='';
   p.settings.name='';p.settings.inputs_reviewed=false;
@@ -88,6 +90,7 @@ export function relevantSetting(p:D,k:string):boolean {
   if(k==='initial_soc_mode')return batt;
   if(k==='initial_soc')return batt&&operatingValue(s,'initial_soc_mode')==='Fixed percentage';
   if(k==='annual_state_mode')return s.life>1&&(potential(p,'battery')||potential(p,'diesel'));
+  if(k==='reserve_coverage_pct')return hasProjectReserveComponents(p);
   if(k==='reserve_design_enforced')return hasProjectReserveComponents(p);
   if(k==='reserve_extra_power_kW')return hasProjectReserveComponents(p)&&operatingValue(s,'reserve_design_enforced')===true;
   if(['rte','dod','reserve','use_battery_grid','power_mode'].includes(k))return batt;
@@ -146,17 +149,17 @@ export function issuesFor(p:D,page:string,spec:D,sections:D):Issue[] {
   }
   if(page==='Components'||page==='BAU'){
     const scope=page==='BAU'?'bau_components':'components';
-    if(page==='BAU')num('bau_initial_capex','BAU initial investment',p.bau_initial_capex);
+    if(page==='BAU'){if(s.bau_power_mode!==undefined&&!['Follow project','Independent','C-rate'].includes(s.bau_power_mode))add('settings.bau_power_mode','BAU battery power mode','Choose a power mode.');num('bau_initial_capex','BAU initial investment',p.bau_initial_capex);if(componentSelected(p,'battery','bau_components')&&capacityPowerMode(p,'bau_components')==='C-rate')num(s.bau_power_mode==='C-rate'?'settings.bau_c_rate':'settings.c_rate','BAU battery C-rate',capacityCRate(p,'bau_components'),Number.EPSILON);}
     for(const k of keys){
       if(!componentSelected(p,k,scope))continue;
-      const c=p[scope][k];if(k==='grid'&&s.system==='Off-grid'||k==='power'&&s.power_mode==='C-rate')continue;
+      const c=p[scope][k];if(k==='grid'&&s.system==='Off-grid'||k==='power'&&capacityPowerMode(p,scope)==='C-rate')continue;
       const opt=page==='Components'&&s.study==='Optimize'&&c.optimize;
       for(const f of opt?['min','max']:['fixed'])num(scope+'.'+k+'.'+f,names[k]+' · '+f,c[f]);
       if(opt)num('settings.'+k+'_size_step',names[k]+' size step',s[k+'_size_step']??searchDefaults[k+'_size_step'],Number.EPSILON);
       if(opt&&valid(c.min)&&valid(c.max)&&c.min>c.max)add(scope+'.'+k+'.max',names[k]+' maximum','Maximum must be at least the minimum.');
     }
-    if(s.power_mode==='C-rate'&&potential(p,'battery'))num('settings.c_rate','Battery C-rate',s.c_rate,Number.EPSILON);
-    if(page==='Components'&&s.study==='Optimize'&&!keys.some(k=>componentSelected(p,k)&&p.components[k].optimize&&!(k==='power'&&s.power_mode==='C-rate')&&!(k==='grid'&&s.system==='Off-grid')))add('components.'+keys.find(k=>componentSelected(p,k))+'.optimize','Components to optimize','Select at least one included component to optimize, or choose Use my sizes.');
+    if(page==='Components'&&s.power_mode==='C-rate'&&potential(p,'battery'))num('settings.c_rate','Battery C-rate',s.c_rate,Number.EPSILON);
+    if(page==='Components'&&s.study==='Optimize'&&!keys.some(k=>componentSelected(p,k)&&p.components[k].optimize&&!(k==='power'&&capacityPowerMode(p,scope)==='C-rate')&&!(k==='grid'&&s.system==='Off-grid')))add('components.'+keys.find(k=>componentSelected(p,k))+'.optimize','Components to optimize','Select at least one included component to optimize, or choose Use my sizes.');
   }
   if(page==='GA'&&s.study==='Optimize'){
     if(!['Genetic algorithm','Fast search','Complete search'].includes(s.search_method||'Fast search'))add('settings.search_method','Search method','Choose Genetic algorithm, Fast search or Complete search.');
@@ -221,6 +224,7 @@ export function issuesFor(p:D,page:string,spec:D,sections:D):Issue[] {
     if(potential(p,'pv')&&!solarInputStatus(p).complete)add('pvgis-production','Solar production','Supply a complete valid solar series for the load calendar, or retrieve production from PVGIS. Irradiance inputs also require a valid performance ratio.');
   }
   if(page==='Supply'){
+    if(hasProjectReserveComponents(p))num('settings.reserve_coverage_pct','Critical-load time coverage',operatingValue(s,'reserve_coverage_pct'),0,100);
     if(potential(p,'battery')&&operatingValue(s,'initial_soc_mode')==='Fixed percentage'&&valid(s.initial_soc)&&s.initial_soc<100*(1-s.dod)-1e-9)add('settings.initial_soc','Initial SOC','Initial SOC is below the technical minimum.');
     if(s.system!=='Off-grid'&&valid(s.reserve)&&valid(s.dod,0,1))for(const scope of ['components',...(s.use_bau?['bau_components']:[])]){
       if(scope==='bau_components'&&(operatingValue(s,'initial_soc_mode')==='Minimum plus reserve'||hasProjectReserveComponents(p)&&operatingValue(s,'reserve_design_enforced')===true))continue;
@@ -319,7 +323,7 @@ export function prepareInputs(p:D):D {
   for(const [key,value] of Object.entries({...searchDefaults,...existingDefaults}))if(s[key]===undefined)s[key]=value;
   const neutral=(obj:D,k:string,v:number)=>{if(blank(obj[k]))obj[k]=v;};
   for(const scope of ['components','bau_components'])for(const k of keys){
-    const c=n[scope][k],inactive=scope==='bau_components'&&!s.use_bau||k==='grid'&&s.system==='Off-grid'||k==='power'&&s.power_mode==='C-rate';
+    const c=n[scope][k],inactive=scope==='bau_components'&&!s.use_bau||k==='grid'&&s.system==='Off-grid'||k==='power'&&capacityPowerMode(n,scope)==='C-rate';
     if(inactive){for(const f of ['fixed','min','max'])c[f]=0;c.optimize=false;}
     else if(scope==='components'&&s.study==='Optimize'&&c.optimize)neutral(c,'fixed',0);
     else {c.min=0;c.max=0;}

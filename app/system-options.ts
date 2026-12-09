@@ -1,3 +1,4 @@
+import {capacityPowerMode,capacityCRate} from './bau-configuration.ts';
 import {existingDefaults,newCostQuantity} from './existing-assets.ts';
 import {searchDefaults} from './sizing-search.ts';
 import {investmentDefaults,preliminary,detailedOnlySetting,distributionCostIncluded} from './investment.ts';
@@ -53,7 +54,7 @@ function sizingVariants(p:D):D[] {
 }
 function componentQuantity(p:D,key:string,scope='components'):number|null {
  if(!componentSelected(p,key,scope))return 0;
- if(key==='power'&&p.settings.power_mode==='C-rate')return product([componentQuantity(p,'battery',scope),quantityNumber(p.settings.c_rate)]);
+ if(key==='power'&&capacityPowerMode(p,scope)==='C-rate')return product([componentQuantity(p,'battery',scope),quantityNumber(capacityCRate(p,scope))]);
  const c=p[scope][key],fields=scope==='components'&&p.settings.study==='Optimize'&&c.optimize?['min','max']:['fixed'];
  const values=fields.map(f=>quantityNumber(c[f]));return values.some(v=>v===null)?null:Math.max(...values as number[]);
 }
@@ -101,7 +102,7 @@ export function applyConfiguration(p:D):D {
  for(const [gate,fields] of Object.entries(rules.settings))if(!gateEnabled(n,gate))Object.assign(n.settings,fields);
  const battery=gateEnabled(n,'battery'),diesel=gateEnabled(n,'diesel');
  const resetOptional=(key:string,value:any)=>{if(Object.hasOwn(n.settings,key))n.settings[key]=value;};
- if(!hasProjectReserveComponents(n)){resetOptional('reserve_design_enforced',false);resetOptional('reserve_extra_power_kW',0);}
+ if(!hasProjectReserveComponents(n)){resetOptional('reserve_design_enforced',false);resetOptional('reserve_extra_power_kW',0);resetOptional('reserve_coverage_pct',100);}
  if(!battery)resetOptional('initial_soc_mode','Fixed percentage');
  if(!battery&&!diesel)resetOptional('annual_state_mode','Continuous');
  for(const [gate,fields] of Object.entries(rules.years))if(!gateEnabled(n,gate))for(const y of n.years)Object.assign(y,fields);
@@ -111,7 +112,8 @@ export function applyConfiguration(p:D):D {
 export function targetEnabled(p:D,target:string){
  const a=target.split('.');
  if(a[0]==='settings'){
-  if(['reserve_design_enforced','reserve_extra_power_kW'].includes(a[1]))return hasProjectReserveComponents(p);
+  if(['reserve_design_enforced','reserve_extra_power_kW','reserve_coverage_pct'].includes(a[1]))return hasProjectReserveComponents(p);
+  if(['bau_power_mode','bau_c_rate'].includes(a[1]))return p.settings.use_bau&&componentSelected(p,'battery','bau_components');
   if(a[1]==='initial_soc_mode')return gateEnabled(p,'battery');
   if(a[1]==='annual_state_mode')return gateEnabled(p,'battery')||gateEnabled(p,'diesel');
  }

@@ -29,7 +29,7 @@ class InvestmentReturnReportTests(unittest.TestCase):
             book=openpyxl.load_workbook(ROOT/'public/Engreen_Master.xlsx');reports.fill_inputs(book,p);loaded=reopened(book)
             self.assertEqual(loaded['settings']['objective'],objective)
             if goals:self.assertEqual(loaded['settings']['pareto_objectives'],goals)
-            for key in reports.OPTIONAL_OPERATING_DEFAULTS:self.assertEqual(loaded['settings'][key],p['settings'][key])
+            for key,default in reports.OPTIONAL_OPERATING_DEFAULTS.items():self.assertEqual(loaded['settings'][key],p['settings'].get(key,default))
             address=reports.refs()['objective'].split('!')[1].replace('$','');sheet=book['Project']
             validations=[dv for dv in sheet.data_validations.dataValidation if address in dv]
             self.assertTrue(validations);self.assertTrue(all('Max IRR' in dv.formula1 for dv in validations))

@@ -6,6 +6,7 @@ export const operatingDefaults:D={
   annual_state_mode:'Continuous',
   reserve_design_enforced:false,
   reserve_extra_power_kW:0,
+  reserve_coverage_pct:100,
 };
 export const operatingValue=(settings:D,key:string)=>settings[key]===undefined?operatingDefaults[key]:settings[key];
 const finite=(value:any)=>value!==null&&value!==undefined&&String(value).trim()!==''&&typeof value!=='boolean'&&Number.isFinite(Number(value));
@@ -19,7 +20,15 @@ export function criticalReserveRequirement(project:D){
   if(loads.some((value:any)=>!finite(value)||Number(value)<0))return null;
   const extra=operatingValue(s,'reserve_extra_power_kW');
   if(!finite(extra)||Number(extra)<0||!finite(s.load_margin)||Number(s.load_margin)<0||!finite(s.distribution_loss)||Number(s.distribution_loss)<0||Number(s.distribution_loss)>1)return null;
-  const peak=loads.reduce((maximum:number,value:any)=>Math.max(maximum,Number(value)),0)*(1+Number(s.load_margin)/100)*(1+Number(s.distribution_loss));
-  const power=Number(s.startup_hours)>0?peak+Number(extra):0,reserve=power*Number(s.startup_hours)/Math.sqrt(Number(s.rte));
-  return {peak,power,reserve,minutes:Number(s.startup_hours)*60};
+  const coverage=operatingValue(s,'reserve_coverage_pct');
+  if(!finite(coverage)||Number(coverage)<0||Number(coverage)>100)return null;
+  const factor=(1+Number(s.load_margin)/100)*(1+Number(s.distribution_loss));
+  const sorted=loads.map(Number).sort((a:number,b:number)=>a-b);
+  // Excel PERCENTILE.INC: zero-based rank (n - 1) * p, linear interpolation.
+  const rank=(sorted.length-1)*Number(coverage)/100,index=Math.floor(rank);
+  const design=(sorted[index]+(sorted[Math.min(index+1,sorted.length-1)]-sorted[index])*(rank-index))*factor;
+  const peak=sorted[sorted.length-1]*factor;
+  const threshold=design+Number(extra),covered=sorted.filter((load:number)=>load*factor<=threshold+1e-9).length;
+  const power=Number(s.startup_hours)>0?threshold:0,reserve=power*Number(s.startup_hours)/Math.sqrt(Number(s.rte));
+  return {peak,design,power,reserve,coverage:Number(coverage),observedCoverage:100*covered/sorted.length,coveredHours:covered*Number(s.step),totalHours:sorted.length*Number(s.step),minutes:Number(s.startup_hours)*60};
 }

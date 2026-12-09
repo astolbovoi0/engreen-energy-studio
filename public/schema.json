@@ -556,16 +556,23 @@
       [
         "reserve_design_enforced",
         false,
-        "Guarantee reserve at peak critical load",
+        "Enforce startup reserve design",
         "bool",
-        "Require stored reserve and BESS power sufficient for the maximum critical demand plus the extra margin during the diesel startup delay, assuming zero PV. Also verify the actual reserve at the start of every blackout. This is separate from energy-not-served limits."
+        "Require the stored reserve and BESS power calculated from the selected critical-load time percentile, plus extra margin. Also check reserve at every blackout start. Dispatch and energy-not-served limits remain separate."
       ],
       [
         "reserve_extra_power_kW",
         0,
         "Extra critical power for reserve sizing",
         "kW",
-        "Additional conservative AC power above the critical-load peak. It changes required BESS power and minimum stored startup reserve; it does not add consumption to the supplied load profile."
+        "Conservative AC power added to the selected critical-load percentile. It changes required BESS power and startup reserve, without changing consumption."
+      ],
+      [
+        "reserve_coverage_pct",
+        100,
+        "Critical-load time coverage",
+        "%",
+        "Excel sheet 04 G19: percentile probability, entered here from 0 to 100. PERCENTILE.INC of selected critical-load intervals; 100 uses the maximum. Equal-duration intervals include zero demand; selected profiles are counted once. This is not a percentage of peak power or a guarantee of served energy."
       ]
     ],
     "PVGIS": [
@@ -1099,6 +1106,25 @@
         "Grid connection \u00b7 End-of-study residual value",
         "currency",
         "Existing-asset amount in the cost currency. Applies in BAU; retained PV costs also apply in the proposed project. Initial historical purchases are excluded."
+      ],
+      [
+        "bau_power_mode",
+        "Follow project",
+        "BAU battery power mode",
+        "choice",
+        "Follow project preserves the previous rule; Independent uses the fixed BAU PCS input; C-rate uses the separate BAU C-rate.",
+        [
+          "Follow project",
+          "Independent",
+          "C-rate"
+        ]
+      ],
+      [
+        "bau_c_rate",
+        0.5,
+        "BAU battery C-rate",
+        "1/h",
+        "Used only when BAU battery power mode is C-rate. Does not change the project C-rate."
       ]
     ]
   },

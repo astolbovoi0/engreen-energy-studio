@@ -18,5 +18,7 @@
   "bau_residual_power": 0,
   "bau_residual_diesel": 0,
   "bau_residual_grid": 0,
-  "retain_bau_sizes": false
+  "retain_bau_sizes": false,
+  "bau_power_mode": "Follow project",
+  "bau_c_rate": 0.5
 }

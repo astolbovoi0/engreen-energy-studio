@@ -26,7 +26,8 @@ def enabled(p,key):
 def target_enabled(p,target):
     a=target.split('.')
     if a[0]=='settings':
-        if a[1] in ['reserve_design_enforced','reserve_extra_power_kW']:return has_project_reserve_components(p)
+        if a[1] in ['reserve_design_enforced','reserve_extra_power_kW','reserve_coverage_pct']:return has_project_reserve_components(p)
+        if a[1] in ['bau_power_mode','bau_c_rate']:return p['settings']['use_bau'] and selected(p,'battery','bau_components')
         if a[1]=='initial_soc_mode':return enabled(p,'battery')
         if a[1]=='annual_state_mode':return enabled(p,'battery') or enabled(p,'diesel')
     if a[0]=='settings' and a[1] in investment.OPTIONS['detail_neutral'] and investment.preliminary(p):return False
@@ -65,7 +66,9 @@ def _sizing_variants(p):
 
 def _component_quantity(p,key,scope):
     if not selected(p,key,scope):return 0
-    if key=='power' and p['settings']['power_mode']=='C-rate':return _product([_component_quantity(p,'battery',scope),_quantity_number(p['settings']['c_rate'])])
+    if key=='power':
+        import existing_assets
+        if existing_assets.power_mode(p,scope)=='C-rate':return _product([_component_quantity(p,'battery',scope),_quantity_number(existing_assets.c_rate(p,scope))])
     c=p[scope][key];fields=['min','max'] if scope=='components' and p['settings']['study']=='Optimize' and c['optimize'] else ['fixed']
     values=[_quantity_number(c[f]) for f in fields]
     return None if None in values else max(values)
@@ -112,7 +115,7 @@ def apply(p):
     # Touch only supplied keys so a legacy project's payload remains stable.
     battery,diesel=enabled(p,'battery'),enabled(p,'diesel')
     neutral={}
-    if not has_project_reserve_components(p):neutral.update(reserve_design_enforced=False,reserve_extra_power_kW=0)
+    if not has_project_reserve_components(p):neutral.update(reserve_design_enforced=False,reserve_extra_power_kW=0,reserve_coverage_pct=100)
     if not battery:neutral['initial_soc_mode']='Fixed percentage'
     if not battery and not diesel:neutral['annual_state_mode']='Continuous'
     p['settings'].update({key:value for key,value in neutral.items() if key in p['settings']})

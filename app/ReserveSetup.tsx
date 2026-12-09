@@ -25,39 +25,43 @@ export default function ReserveSetup({project, onChange, onCriticalLoads, busy =
   const sufficient = deficit !== null && deficit <= 1e-6;
   const noCriticalChoice = !['All', 'Profile'].includes(s.priority_mode);
 
-  function amount(key: string, label: string, unit: string, help: string, scale = 1) {
+  function amount(key: string, label: string, unit: string, help: string, scale = 1, max = Infinity) {
     const raw = operatingValue(s, key);
-    const valid = finite(raw) && Number(raw) >= 0;
+    const valid = finite(raw) && Number(raw) >= 0 && Number(raw) <= max;
     const value = finite(raw) ? Number(raw) * scale : '';
     const id = fieldId('settings.' + key);
     return <div className={'field' + (!valid ? ' invalid' : '')} key={key}>
       <div className="field-heading"><label htmlFor={id}>{label}</label><InfoPopover title={label}>{help}</InfoPopover><small>{unit}</small></div>
-      <input id={id} aria-label={label} aria-required="true" aria-invalid={!valid} aria-describedby={!valid ? id + '-error' : undefined} type="number" min="0" step="any" value={value} disabled={busy} onChange={event => onChange({[key]: event.target.value === '' ? null : Number(event.target.value) / scale})}/>
-      {!valid && <small className="reserve-setup-error" id={id + '-error'}>Enter zero or a positive number.</small>}
+      <input id={id} aria-label={label} aria-required="true" aria-invalid={!valid} aria-describedby={!valid ? id + '-error' : undefined} type="number" min="0" max={max===Infinity?undefined:max*scale} step="any" value={value} disabled={busy} onChange={event => onChange({[key]: event.target.value === '' ? null : Number(event.target.value) / scale})}/>
+      {!valid && <small className="reserve-setup-error" id={id + '-error'}>{max===100?'Enter a percentage from 0 to 100.':'Enter zero or a positive number.'}</small>}
     </div>;
   }
 
   return <section className="card reserve-setup" aria-labelledby="reserve-setup-title">
     <div className="heading-with-info"><h2 id="reserve-setup-title">Battery reserve during diesel startup</h2><InfoPopover title="How the reserve is calculated">
-      <p>Minimum stored reserve (kWh) = (peak critical demand + extra conservative power) × diesel startup minutes ÷ 60 ÷ battery discharge efficiency. Minimum BESS output power (kW) = peak critical demand + extra power. Both startup requirements are zero when the delay is zero.</p>
-      <p>The peak is taken from the load profiles selected by the economic years, including the project load margin and distribution losses. With hourly profiles it is the maximum hourly average, not an instantaneous measured peak. Discharge efficiency is the square root of the BESS round-trip efficiency.</p>
+      <p>Design critical power = PERCENTILE.INC(critical-load interval powers, coverage % ÷ 100). Required BESS output power = design critical power + extra conservative power. Minimum stored reserve (kWh) = required power × diesel startup minutes ÷ 60 ÷ battery discharge efficiency. Both startup requirements are zero when the delay is zero.</p>
+      <p>This follows sheet 04 cells G19, G23:G25. Excel uses linear interpolation at rank (n − 1) × probability in the sorted samples. At 100% it selects the maximum; at 0% the minimum. The probability is not a fraction of peak power. With finite samples and ties, the actual percentage of hours below the threshold may differ from the selected percentile.</p>
+      <p>All intervals of the profiles selected by economic years are included, including zero critical demand, not only blackout or startup intervals. Each distinct profile is counted once. Equal 15, 30 or 60 minute intervals have equal time weights. Input kWh are divided by interval hours; load margin and distribution losses are then applied. The maximum remains the maximum interval average, not an instantaneous measured peak. Discharge efficiency is the square root of round-trip efficiency.</p>
       <p>This conservative sizing calculation assumes zero PV. Available PV can still supply demand in the dispatch. The selected reserve is stored energy above the technical minimum SOC; changing a requirement never increases your entered reserve automatically.</p>
     </InfoPopover></div>
     <p>Enter the reserve you want to maintain and compare it with the energy needed while the diesel starts.</p>
 
     <div className={'reserve-setup-policy' + (!enforced ? ' reserve-setup-policy-legacy' : '')} id={fieldId('settings.reserve_design_enforced')} tabIndex={-1}>
       {enforced ? <p><b>Excel reserve checks are active.</b> Each design must satisfy the selected reserve, BESS capacity and output power, and have the reserve available at the start of every blackout.</p> : <>
-        <p><b>This project keeps its previous reserve rule.</b> The calculated requirement below is advisory. The extra Excel checks on critical peak, BESS power and reserve at blackout onset are not enforced.</p>
+        <p><b>This project keeps its previous reserve rule.</b> The calculated requirement below is advisory. The extra Excel checks on design power, BESS power and reserve at blackout onset are not enforced.</p>
         <button type="button" disabled={busy} onClick={() => onChange({reserve_design_enforced: true})}>Apply Excel reserve checks</button>
         <p className="reserve-setup-note">This enables the checks and keeps your entered values. A design that fails a check will be reported as infeasible.</p>
       </>}
     </div>
 
     <div className="formgrid">
+      {amount('reserve_coverage_pct', 'Critical-load time coverage', '% of intervals (percentile)', 'Excel G19 probability × 100. This selects a percentile of critical demand over time, not this percentage of peak power. Missing settings in existing projects retain 100% (maximum critical power).', 1, 100)}
       {amount('startup_hours', 'Diesel startup delay', 'minutes', 'Time between a diesel start request and diesel availability. Fractions of an input interval are allowed; 5 minutes is 1/12 hour. The existing diesel start trigger remains in the operating rules.', 60)}
-      {amount('reserve_extra_power_kW', 'Extra conservative power', 'kW', 'Optional power allowance added to the critical-load peak for reserve sizing. Enter 0 for no extra margin. This does not add consumption to your load profile.')}
+      {amount('reserve_extra_power_kW', 'Extra conservative power', 'kW', 'Optional power allowance added to the selected critical-load percentile for reserve sizing. Enter 0 for no extra margin. This does not add consumption to your load profile.')}
       {amount('reserve', 'Reserve to maintain', 'kWh', 'Stored energy kept above the technical minimum SOC. Enter your chosen reserve, as in the Excel input. It is not replaced by the calculated minimum.')}
     </div>
+
+    <p>Time coverage selects a percentile of critical demand: 80% means the 80th percentile of interval powers, not 80% of the maximum. Illustrative example only: for 10, 10, 10, 10, 100 kW, Excel gives 28 kW at the 80th percentile; 80% of the peak would be 80 kW. At 100%, the design uses the full critical peak.</p>
 
     {required ? <>
       <div className="reserve-setup-calculation">
@@ -66,7 +70,8 @@ export default function ReserveSetup({project, onChange, onCriticalLoads, busy =
           <div><dt>Minimum required reserve</dt><dd>{number(required.reserve)} <span>kWh</span></dd></div>
           <div><dt>Minimum BESS output power</dt><dd>{number(required.power)} <span>kW</span></dd></div>
         </dl>
-        <p className="reserve-setup-note">Calculated from the critical peak, the extra power allowance and {number(required.minutes)} minutes of startup. PV contribution in this sizing check: 0 kW.</p>
+        <p>Design critical power at percentile {number(required.coverage)}%: <b>{number(required.design)} kW</b>. Actual time below design power plus extra margin: <b>{number(required.observedCoverage)}%</b> ({number(required.coveredHours)} of {number(required.totalHours)} hours).</p>
+        <p className="reserve-setup-note">Calculated from the selected percentile, the extra power allowance and {number(required.minutes)} minutes of startup. PV contribution in this sizing check: 0 kW. A lower percentile can leave high-demand intervals above the sizing threshold. Dispatch, SOC, startup chronology and your unserved-energy limits still apply independently.</p>
       </div>
       <div className={'reserve-setup-status' + (sufficient ? ' reserve-setup-status-ok' : '')} role="status" aria-live="polite">
         {!reserveValid ? <b>Enter the reserve to maintain to check its energy adequacy.</b> : sufficient ? <><b>Sufficient energy for the calculated startup requirement.</b><span>Selected reserve: {number(Number(s.reserve))} kWh. Energy above the minimum: {number(Math.max(0, Number(s.reserve) - required.reserve))} kWh.</span></> : <><b>Increase the reserve by {number(deficit!)} kWh to meet the energy requirement.</b><span>Selected reserve: {number(Number(s.reserve))} kWh. Your entered value is kept unchanged.</span></>}

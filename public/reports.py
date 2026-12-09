@@ -14,7 +14,7 @@ from project_io import schema,PROFILE_FIELDS,COMP_FIELDS,CASE_FIELDS
 import system_config,investment,sizing_search,existing_assets,currency_inputs
 
 BLUE='DCEAF7';GREEN='DDEEDB';YELLOW='FFF1B8'
-OPTIONAL_OPERATING_DEFAULTS={'initial_soc_mode':'Fixed percentage','annual_state_mode':'Continuous','reserve_design_enforced':False,'reserve_extra_power_kW':0}
+OPTIONAL_OPERATING_DEFAULTS={'initial_soc_mode':'Fixed percentage','annual_state_mode':'Continuous','reserve_design_enforced':False,'reserve_extra_power_kW':0,'reserve_coverage_pct':100,'bau_power_mode':'Follow project','bau_c_rate':.5}
 def setting_value(p,key):return p['settings'].get(key,OPTIONAL_OPERATING_DEFAULTS[key]) if key in OPTIONAL_OPERATING_DEFAULTS else p['settings'][key]
 def refs():return {r[0]:f"'{name}'!$B${i+7}" for name,rows in schema()['groups'].items() for i,r in enumerate(rows)}
 def cell(w,r,c,v):w.cell(r,c,v)
@@ -376,7 +376,7 @@ def business_plan(ws,start,p,size_refs,R,br,yranges,baseline=False,bau_npv=None,
         extra={kind:[] for kind in ['om','replacement','residual']}
         for key in old_keys:
             i=7+KEYS.index(key)
-            base=f'BAU!B{i}' if key!='power' or s['power_mode']!='C-rate' else f'BAU!B8*{R["c_rate"]}'
+            base=f'BAU!B{i}' if key!='power' or existing_assets.power_mode(p,'bau_components')!='C-rate' else f'BAU!B8*{R["bau_c_rate"] if s.get("bau_power_mode")=="C-rate" else R["c_rate"]}'
             fraction='1' if baseline else f'IF(({base})>0,({(retained_refs or {})[key]})/({base}),0)'
             if existing_assets.independent(p):
                 extra['om'].append(f'({R["bau_om_"+key]})*({fraction})');extra['replacement'].append(f'IF(BAU!H{i}={n},{R["bau_replacement_"+key]}*({fraction}),0)');extra['residual'].append(f'({R["bau_residual_"+key]})*({fraction})')
@@ -646,7 +646,8 @@ def export_workbook(template,result):
         for i,key in enumerate(KEYS,top+2):
             reference_ref=f'BAU!$B${7+KEYS.index(key)}';chosen=sr[key]
             if key=='power' and p['settings']['power_mode']=='C-rate':
-                total=f'({total_refs["battery"]})*{R["c_rate"]}';kept=f'({kept_refs["battery"]})*{R["c_rate"]}';new=f'({new_refs["battery"]})*{R["c_rate"]}'
+                if existing_assets.power_mode(p,'bau_components')=='C-rate':reference_ref=f'BAU!$B$8*{R["bau_c_rate"] if p["settings"].get("bau_power_mode")=="C-rate" else R["c_rate"]}'
+                total=f'({total_refs["battery"]})*{R["c_rate"]}';kept=f'IF({keep},MIN({reference_ref},{total}),0)';new=f'MAX(0,({total})-({kept}))'
             else:
                 active=system_config.selected(p,key);additional=existing_assets.optimized(p,key)
                 total='0' if not active else f'IF({keep},{reference_ref}+({chosen}),{chosen})' if additional else chosen
@@ -671,14 +672,14 @@ def export_workbook(template,result):
         priority_test=f'IF(AND({R["limit_priority_unserved"]},{R["priority_mode"]}<>"None"),({sums("AG")})<=({sums("F")})*(1+{R["load_margin"]}/100)*{R["priority_unserved_pct"]}/100+1E-6,TRUE)'
         energy.cell(top+11,1,'Service target check');energy.cell(top+11,2,f'=IF(AND(NOT({R["limit_unserved"]}),OR(NOT({R["limit_priority_unserved"]}),{R["priority_mode"]}="None")),"No service maxima",IF(AND({total_test},{priority_test}),"Within service targets","EXCEEDS SERVICE TARGET"))')
         if p['settings'].get('reserve_design_enforced',False):
-            energy.cell(top+12,1,'Peak power and available reserve at blackout onset are checked by the site. Rerun after changing sizes or operating rules.');energy.merge_cells(start_row=top+12,start_column=1,end_row=top+12,end_column=13);energy.cell(top+12,1).alignment=Alignment(wrap_text=True)
+            energy.cell(top+12,1,'Percentile design power and available reserve at blackout onset are checked by the site. Rerun after changing sizes or operating rules.');energy.merge_cells(start_row=top+12,start_column=1,end_row=top+12,end_column=13);energy.cell(top+12,1).alignment=Alignment(wrap_text=True)
         bau_npv=None
         if run.get('bau_ref'):
             if run['bau_ref'] not in bau_refs:raise ValueError('Shared BAU result is missing from this report.')
             bau_npv=bau_refs[run['bau_ref']]
         elif run['bau']:
             bz=run['bau']['sizes'];bsr={k:f'BAU!$B${7+i}' for i,k in enumerate(KEYS)}
-            if p['settings']['power_mode']=='C-rate':bsr['power']=f'({bsr["battery"]}*{R["c_rate"]})'
+            if existing_assets.power_mode(p,'bau_components')=='C-rate':bsr['power']=f'({bsr["battery"]}*{R["bau_c_rate"] if p["settings"].get("bau_power_mode")=="C-rate" else R["c_rate"]})'
             if p['settings']['system']=='Off-grid':bsr['grid']='0'
             if existing_assets.independent(p):bbr=dict(gross='BAU!B15',assets={k:'0' for k in KEYS},cost=lambda _: '0')
             elif investment.preliminary(p):

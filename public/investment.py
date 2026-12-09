@@ -39,9 +39,10 @@ def required(p,field,resolved=False):
         component=p[scope][key]
         name='max' if scope=='components' and p['settings']['study']=='Optimize' and component['optimize'] else 'fixed'
         values=[component.get(name)]
-        if key=='power' and p['settings']['power_mode']=='C-rate':
+        import existing_assets
+        if key=='power' and existing_assets.power_mode(p,scope)=='C-rate':
             battery=p[scope]['battery'];name='max' if scope=='components' and p['settings']['study']=='Optimize' and battery['optimize'] else 'fixed'
-            values=[battery.get(name),p['settings'].get('c_rate')]
+            values=[battery.get(name),existing_assets.c_rate(p,scope)]
         if any(v==0 for v in values):continue
         if scope=='components':
             import existing_assets

@@ -10,9 +10,17 @@ def independent(p):return p['settings'].get('bau_cost_mode')=='Independent amoun
 def enabled(p):
     return p['settings']['use_bau'] and p['settings'].get('retain_bau_sizes',p['settings'].get('retain_bau_pv',False)) is True
 
+def power_mode(p,scope='components'):
+    mode=p['settings'].get('bau_power_mode','Follow project') if scope=='bau_components' else 'Follow project'
+    return p['settings']['power_mode'] if mode=='Follow project' else mode
+
+def c_rate(p,scope='components'):
+    s=p['settings']
+    return s.get('bau_c_rate',.5) if scope=='bau_components' and s.get('bau_power_mode','Follow project')=='C-rate' else s['c_rate']
+
 def reference(p):
     z={k:p['bau_components'][k]['fixed'] if system_config.selected(p,k,'bau_components') else 0. for k in KEYS}
-    if p['settings']['power_mode']=='C-rate':z['power']=z['battery']*p['settings']['c_rate']
+    if power_mode(p,'bau_components')=='C-rate':z['power']=z['battery']*c_rate(p,'bau_components')
     return z
 
 def optimized(p,key):
@@ -28,7 +36,9 @@ def resolve(p,z,baseline=False):
         else:total[key]=ref[key]+z[key] if enabled(p) and optimized(p,key) else z[key]
         retained[key]=min(ref[key],total[key]);new[key]=max(0,total[key]-retained[key])
     if p['settings']['power_mode']=='C-rate':
-        for values in [total,new,retained]:values['power']=values['battery']*p['settings']['c_rate']
+        total['power']=total['battery']*p['settings']['c_rate']
+        retained['power']=min(ref['power'],total['power'])
+        new['power']=max(0,total['power']-retained['power'])
     return dict(total=total,new=new,retained=retained)
 
 def retained_pv(p,z=None):
@@ -37,12 +47,24 @@ def retained_pv(p,z=None):
 
 def cost_capacity(p,key,amount):
     """Quantity required for cost validation; unknown values remain unknown."""
-    if not enabled(p) or optimized(p,'battery' if key=='power' and p['settings']['power_mode']=='C-rate' else key):return amount
+    if not enabled(p):return amount
     if amount is None:return None
-    raw=p['bau_components']['battery' if key=='power' and p['settings']['power_mode']=='C-rate' else key]['fixed']
-    if raw is None:return None
-    if not system_config.selected(p,key,'bau_components'):raw=0.
-    if key=='power' and p['settings']['power_mode']=='C-rate':raw*=p['settings']['c_rate']
+    derived=key=='power' and p['settings']['power_mode']=='C-rate'
+    additional=optimized(p,'battery' if derived else key)
+    if additional and not derived:return amount
+    raw=0.
+    if system_config.selected(p,key,'bau_components'):
+        ref_derived=key=='power' and power_mode(p,'bau_components')=='C-rate'
+        raw=p['bau_components']['battery' if ref_derived else key]['fixed']
+        if raw is None:return None
+        if ref_derived:
+            rate=c_rate(p,'bau_components')
+            if rate is None or rate=='' or isinstance(rate,bool):return None
+            raw*=rate
+    if derived and additional and system_config.selected(p,'battery','bau_components'):
+        battery=p['bau_components']['battery']['fixed']
+        if battery is None:return None
+        amount+=battery*p['settings']['c_rate']
     return max(0,amount-raw)
 
 def zero_basis(p):

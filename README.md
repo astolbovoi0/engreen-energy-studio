@@ -20,6 +20,20 @@ Per usare il sito basta aprire questo collegamento. Il repository GitHub raccogl
 
 Le etichette dei comandi qui riportate corrispondono all'interfaccia in inglese.
 
+## Taglie BAU e copertura temporale della riserva
+
+Da **Component sizes → Reference equipment in the studied project → Edit BAU configuration** si modificano le capacità fisse del sistema di riferimento: FV in kWp, BESS in kWh, PCS, diesel e limite rete in kW. Il BAU viene solo simulato; i campi del progetto e gli intervalli di ottimizzazione restano separati. La tabella di riferimento e il pulsante sono visibili anche quando la conservazione delle taglie BAU è disattivata. Se la conservazione è attiva, le capacità di riferimento entrano nel calcolo delle apparecchiature esistenti secondo le regole già presenti.
+
+Per il PCS del BAU, **Follow project** mantiene la precedente regola di potenza. **Independent** permette di inserire direttamente i kW del PCS BAU; **C-rate** usa un C-rate specifico del BAU. Queste due scelte non modificano il C-rate del progetto. Domanda, calendario blackout e regole operative condivise rimangono quelle dello studio.
+
+In **Operating rules → Battery reserve during diesel startup**, **Critical-load time coverage** riproduce la sola funzione di `04_Rule_Based_Settings!G19` del riferimento `Microgrid_GA_Master(5).xlsx` (valore Excel 0,8, esposto nel sito come 80%). In Excel `G23 = PERCENTILE.INC(E7:E8766, G19) / durata_intervallo + potenza_extra`, `G24 = G23 × ritardo_avviamento / efficienza_scarica` e `G25 = G23`. La colonna E contiene energia critica per intervallo; Engreen usa potenza critica in kW. Per gli ingressi energetici, divide i kWh per la durata dell'intervallo. Come nel modello Engreen esistente, applica poi margine di carico e perdite di distribuzione; l'efficienza di scarica è la radice quadrata del rendimento complessivo BESS.
+
+Il controllo ammette valori da 0 a 100, inclusi: 0 seleziona il minimo e 100 il massimo. `PERCENTILE.INC` ordina gli n valori e interpola linearmente al rango zero-based `(n − 1) × percentuale / 100`. Include gli intervalli a domanda critica zero e tutti gli intervalli dei profili selezionati dagli anni economici, ciascun profilo una volta sola. Intervalli uniformi di 15/30/60 minuti hanno uguale peso temporale; non si filtrano le sole ore di blackout. Il sito mostra anche le ore effettivamente sotto la soglia comprensiva del margine extra: campioni finiti e valori ripetuti possono dare una percentuale effettiva diversa dal percentile selezionato.
+
+La potenza di progetto è il percentile critico più il margine extra; la riserva minima è quella potenza moltiplicata per il ritardo diesel e divisa per l'efficienza di scarica. Con ritardo zero, entrambi i requisiti di avviamento sono zero, come nel precedente modello Engreen. Non si accredita il FV nel dimensionamento della riserva. La riserva scelta dall'utente non viene aumentata automaticamente. La copertura temporale non è una frazione del picco né una garanzia sull'energia servita: cronologia del dispatch, SOC e limiti sull'energia critica non servita continuano a essere verificati separatamente. Le verifiche di riserva già disattivate rimangono consultive fino alla loro attivazione esplicita.
+
+I progetti senza il nuovo parametro mantengono 100%, equivalente al precedente criterio del massimo carico critico. Le impostazioni esistenti non vengono sostituite con l'80% del file di riferimento. Esempio esclusivamente illustrativo: per `10, 10, 10, 10, 100 kW`, l'80° percentile è 28 kW; l'80% del massimo è 80 kW. Sul riferimento originale di 8.760 ore, l'80° percentile è 98,44 kW (7.008 ore sotto soglia), il massimo 237,6864 kW e la riserva minima a 10 minuti con efficienza di scarica 0,95 è 17,2701754386 kWh. L'Excel è usato esclusivamente come riferimento per questa funzione, senza trasferire il modello del Tool Sudafrica.
+
 ## Cosa puoi fare
 
 | Attività | Funzioni disponibili |

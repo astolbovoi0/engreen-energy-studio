@@ -1,4 +1,5 @@
 import {newCostQuantity} from './existing-assets.ts';
+import {capacityPowerMode,capacityCRate} from './bau-configuration.ts';
 import options from '../public/investment_options.json' with {type:'json'};
 type D=Record<string,any>;
 export const investmentFields=options.fields;
@@ -23,9 +24,10 @@ export function preliminaryRequired(p:D,key:string,resolved=false):boolean {
  return ['components',...(p.settings.use_bau&&p.settings.bau_cost_mode!=='Independent amounts'?['bau_components']:[])].some(scope=>{
   const component=field.component,c=p[scope][component];
   if(p.configuration&&!p.configuration[scope]?.[component==='power'?'battery':component])return false;
-  const source=component==='power'&&p.settings.power_mode==='C-rate'?p[scope].battery:c;
+  const derived=component==='power'&&capacityPowerMode(p,scope)==='C-rate';
+  const source=derived?p[scope].battery:c;
   const name=scope==='components'&&p.settings.study==='Optimize'&&source.optimize?'max':'fixed';
-  const raw=source[name]==null?null:Number(source[name])*(component==='power'&&p.settings.power_mode==='C-rate'?Number(p.settings.c_rate):1);
+  const raw=source[name]==null?null:Number(source[name])*(derived?Number(capacityCRate(p,scope)):1);
   return (scope==='components'?newCostQuantity(p,component,raw):raw)!==0;
  });
 }
