@@ -6,7 +6,7 @@ from math import fsum
 DEFAULTS = dict(
     service_enabled=False, service_period='Weekly', service_unit='Hours',
     service_min=0., service_scope='Total', pv_degradation_pct=0.,
-    compare_dispatch=True, growth_enabled=False,
+    compare_dispatch=True, growth_enabled=False, estimate_energy=False,
 )
 PERIOD_MAX_HOURS = dict(Daily=24, Weekly=168, Monthly=744, Annual=8784)
 EPSILON = 1e-8
@@ -14,7 +14,7 @@ EPSILON = 1e-8
 
 def validate(s, numeric, truth):
     """Normalize only supplied options, preserving legacy project metadata."""
-    for key in ('service_enabled', 'compare_dispatch', 'growth_enabled'):
+    for key in ('service_enabled', 'compare_dispatch', 'growth_enabled', 'estimate_energy'):
         if key in s:
             s[key] = truth(s[key])
     if 'pv_degradation_pct' in s:
@@ -25,6 +25,20 @@ def validate(s, numeric, truth):
     if s.get('bau_outage_dispatch_order') is not None:
         if s['bau_outage_dispatch_order'] not in ['Battery, then Diesel','Diesel, then Battery']:
             raise ValueError('Choose a valid BAU outage dispatch order.')
+    if s.get('dispatch_change_year') not in (None, ''):
+        year = numeric(s['dispatch_change_year'], 'Dispatch change year', 2, int(s['life']))
+        if year != int(year):
+            raise ValueError('Dispatch change year must be a whole year.')
+        s['dispatch_change_year'] = int(year)
+        # Freeze unchanged priorities as well. Comparing the initial order later
+        # must leave the scheduled strategy and the BAU untouched.
+        for key in ('dispatch_order', 'outage_dispatch_order'):
+            if s.get('later_'+key) in (None, ''):
+                s['later_'+key] = s[key]
+        if sorted(str(s['later_dispatch_order']).replace(' ', '').split(',')) != ['battery','diesel','grid']:
+            raise ValueError('Later dispatch order must contain battery, grid and diesel exactly once.')
+        if s['later_outage_dispatch_order'] not in ['Battery, then Diesel','Diesel, then Battery']:
+            raise ValueError('Choose a valid later outage dispatch order.')
     if not s.get('service_enabled'):
         return
     for key, choices in [('service_period', PERIOD_MAX_HOURS), ('service_unit', ['Hours','Percent']),
@@ -156,7 +170,7 @@ ENERGY = ('served','diesel','grid','discharge','priority_unserved')
 
 
 def comparison(current, alternative, key, before, after):
-    """Return changes from two full chronological simulations, not price guesses."""
+    """Compare like-for-like studies using the same annual energy method."""
     if not alternative['feasible']:
         return None
     rows = []

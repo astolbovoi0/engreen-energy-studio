@@ -116,7 +116,8 @@ def preview(path):
         return dict(calendar=calendar,counts=counts,energy=energy,plan=dict(basis='kWh',categories=cats),warnings=warnings)
     finally:wb.close()
 
-OPTIONS=('pv_degradation_pct','operation_year','growth_enabled','service_enabled','service_period','service_unit','service_min','service_scope','compare_dispatch','bau_dispatch_order','bau_outage_dispatch_order','post_growth_pct')
+OPTIONS=('pv_degradation_pct','operation_year','growth_enabled','service_enabled','service_period','service_unit','service_min','service_scope','compare_dispatch','bau_dispatch_order','bau_outage_dispatch_order','post_growth_pct',
+         'estimate_energy','dispatch_change_year','later_dispatch_order','later_outage_dispatch_order')
 GROWTH_ROW=2+OPTIONS.index('post_growth_pct')
 
 def write_study(w,p,header):
@@ -130,6 +131,14 @@ def write_study(w,p,header):
     for i in range(7,7+len(p['years'])):
         factor=1 if i<=11 or not p['settings'].get('growth_enabled') else f"=Z{i-1}*(1+'Operating life'!$B${GROWTH_ROW}/100)"
         years.cell(i,26,factor).number_format='0.0000'
+    if p['settings'].get('estimate_energy') and len(p['years'])>6:
+        last=6+len(p['years'])
+        years[f'Y{last}']=f"=Y11*(1-'Operating life'!$B$2/100)^{last-11}"
+        if p['settings'].get('growth_enabled'):
+            years[f'Z{last}']=f"=Z11*(1+'Operating life'!$B${GROWTH_ROW}/100)^{last-11}"
+        for i in range(12,last):
+            for col in ('Y','Z'):
+                years[f'{col}{i}']=f'={col}$11+({col}${last}-{col}$11)*{i-11}/{last-11}'
     ws=w.create_sheet('Operating life')
     header(ws,1,['Study setting','Value','Notes'])
     for j,k in enumerate(OPTIONS,2):
@@ -138,6 +147,10 @@ def write_study(w,p,header):
     ws['C3']='Year 1 for reporting only.'
     ws['C4']='Use year 5 as the demand profile for later years. Rerun after changing this mode.'
     ws.cell(GROWTH_ROW,3,'Annual demand growth (%) from year 6. Blank means 0%. Connections and tariffs stay independent.')
+    ws.cell(2+OPTIONS.index('estimate_energy'),3,'TRUE simulates years 1–5 and the final year. Other annual energy flows are linear estimates.')
+    ws.cell(2+OPTIONS.index('dispatch_change_year'),3,'First year using the later project priorities. Leave blank to keep the initial order throughout.')
+    ws.cell(2+OPTIONS.index('later_dispatch_order'),3,'Example: battery,grid,diesel. BAU priorities are independent.')
+    ws.cell(2+OPTIONS.index('later_outage_dispatch_order'),3,'Battery, then Diesel or Diesel, then Battery. Rerun after changes.')
     ws['C5']='Recalculate in Engreen after changing a service constraint.'
     ws.column_dimensions['A'].width=32;ws.column_dimensions['B'].width=30;ws.column_dimensions['C'].width=70
     if not active(p):return None

@@ -226,11 +226,18 @@ def format_boq(ws,start,p,R):
     ws.row_dimensions[at(93)].height=27
     if start>1:ws.row_breaks.append(Break(id=start-1))
 
-def write_boq(ws,start,p,size_refs,R):
+def write_boq(ws,start,p,size_refs,R,*,rates=None):
     """Keep canonical item IDs while presenting the reference BoQ hierarchy."""
     at=lambda r:boq_row(start,r);C=lambda col,r:f'{col}{at(r)}';cost=lambda r:f"'BoQ'!G{at(r)}";q={}
     for i,item in enumerate(schema()['boq_items'],7):
-        r=item['row'];q[r]='1';ws.cell(at(r),2,item['code']);ws.cell(at(r),3,item['label']);ws.cell(at(r),4,item['unit']);ws.cell(at(r),6,f"='BoQ rates'!E{i}")
+        r=item['row'];q[r]='1';ws.cell(at(r),2,item['code']);ws.cell(at(r),4,item['unit'])
+        label={75:'Photovoltaic spare modules',76:'Spare smart meters'}.get(r,item['label'])
+        ws.cell(at(r),3,label)
+        if rates is None:
+            ws.cell(at(r),6,f"='BoQ rates'!E{i}")
+        else:
+            rate={75:'='+C('F',21),76:'='+C('F',65)}.get(r,rates[r])
+            ws.cell(at(r),6,rate)
     q.update({21:size_refs['pv'],22:C('E',21),23:C('E',21),25:size_refs['battery'],26:R['container_units'],28:f"{size_refs['diesel']}/{R['diesel_pf']}",30:size_refs['power'],34:R['fence_length'],50:R['mv_poles'],51:R['poles'],52:R['mv_line'],53:R['main_line'],54:R['branch_line'],55:R['stepup'],56:R['stepdown'],57:C('E',50),58:C('E',51),59:f"{C('E',53)}+{C('E',54)}+{C('E',52)}",64:R['connections'],65:C('E',64),67:C('E',64),68:f"{C('E',53)}/{R['streetlight_spacing']}",69:R['shs'],75:f"{C('E',21)}*{R['pv_spares']}/100",76:f"ROUND({C('E',64)}*{R['meter_spares']}/100,0)",86:f"1+ROUND({C('E',21)}/{R['shipping_capacity']},0)"})
     for r,formula in q.items():ws.cell(at(r),5,'='+formula);ws.cell(at(r),7,f'={C("E",r)}*{C("F",r)}');ws.cell(at(r),8,f'={C("G",r)}*{R["fx_rate"]}')
     if 'configuration' in p:ws.cell(at(24),5,f'=IF({size_refs["battery"]}>0,1,0)')
@@ -282,6 +289,7 @@ def dispatch_formulas(ws,start,rows,p,size_refs,R,baseline=False,retained_refs=N
         R={**R,'outage_dispatch_order':'"'+p['settings']['bau_outage_dispatch_order']+'"'}
     order=(p['settings'].get('bau_dispatch_order') if baseline else None) or p['settings']['dispatch_order']
     order=order.replace(' ','').split(',');year_ranges={};previous=None;previous_year=None
+    change_year=None if baseline else p['settings'].get('dispatch_change_year')
     initial_mode=R.get('initial_soc_mode','"Fixed percentage"');annual_mode=R.get('annual_state_mode','"Continuous"');design=R.get('reserve_design_enforced','FALSE')
     heads=['Year','Timestamp','Raw load kW','PV AC factor','Grid 0/1','Priority before margin kW','Grid price','Export price','Annual factor','End-user load kW','Bus demand kW','PV kW','Start SOC kWh','PV to load kW','Total charge kW','Export kW','Curtailment kW','Protected SOC kWh','Available discharge kW','Diesel available fraction','Outage intervals','Source 1 kW','Remainder 1 kW','Source 2 kW','Remainder 2 kW','Source 3 kW','Grid kW','Battery kW','Total diesel kW','Unserved end-user kW','Served end-user kW','End SOC kWh','Priority unserved kW','Load balance','PV balance','SOC balance','Household load kW','Business load kW','Anchor load kW','Grid cost','Export revenue','Diesel cost','Unserved cost','Fuel litres',
            'Diesel start command','Startup remaining at start h','Startup duration h','Running duration h','Islanded duration h','Diesel ready at end','Startup remaining at end h','Diesel to load kW','Diesel to BESS kW','PV to BESS kW','Startup priority unserved kWh','Startup nonpriority unserved kWh','Startup BESS discharge kWh']
@@ -290,6 +298,9 @@ def dispatch_formulas(ws,start,rows,p,size_refs,R,baseline=False,retained_refs=N
     header(ws,start-1,heads+['Startup / grid / island · '+x for x in phase_heads]+['Diesel service · '+x for x in phase_heads])
     for r,d in enumerate(rows,start):
         year=d['year'];yr=6+year;src=d['source_row'];raw=f'IF(Profiles!C{src}<>"",Profiles!C{src},Profiles!D{src}/{dt})';factor=f'IF({R["pv_mode"]}="No PV",0,IF({R["pv_mode"]}="AC factor",Profiles!E{src},Profiles!F{src}*{R["pv_pr"]}/1000))'
+        if change_year and year==change_year and year!=previous_year:
+            order=p['settings']['later_dispatch_order'].replace(' ','').split(',')
+            R={**R,'outage_dispatch_order':'"'+p['settings']['later_outage_dispatch_order']+'"'}
         if year>1:factor+=f'*Years!Y{yr}'
         growth=f'*Years!Z{yr}' if year>5 and p['settings'].get('growth_enabled') else ''
         sample=p['years'][year-1]['profile'];n=counts[str(sample)];af=f'IF({R["period_mode"]}="Annualize sample",8760/({n}*{dt}),1)'
@@ -631,6 +642,9 @@ def write_currency_assumptions(w,result):
     ws.sheet_properties.pageSetUpPr.fitToPage=True;ws.page_setup.orientation='landscape';ws.page_setup.fitToWidth=1;ws.page_setup.fitToHeight=0;ws.print_title_rows='11:11'
 
 def export_workbook(template,result):
+    if result.get('dispatch_window') or any(a.get('estimated') for run in result['results']
+            for side in ('result','bau') for a in (run.get(side) or {}).get('annual',[])):
+        raise ValueError('Full interval formulas require a dispatch for every year. Use the combined annual workbook and export simulated dispatch years separately.')
     estimate=sum(len(x['result']['dispatch'])+(len(x['bau'].get('dispatch',[])) if x.get('bau') else 0) for x in result['results'])+max(100,len(result['project']['years'])+80)*len(result['results'])+100
     if estimate>1048576:raise ValueError('The formula workbook exceeds Excel’s 1,048,576 combined-row limit. Use Download dispatch Excel (.xlsx): that dedicated export splits dispatch by economic year. For the full formula workbook, export fewer scenarios or years; the complete JSON export remains available.')
     result=currency_inputs.report_result(result)

@@ -1,3 +1,4 @@
+import {estimateBlockers,badStart} from './dispatch-policy.ts';
 import {capacityPowerMode,capacityCRate} from './bau-configuration.ts';
 import {currencyIssues} from './currency-inputs.ts';
 import {existingDefaults,retainedPV,keepReference,referenceSizes} from './existing-assets.ts';
@@ -46,6 +47,7 @@ export function freshProject(seed:D):D {
   for(const k of ['step','rte','initial_soc','c_rate','buy_price','sell_price','unserved_cost','latitude','longitude','utc_offset','export_limit','watchman_salary','technician_salary','lineman_salary','monitoring_fixed','monitoring_per_kw'])p.settings[k]=null;
   p.model_revision=MODEL_REVISION;p.settings.investment_mode='Preliminary component costs';
   p.settings.reserve_design_enforced=true;
+  p.settings.estimate_energy=Number(p.settings.life)>6;
   p.settings.reserve_coverage_pct=100;
   p.settings.startup_hours=5/60;
   p.settings.base_currency='';p.settings.display_currency='';
@@ -255,6 +257,8 @@ export function issuesFor(p:D,page:string,spec:D,sections:D):Issue[] {
     if(potential(p,'pv')&&!solarInputStatus(p).complete)add('pvgis-production','Solar production','Supply a complete valid solar series for the load calendar, or retrieve production from PVGIS. Irradiance inputs also require a valid performance ratio.');
   }
   if(page==='Supply'){
+    if(badStart(s))add('settings.dispatch_change_year','Dispatch change year','Choose a year from 2 through the final project year or remove the scheduled change.');
+    if(s.estimate_energy)for(const message of estimateBlockers(p))add('settings.estimate_energy','Annual simulation required',message+' Switch to annual simulation in Operating rules.');
     if(gateEnabled(p,'pv')&&s.pv_degradation_pct!==undefined)num('settings.pv_degradation_pct','Annual PV degradation (%)',s.pv_degradation_pct,0,100);
     if(s.service_enabled){
       const hours:Record<string,number>={Daily:24,Weekly:168,Monthly:744,Annual:8784};

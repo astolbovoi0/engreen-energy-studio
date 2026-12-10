@@ -1,0 +1,17 @@
+.dispatch-columns{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,285px),1fr));gap:16px;margin:18px 0}
+.dispatch-lane{padding:16px;border-radius:12px;border:1px solid #d7e3e0;background:#f6f9f9}
+.dispatch-lane ol{display:grid;gap:7px;padding:0;margin:10px 0 0}
+.dispatch-lane li{display:flex;align-items:center;gap:7px;padding:8px;border:1px solid #d5e3e2;background:white;border-radius:8px;flex-wrap:wrap}
+.dispatch-lane li[draggable=true]{cursor:grab}
+.dispatch-lane li.moving{opacity:.56}
+.dispatch-lane li span{display:grid;place-items:center;border-radius:50%;width:25px;height:25px;background:#dbeee9;color:#155444;font-weight:700;font-size:.85rem}
+.dispatch-lane li b{margin-right:auto;font-size:.93rem}
+.dispatch-lane li button{padding:6px 9px;min-height:34px;font-size:.82rem}
+.dispatch-year{display:flex;align-items:center;gap:14px;margin-top:16px;flex-wrap:wrap}
+.dispatch-year select{width:auto}
+.dispatch-alert{border-left:4px solid #b8651f;background:#fffaf3}
+.excel-menu{margin:14px 0 18px;padding:18px;border:1px solid #cfdfdf;background:#f6faf9;border-radius:12px}
+.excel-menu summary{color:#153f46;font-weight:700;cursor:pointer}
+.excel-menu .actions{margin-top:12px;flex-wrap:wrap}
+.excel-menu p:last-child{margin-bottom:0}
+.estimated-note{background:#f0f6fc;border-radius:8px;border-left:4px solid #226090;padding:14px 18px}

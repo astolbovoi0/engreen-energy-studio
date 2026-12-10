@@ -43,6 +43,7 @@ export default function CashStatement({entry, currency, disabled, onExport}: Pro
   const {result, bau} = entry;
   const {financial: finance} = result;
   const years: D[] = finance.years;
+  const estimates = new Set<number>((result.annual ?? []).filter((row:D) => row.estimated).map((row:D) => Number(row.year)));
   const settings = entry.inputs?.settings ?? {};
   const opYear = finiteNumber(settings.operation_year) ?? finiteNumber(result.dispatch?.[0]?.timestamp?.slice(0,4));
   const groups: D[] = years[0]?.categories ?? [];
@@ -121,7 +122,7 @@ export default function CashStatement({entry, currency, disabled, onExport}: Pro
     return <tbody>
       <tr className="cs-band"><th scope="rowgroup">{title}<small>Operating year</small></th>
         {[0,...years.map(y => y.year)].map(n => <th scope="col" key={n}>
-          {opYear ? opYear+n-1 : 'Year '+n}{opYear && <small>{n}</small>}
+          {opYear ? opYear+n-1 : 'Year '+n}{opYear && <small>{n}</small>}{estimates.has(n) && <small>Estimated energy</small>}
         </th>)}
       </tr>
       {lines.map(row => <tr key={row.label} className={row.total ? 'cs-total' : undefined}>
@@ -149,6 +150,7 @@ export default function CashStatement({entry, currency, disabled, onExport}: Pro
     </div>
     {result.discounted_pbp_reversal_year != null && <p className="warning">After payback the discounted balance turns negative again in year {result.discounted_pbp_reversal_year}. Check replacement costs and the yearly operating margin.</p>}
     <p>Year 0 records the initial investment. Payback is the first year-end when discounted cash savings and additional revenue recover the extra investment over BAU. Economic NPV also includes the value of unserved energy.</p>
+    {estimates.size>0 && <p>Columns marked “Estimated energy” use interpolated energy totals. Each year uses its own prices, costs and discount rate.</p>}
     <div className="cs-controls">
       {retail && groups.length>0 && <label className="toggle"><input type="checkbox" checked={showGroups} onChange={e=>setShowGroups(e.target.checked)}/>Show sales and fees by category</label>}
       {(edges.earlier || edges.later) && <div><button type="button" disabled={!edges.earlier} onClick={()=>move(-1)} aria-label="Show earlier years"><ArrowLeft size={16}/>Earlier</button>

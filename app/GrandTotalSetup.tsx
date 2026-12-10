@@ -43,7 +43,7 @@ export function GrowthAfterFive({project:p,change,busy}:Props){
     <div><h3>Demand after year 5</h3>
       <p>{!valid?'Enter zero or a positive percentage.':Number(pct)===0?'Year 5 demand repeats through year '+life+'.':
         'Demand grows from year 6. Year '+life+' uses '+fmt(final*100)+'% of year 5 demand.'}</p>
-      <p>The rate compounds annually on the year 5 profile, including critical loads. Sizing stays in year 5. User counts and tariffs stay separate.</p></div>
+      <p>{p.settings.estimate_energy&&life>6?<>Growth compounds on the year 5 profile, including critical loads, to determine year {life}. Demand in between follows a straight line.</>:'The rate compounds annually on the year 5 profile, including critical loads.'} Sizing stays in year 5. User counts and tariffs stay separate.</p></div>
     <label className="field"><span>Annual demand growth (%)</span>
       <input type="number" step="any" min="0" id={fieldId('settings.post_growth_pct')} aria-invalid={!valid} value={pct??''} disabled={busy}
         onChange={e=>change({...p,settings:{...p.settings,post_growth_pct:e.target.value===''?null:Number(e.target.value),inputs_reviewed:false}})}/></label>
@@ -66,7 +66,7 @@ export function GrandTotalSummary(props:Props&{onEdit:()=>void}){
   return <section className="gt-panel" id={fieldId('growth_plan')} tabIndex={-1}>
     <h3>Grand Total · annual demand</h3>
     {issue?<p role="alert" className="gt-warning">{issue}</p>:<>
-      <p>The plant is installed from the start. Sizing uses the supplied year 5 profile. Dispatch follows each year’s demand.</p>
+      <p>The plant is installed from the start. Sizing uses the supplied year 5 profile. {p.settings.estimate_energy&&p.years.length>6?<>Dispatch is simulated for years 1–5 and {p.years.length}. Annual energy totals in between are interpolated.</>:'Dispatch follows each year’s demand.'}</p>
       {p.grand_total.repeat_days&&<p className="gt-warning">This saved schedule was built by repeating daily inputs. The previous values are retained. Import annual profiles to replace it.</p>}
       <Summary years={years} supplied={flags(p.grand_total)}/>
     </>}

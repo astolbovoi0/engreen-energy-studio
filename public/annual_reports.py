@@ -1,0 +1,253 @@
+"""One scenario, all economic years. No interval arrays or profile table required."""
+import io
+
+import openpyxl
+from openpyxl.styles import Alignment
+from openpyxl.utils import get_column_letter as col
+from openpyxl.workbook.properties import CalcProperties
+
+import cash_flow_report as cf
+import currency_inputs
+import reports
+
+
+def energy_sheet(book,run,side):
+    result=run[side]
+    annual=result['annual']
+    life=len(annual)
+    title='BAU Energy' if side=='bau' else 'Energy'
+    sheet=cf.Schedule(book.create_sheet(title),life,cf.first_year(run),title+' · annual results')
+    sheet.note('Scenario · '+str(run['name'])+'  |  '+str(run['inputs']['settings'].get('name') or 'Engreen Energy Studio'))
+    cf.energy_basis(sheet,annual)
+    sheet.note('Annual totals only. Use the dispatch export for interval data from simulated years. '
+               'Blue numbers are saved results. Percentage rows are calculated from the annual totals.')
+    if any(a['factor']!=1 for a in annual):
+        sheet.note('Energy and operating totals are scaled to one year. Demand and fully served hours refer to the profile period.')
+    sizes=result.get('total_sizes') or result['sizes']
+    sheet.note('Installed capacity  ·  '+'   /   '.join(
+        f'{label} {sizes[key]:,.2f} {unit}' for key,label,unit in
+        [('pv','PV','kWp'),('battery','BESS','kWh'),('power','PCS','kW'),('diesel','Diesel','kW'),('grid','Grid','kW')]))
+    settings=run['inputs']['settings']
+    if settings.get('service_enabled') and settings.get('service_scope')=='Priority':
+        sheet.note('The time-based service rows refer to priority demand. The share of energy served covers total demand.')
+    if side=='result' and settings.get('dispatch_change_year'):
+        sheet.note(f"From year {settings['dispatch_change_year']}  ·  Grid available — {settings['later_dispatch_order']}"
+                   f"   /   Generator running during outage — {settings['later_outage_dispatch_order']}")
+    # Profile names are user text, even when the first character is "=".
+    line=sheet.row('profile','Load profile','',fmt='General')
+    for year,a in enumerate(annual,1):
+        cell=sheet.ws.cell(line,year+4)
+        cell.value=str(a['profile'])
+        cell.data_type='s'
+        cell.alignment=Alignment(horizontal='right',shrink_to_fit=True)
+
+    def physical(key,label,unit='kWh',fmt=cf.MONEY,total=False):
+        def value(year):
+            if annual[year-1].get('estimated'):
+                return sheet.interpolate(key,year)
+            return annual[year-1].get(key)
+        sheet.row(key,label,unit,value,fmt=fmt,source=True,total=total)
+
+    def fraction(key,label,top,bottom):
+        def value(year):
+            a,b=sheet.ref(top,year),sheet.ref(bottom,year)
+            return f'=IF({b}=0,"n.a.",{a}/{b})'
+        sheet.row(key,label,'%',value,fmt=cf.RATE,total=True)
+
+    physical('sample_hours','Profile period','h')
+    physical('factor','Annualization factor','×',cf.FACTOR)
+    physical('pv_factor','PV output factor','%',cf.RATE)
+    if 'demand_factor' in annual[-1]:
+        physical('demand_factor','Demand factor after year 5','×',cf.FACTOR)
+    sheet.band('Demand and service')
+    physical('load','Demand',total=True)
+    physical('served','Delivered energy',total=True)
+    physical('unserved','Energy not served')
+    fraction('energy_pct','Share of demand served','served','load')
+    physical('demand_hours','Hours with demand in profile period','h')
+    physical('service_hours','Fully served hours in profile period','h')
+    fraction('service_pct','Time fully served','service_hours','demand_hours')
+    physical('priority','Priority demand')
+    physical('priority_unserved','Priority energy not served')
+    physical('distribution_losses','Distribution losses')
+    if annual[0].get('service'):
+        sample=annual[0]['service']
+        unit='%' if sample['unit']=='Percent' else 'h'
+        sheet.note(f"Minimum service  ·  {sample['minimum']:g} {unit}   /   {sample['period']}   /   {sample['scope']} load")
+        for key,label,unit in [('periods','Periods assessed','periods'),('failed','Periods below target','periods'),
+                               ('shortfall_h','Total hours below target','h')]:
+            sheet.row(key,label,unit,lambda n:annual[n-1]['service'][key],source=True)
+    sheet.band('Generation, grid and storage')
+    for key,label in [
+        ('pv','PV generation'),('pv_charge','PV to battery'),('curtail','Curtailed PV'),
+        ('grid','Grid purchases'),('export','Grid exports'),('diesel','Diesel generation'),
+        ('diesel_to_load','Diesel to load'),('diesel_to_battery','Diesel to battery'),
+        ('charge','Battery charge'),('discharge','Battery discharge'),
+        ('starting_soc','Opening stored energy'),('ending_soc','Closing stored energy')]:
+        physical(key,label)
+    sheet.row('diesel_yield','Diesel electrical yield','kWh/L',
+              lambda n:run['inputs']['years'][n-1]['diesel_yield'],fmt=cf.FACTOR,source=True)
+    sheet.row('fuel','Fuel consumption','L',lambda n:f'={sheet.ref("diesel",n)}/{sheet.ref("diesel_yield",n)}')
+    if settings['grid_emissions'] or settings['diesel_emissions'] or run['inputs'].get('configuration',{}).get('emissions'):
+        for key,label,unit in [('grid_emissions','Grid emission factor','kgCO₂/kWh'),
+                               ('diesel_emissions','Diesel emission factor','kgCO₂/L')]:
+            sheet.row(key,label,unit,lambda n:settings[key] if n==1 else '='+sheet.ref(key,1),
+                      fmt=cf.FACTOR,source=True)
+        sheet.row('emissions','Operating emissions','kgCO₂',lambda n:
+                  f'={sheet.ref("grid",n)}*{sheet.ref("grid_emissions",n)}+{sheet.ref("fuel",n)}*{sheet.ref("diesel_emissions",n)}',total=True)
+        sheet.note('Operating emissions include grid purchases and fuel. A zero factor excludes that source from the calculation.')
+    sheet.band('Outages and generator operation')
+    physical('blackout_h','Grid unavailable','h')
+    physical('diesel_start_events','Generator starts','starts')
+    physical('diesel_startup_h','Generator start-up time','h')
+    physical('diesel_running_h','Generator running time','h')
+    physical('startup_priority_unserved','Unserved priority load at start-up')
+    physical('startup_nonpriority_unserved','Other unserved load at start-up')
+    physical('max_outage_start_reserve_shortfall_kWh','Largest reserve gap at outage onset')
+    sheet.finish()
+    return sheet
+
+
+def preliminary_sheet(ws,run):
+    """Only the component amounts are known for preliminary designs."""
+    currency=run['inputs']['settings']['base_currency']
+    items=run['result']['boq']['items']
+    ws['B1']='Engreen  |  Component estimate · '+str(run['name'])
+    ws['B1'].font=cf._font(cf.NAVY,True)
+    ws.merge_cells('B1:G1')
+    ws['B2']='Preliminary costs include installation and taxes. No detailed quantities were entered.'
+    ws.merge_cells('B2:G2')
+    ws.row_dimensions[1].height=26
+    for j,label in enumerate(['#','Installed cost','Unit','Quantity','Unit price',f'Total ({currency})'],2):
+        c=ws.cell(8,j,label)
+        c.fill=cf.BAND
+        c.font=cf._font('FFFFFF',True)
+    ws.row_dimensions[8].height=24
+    assets={}
+    for i,item in enumerate(items,9):
+        unit=item['unit'].split('/')[-1] if '/' in item['unit'] else 'lot'
+        for j,v in enumerate([i-8,item['label'],unit,item['quantity'],item['rate'],f'=E{i}*F{i}'],2):
+            c=ws.cell(i,j,v)
+            c.border=cf.ROW_BORDER
+            c.font=cf._font('1359BA' if j in (5,6) else '101B29')
+            if j>=5:
+                c.number_format=cf.PRICE if j==6 else cf.MONEY
+        ws.row_dimensions[i].height=21
+        if item['component']!='other':
+            assets[item['component']]=f"'BoQ'!G{i}"
+    last=9+len(items)
+    ws[f'C{last}']='Gross initial CAPEX'
+    ws[f'G{last}']=f'=SUM(G9:G{last-1})'
+    for c in ws[last][1:7]:
+        c.font=cf._font('FFFFFF',True)
+        c.fill=cf.BAND
+    ws[f'G{last}'].number_format=cf.MONEY
+    ws.row_dimensions[last].height=24
+    return dict(gross=f"'BoQ'!G{last}",assets=assets)
+
+
+def detailed_sheet(ws,run):
+    """Reuse the full workbook's line items, subtotals, tax bases and asset split."""
+    p,r=run['inputs'],run['result']
+    settings=p['settings']
+    labels={item[0]:item[2] for group in reports.schema()['groups'].values() for item in group}
+    new_sizes=r.get('new_sizes') or r['sizes']
+    inputs=[(key,label,new_sizes[key]) for key,label in [
+        ('pv','New PV (kWp)'),('battery','New battery (kWh)'),('power','New PCS (kW)'),('diesel','New diesel (kW)')]]
+    for key in ('diesel_pf','container_units','fence_length','mv_poles','poles','mv_line','main_line',
+                'branch_line','stepup','stepdown','connections','streetlight_spacing','shs','pv_spares',
+                'meter_spares','shipping_capacity','logistics','duties','vat','epc'):
+        inputs.append((key,labels[key],settings[key]))
+    ws['B1']='Engreen  |  BoQ · '+str(run['name'])
+    ws['C2']='Blue cells contain editable unit prices and assumptions. Quantity inputs start on row 97. Tax rates apply to the cost bases in column F.'
+    ws['B96']='Quantity and tax assumptions  ·  New equipment only'
+    ws.merge_cells('B96:G96')
+    ws['B96'].font=cf._font('FFFFFF',True)
+    ws['B96'].fill=cf.BAND
+    ws.row_dimensions[96].height=24
+    refs={'name':'D4','fx_rate':'1'}
+    for i,(key,label,number) in enumerate(inputs,97):
+        ws.cell(i,3,label)
+        ws.cell(i,4,'%' if key in ('pv_spares','meter_spares','logistics','duties','vat','epc') else '')
+        cell=ws.cell(i,5,number)
+        cell.font=cf._font('1359BA')
+        cell.number_format=cf.PRICE
+        cell.border=cf.ROW_BORDER
+        refs[key]=cell.coordinate
+    rates={int(k):v for k,v in r['boq']['rates'].items()}
+    costs=reports.write_boq(ws,1,p,refs,refs,rates=rates)
+    ws['D4']=str(settings.get('name') or run['name'])
+    ws['D4'].data_type='s'
+    # Currency conversion has already been applied to every editable unit price.
+    ws.column_dimensions['H'].hidden=True
+    ws['F6']='Currency'
+    ws['G6']=settings['base_currency']
+    ws['C93']='Gross initial CAPEX'
+    for i in range(15,91):
+        c=ws.cell(i,6)
+        if c.data_type=='n' and c.value is not None:
+            c.font=cf._font('1359BA')
+            c.number_format=cf.PRICE
+    return costs
+
+
+def boq_sheet(book,run,audit):
+    ws=book.create_sheet('BoQ')
+    cf._configure(ws,1)
+    ws.page_setup.orientation='portrait'
+    ws.page_setup.paperSize=ws.PAPERSIZE_A4
+    ws.print_title_rows='1:9'
+    ws.print_title_cols='A:B'
+    ws.freeze_panes='E10'
+    for letter,width in zip('ABCDEFG',[2,11,58,13,17,20,22]):
+        ws.column_dimensions[letter].width=width
+    if run['result']['boq'].get('items'):
+        costs=preliminary_sheet(ws,run)
+        ws.print_title_rows='1:8'
+        ws.freeze_panes='E9'
+    else:
+        costs=detailed_sheet(ws,run)
+        ws.unmerge_cells('B5:H5')
+        ws['B5']=None
+    ws['C5']='Gross initial CAPEX'
+    ws['G5']='='+costs['gross'].split('!')[1]
+    ws['G5'].number_format=cf.MONEY
+    ws['G5'].font=cf._font('087153',True)
+    ws['C5'].font=cf._font(cf.NAVY,True)
+    ws.row_dimensions[5].height=22
+    if audit:
+        ws['C7']=f"1 {audit['calculation_currency']} = {audit['reporting_rate']:.8g} {audit['reporting_currency']}"
+    ws.print_area=f'B1:G{ws.max_row}'
+    return costs
+
+
+def export(run,kind):
+    if kind not in ('energy','boq','combined','finance'):
+        raise ValueError('Choose an energy, BoQ, financial or combined annual report.')
+    if not run.get('inputs') or not run.get('result',{}).get('financial'):
+        raise ValueError('Run the selected scenario before exporting cash flows.')
+    # Preserve saved results, avoid currency conversion of the same inputs twice.
+    wrapper={'project':{'settings':dict(run['inputs']['settings'])},'results':[run]}
+    report=currency_inputs.report_result(wrapper) if kind!='energy' else wrapper
+    run=report['results'][0]
+    audit=report.get('_reporting_currency_audit')
+    workbook=openpyxl.Workbook()
+    workbook.remove(workbook.active)
+    workbook.calculation=CalcProperties(calcMode='auto',fullCalcOnLoad=True,forceFullCalc=True)
+    energy={}
+    if kind in ('energy','combined'):
+        for side in ('result','bau'):
+            if run.get(side):
+                energy[side]=energy_sheet(workbook,run,side)
+    costs=boq_sheet(workbook,run,audit) if kind in ('boq','combined') else None
+    if kind in ('finance','combined'):
+        cf.add_cash_flow(workbook,run,energy=energy,investment=costs)
+        if audit:
+            ws=workbook['CF Inputs']
+            ws.append([None,'Calculation currency',audit['calculation_currency']])
+            ws.append([None,'Display currency',audit['reporting_currency']])
+            ws.append([None,'Display units per calculation unit',audit['reporting_rate']])
+            ws.print_area=f'B1:{col(ws.max_column)}{ws.max_row}'
+    stream=io.BytesIO()
+    workbook.save(stream)
+    return stream.getvalue()

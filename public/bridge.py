@@ -66,8 +66,12 @@ def handle(action,request):
     if action=='restore_pattern':return json.dumps(project_io.restore_pattern(a['project'],a['profile']),default=str)
     if action=='export':
         if a.get('dispatch_window'):
-            raise ValueError('This large run stores one dispatch year at a time. Export the cash flow or select a dispatch year for Excel.')
+            raise ValueError('This large run stores one dispatch year at a time. Download the combined annual workbook, cash flow or a separate dispatch year.')
         data=reports.export_workbook('Engreen_Master.xlsx',a);return json.dumps({'xlsx':base64.b64encode(data).decode()})
+    if action=='annual_report':
+        import annual_reports
+        data=annual_reports.export(a['run'],a['kind'])
+        return json.dumps({'xlsx':base64.b64encode(data).decode()})
     if action=='cash_flow_export':
         import cash_flow_report
         data=cash_flow_report.export_cash_flow(a['run'])

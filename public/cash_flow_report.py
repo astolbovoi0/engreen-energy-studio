@@ -4,16 +4,12 @@ The compact workbook uses annual dispatch totals. The complete project workbook
 instead follows its native energy and Business Plan formulas. In either case
 the statement only uses arithmetic, cell references, SUM, IF and MAX.
 """
-import io
 import re
 from functools import lru_cache
 
-import openpyxl
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils import get_column_letter as col
-from openpyxl.workbook.properties import CalcProperties
 
-import currency_inputs
 import existing_assets
 import system_config
 
@@ -113,6 +109,11 @@ class Schedule:
 
     def link(self, key, year=0):
         return self.ref(key, year, True)
+
+    def interpolate(self,key,year):
+        """The same two operating years used by model.interpolate_annual."""
+        start,end=self.ref(key,5),self.ref(key,self.life)
+        return f'={start}+({end}-{start})*({col(year+4)}2-I2)/({self.end}2-I2)'
 
     def row(self, key, label, unit, values=None, *, zero=None, fmt=MONEY, total=False, source=False):
         self.line += 1
@@ -254,7 +255,7 @@ def _inputs(t, run, groups, links, fix, refs):
         t.note('Users are active connections. Where enabled, fees apply to positive increases only. Delivered kWh follow the energy shares. Changing headcounts here never multiplies the imported load.')
 
 
-def _capital(ws, run):
+def _capital(ws, run, investment=None):
     """Show the asset cost base, support and lifecycle schedules without nested IFs."""
     p = run['inputs']
     s, r, bau = p['settings'], run['result'],run.get('bau')
@@ -293,6 +294,12 @@ def _capital(ws, run):
         ws['H'+str(i)].number_format=COUNT
     line(8,['Other CAPEX',r['boq']['gross']-sum(r['boq']['assets'].values()),s['grant_other']/100,'=C8*D8'])
     ws['D8'].number_format=RATE
+    if investment:
+        for i,key in enumerate(ASSETS,3):
+            ws[f'C{i}']='='+investment['assets'][key]
+        ws['C8']='='+investment['gross']+'-SUM(C3:C7)'
+        for i in range(3,9):
+            ws[f'C{i}'].font=_font('087153')
     line(9,['Total','=SUM(C3:C8)',None,'=SUM(E3:E8)',None,'=SUM(G3:G7)',None,None,None,None,'=SUM(L3:L7)'],total=True)
     line(10,['Community contribution',s['community_contribution']])
     if bau:
@@ -385,7 +392,7 @@ def _lifecycle(d, t, run, assets, side):
     d.row((side,'om'),'Operations and maintenance',money,om,total=True)
 
 
-def _details(d, t, run, groups, side, assets, links):
+def _details(d, t, run, groups, side, assets, links, energy=None):
     baseline=side=='bau'
     s=run['inputs']['settings']
     money=s['base_currency']
@@ -405,8 +412,13 @@ def _details(d, t, run, groups, side, assets, links):
     def row(key,name,values=None,unit=money,**options):
         return d.row((side,key),name,unit,values,**options)
     def quantity(key,name,unit='kWh',bp_row=None):
-        row(key,name,lambda n: bp(bp_row,n) if links and bp_row else annual[n-1].get(key),
-            unit,source=True)
+        def value(n):
+            if energy:
+                return '='+energy.link(key,n)
+            if annual[n-1].get('estimated'):
+                return d.interpolate((side,key),n)
+            return bp(bp_row,n) if links and bp_row else annual[n-1].get(key)
+        row(key,name,value,unit,source=True)
     def total(key,name,keys,unit=money):
         if keys:
             row(key,name,lambda n:f'=SUM({R(keys[0],n)}:{R(keys[-1],n)})',unit,total=True)
@@ -483,6 +495,33 @@ def _details(d, t, run, groups, side, assets, links):
         zero=f'={R("economic",0)}-{R("saved",0)}')
 
 
+def _discounted_metrics(d,statement,run,side):
+    """Trace lifecycle costs, energy and absolute NPV independently for each system."""
+    name='BAU' if side=='bau' else 'Project'
+    money=run['inputs']['settings']['base_currency']
+    d.band(name+' · discounted results')
+    def ref(key,n=0):
+        return d.ref((side,key),n)
+    def total(key):
+        return f'SUM({ref(key)}:{ref(key,d.life)})'
+    def row(key,label,*args,**kwargs):
+        return d.row((side,key),name+' · '+label,*args,**kwargs)
+    row('cost','Operating and capital costs',money,
+        lambda n:f'={ref("opex",n)}+{ref("replacement",n)}-{ref("residual",n)}')
+    for key,label,unit in [('cost','Discounted costs',money),('served','Discounted energy','kWh'),
+                           ('economic','Discounted economic flow',money)]:
+        row('pv_'+key,label,unit,
+            lambda n:f'={ref(key,n)}*{statement.link("discount",n)}',
+            zero='='+ref(key) if key=='economic' else None)
+    row('abs_npv','Absolute economic NPV',money,zero='='+total('pv_economic'),total=True)
+    row('energy_total','Total discounted energy','kWh',zero='='+total('pv_served'))
+    row('npc_gross','NPC before support',money,zero=f'={ref("gross")}+{total("pv_cost")}')
+    row('npc','NPC after support',money,zero=f'={ref("npc_gross")}-{ref("grant")}-{ref("contribution")}',total=True)
+    kwh=ref('energy_total')
+    for key,label in [('npc_gross','LCOE before support'),('npc','LCOE after support')]:
+        row('lcoe_'+key,label,money+'/kWh',zero=f'=IF({kwh}=0,"n.a.",{ref(key)}/{kwh})',fmt=PRICE,total=True)
+
+
 def _statement(cf, t, d, run, groups):
     """The two blue bands mirror the investment and income blocks of the reference."""
     r=cf.ref
@@ -556,41 +595,70 @@ def _statement(cf, t, d, run, groups):
         zero='='+r('incremental'))
     row('present','Discounted economic flow',lambda n:f'={r("economic",n)}*{r("discount",n)}',zero='='+r('economic'))
     row('npv','Economic NPV vs BAU',zero=f'=SUM({r("present")}:{r("present",cf.life)})',total=True)
+    row('financial_npv','Financial NPV vs BAU',zero='='+r('cumulative',cf.life),total=True)
     row('snapshot','NPV at simulation',zero=run['result']['npv'])
     row('difference','Difference from saved NPV',zero=f'={r("npv")}-{r("snapshot")}')
+    for key,label in [('irr','Economic IRR vs BAU at simulation'),('financial_irr','Financial IRR vs BAU at simulation')]:
+        saved=run['result'].get(key) if run['result'].get(key+'_status')=='OK_UNIQUE' else None
+        row(key,label,unit='%',zero=saved if saved is not None else 'n.a.',fmt=RATE)
+    cf.note('IRRs are saved simulation values. Engreen reports an IRR only when it identifies a unique rate. Rerun the study to update these two values after edits.')
     cf.note('Discounted payback uses cash only and reports the first year-end with a non-negative cumulative balance. Economic NPV also includes the assigned value of unserved energy.')
 
 
-def add_cash_flow(workbook,run,*,links=None,index=1,fix=lambda f:f,category_refs=None):
-    """Add one scenario, already converted to the display currency if needed."""
+def first_year(run):
     p=run['inputs']
-    s=p['settings']
-    life=len(p['years'])
-    calendar=s.get('operation_year')
+    calendar=p['settings'].get('operation_year')
     records=run['result'].get('dispatch') or p.get('profiles')
     if not calendar and records:
         stamp=str(records[0]['timestamp'])[:4]
         if stamp.isdigit():
             calendar=int(stamp)
+    return int(calendar) if calendar else None
+
+
+def energy_basis(schedule, annual):
+    schedule.row('basis','Annual energy basis','',lambda n:
+                 'Estimated' if annual[n-1].get('estimated') else 'Simulated',fmt='General',total=True)
+    if any(a.get('estimated') for a in annual):
+        schedule.note(f'Estimated years use linear interpolation of annual energy between years 5 and {len(annual)}. '
+                      'Only simulated years have interval data. Prices and financial assumptions apply year by year.')
+
+
+def add_cash_flow(workbook,run,*,links=None,index=1,fix=lambda f:f,category_refs=None,energy=None,investment=None):
+    """Add one scenario, already converted to the display currency if needed."""
+    p=run['inputs']
+    s=p['settings']
+    life=len(p['years'])
+    calendar=first_year(run)
     suffix='' if index==1 else f' {index}'
-    main=Schedule(workbook.create_sheet('Cash Flow'+suffix),life,int(calendar) if calendar else None,'Cash flow · '+s['base_currency'],True)
+    main=Schedule(workbook.create_sheet('Cash Flow'+suffix),life,calendar,'Cash flow · '+s['base_currency'],True)
     t=Schedule(workbook.create_sheet('CF Inputs'+suffix),life,main,'Annual inputs')
     d=Schedule(workbook.create_sheet('CF Detail'+suffix),life,main,'Project operations')
     groups=_categories(run)
     main.note('Scenario · '+str(run['name'])+'  |  '+str(s.get('name') or 'Engreen Energy Studio'))
+    if any(a.get('estimated') for a in run['result']['annual']):
+        energy_basis(main,run['result']['annual'])
     if links:
         if s.get('operation_year') and 'Operating life' in workbook.sheetnames:
             main.ws['D1']="='Operating life'!B3-1"
         assets=None
         d.note('Inputs and annual operating results link to the project sheets. Service hours are from the saved run. Rerun the study in Engreen to update service hours after technical changes.')
     else:
-        assets=_capital(workbook.create_sheet('CF Assets'),run)
-        d.note('Energy, prices by interval and service hours reflect the saved dispatch. Changes to prices here update cash flows for this dispatch. Rerun Engreen to simulate a different operating strategy.')
+        assets=_capital(workbook.create_sheet('CF Assets'),run,investment)
+        d.note('Annual energy and service hours follow the saved study. Price changes update the financial results. Rerun Engreen to recalculate dispatch after changing equipment or priorities.')
     _inputs(t,run,groups,links,fix,category_refs)
-    _details(d,t,run,groups,'result',assets,links)
-    if run.get('bau'):
-        _details(d,t,run,groups,'bau',assets,links)
+    for side in ('result','bau'):
+        if run.get(side):
+            _details(d,t,run,groups,side,assets,links,(energy or {}).get(side))
     _statement(main,t,d,run,groups)
+    for side in ('result','bau'):
+        if run.get(side):
+            _discounted_metrics(d,main,run,side)
+    for annual in (energy or {}).values():
+        for year in range(1,life+1):
+            cell=annual.ws[annual.ref('diesel_yield',year)]
+            cell.value='='+t.link('diesel_yield',year)
+            cell.font=_font('087153')
     for sheet in (main,t,d):
         sheet.finish()
     return main.ws
@@ -598,23 +666,5 @@ def add_cash_flow(workbook,run,*,links=None,index=1,fix=lambda f:f,category_refs
 
 def export_cash_flow(run):
     """Standalone XLSX. Only the compact annual data are needed, even for a 15-minute study."""
-    if not run.get('inputs') or not run.get('result',{}).get('financial'):
-        raise ValueError('Run the selected scenario before exporting cash flows.')
-    # report_result scales the project and each result separately. Avoid aliasing
-    # the two when sending a single, already normalized calculation to that helper.
-    wrapper={'project':{'settings':dict(run['inputs']['settings'])},'results':[run]}
-    report=currency_inputs.report_result(wrapper)
-    workbook=openpyxl.Workbook()
-    workbook.remove(workbook.active)
-    workbook.calculation=CalcProperties(calcMode='auto',fullCalcOnLoad=True,forceFullCalc=True)
-    add_cash_flow(workbook,report['results'][0])
-    audit=report.get('_reporting_currency_audit')
-    if audit:
-        ws=workbook['CF Inputs']
-        ws.append([None,'Calculation currency',audit['calculation_currency']])
-        ws.append([None,'Display currency',audit['reporting_currency']])
-        ws.append([None,'Display units per calculation unit',audit['reporting_rate']])
-        ws.print_area=f'B1:{col(ws.max_column)}{ws.max_row}'
-    stream=io.BytesIO()
-    workbook.save(stream)
-    return stream.getvalue()
+    from annual_reports import export
+    return export(run,'finance')

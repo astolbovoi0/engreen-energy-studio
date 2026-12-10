@@ -213,6 +213,20 @@ def validate(p):
         if c['budget_mode'] not in ['None','Separate','Shared']:raise ValueError('Choose scenario budget mode.')
         if not c.get('changes'):
             for pid in {y['profile'] for y in p['years']}:validate_outage_quota(grouped[pid],s,c,pid)
+    if s.get('estimate_energy') and life>6:
+        if any(y['profile']!=p['years'][4]['profile'] for y in p['years'][5:]):
+            raise ValueError('Use the year 5 profile for all later years or simulate every year to keep different profiles.')
+        if s.get('service_enabled'):
+            raise ValueError('Simulate every year to verify minimum service hours in every period.')
+        if (s.get('dispatch_change_year') or 0)>5:
+            raise ValueError('Simulate every year for a dispatch change after year 5.')
+        # Off-grid operation has a single initial outage, or the same restart
+        # every year. A new grid outage requires actual state at each onset.
+        if enforce_reserve and system_config.has_project_reserve_components(p) and s['system']!='Off-grid':
+            mature=grouped[p['years'][4]['profile']]
+            if ((s['grid_mode']=='Profile' and any(not r['grid_available'] for r in mature)) or
+                (s['grid_mode']=='Random' and any(float(c['outage_hours'])>0 for c in cases))):
+                raise ValueError('Simulate every year to verify the battery reserve at each blackout start.')
     if s['study']=='Optimize' and (not pareto.enabled(s) or s['search_method']=='Genetic algorithm'):
         for k in ['population','generations','tournament']+([] if pareto.enabled(s) else ['elite']):
             n=numeric(s[k],k,1)
@@ -291,6 +305,31 @@ def reserve_requirements(p,grouped):
         minimum_stored_reserve_kWh=power*s['startup_hours']/math.sqrt(s['rte']))
 
 
+def simulated_years(settings,years):
+    """Only these years have an interval calendar and a physical dispatch."""
+    if len(years)>6 and truth(settings.get('estimate_energy',False)):
+        return years[:5]+years[-1:]
+    return years
+
+
+def interpolate_annual(year,first,last):
+    """Interpolate physical totals and unscaled interval-weighted prices.
+
+    No financial cash flow, annual multiplier, service ratio or replay state
+    is interpolated. Both anchors use the same profile and time step.
+    """
+    weight=(year['year']-first['year'])/(last['year']-first['year'])
+    row=dict(year=year['year'],profile=year['profile'],estimated=True)
+    for key,value in first.items():
+        if key in ('year','profile','estimated','dispatch_start','grid_cost','export_revenue','service_pct'):
+            continue
+        row[key]=value+(last[key]-value)*weight
+    row['grid_cost']=row['base_grid_cost']*year['grid_factor']
+    row['export_revenue']=row['base_export_revenue']*year['export_factor']
+    row['service_pct']=100*row['service_hours']/row['demand_hours'] if row['demand_hours'] else None
+    return row
+
+
 def operate(p,z,grouped,calendars,detail=False,progress=None,*,dispatch_year=None,start_state=None):
     """Constant input powers; chronological startup/service phases inside each row.
 
@@ -306,20 +345,27 @@ def operate(p,z,grouped,calendars,detail=False,progress=None,*,dispatch_year=Non
     custom_demand=customer_plan.active(p)
     priority_hours=s['service_enabled'] and s['service_scope']=='Priority'
     initial=battery_state(s,z,p.get('_baseline',False));soc=initial['initial_soc_kWh'];floor=z['battery']*(1-s['dod']);loss=s['distribution_loss']
-    reserve=min(z['battery'],initial['reserve_target_soc_kWh']);order=s['dispatch_order'].replace(' ','').split(',')
-    running_order=['battery','diesel'] if s['outage_dispatch_order']=='Battery, then Diesel' else ['diesel','battery']
+    reserve=min(z['battery'],initial['reserve_target_soc_kWh'])
+    change_year=None if p.get('_baseline') else s.get('dispatch_change_year')
     ready=False;timer=0.;outage=0;dispatch=[];annual=[];repeated_years={}
     if start_state is not None:
         soc=start_state['starting_soc']
         ready,timer,outage=start_state['dispatch_start']
     flow_keys=['pv_to_load','pv_charge','diesel_to_battery','discharge','grid','diesel_to_load','export','curtail','unserved','priority_unserved']
-    for y in p['years']:
+    # Continuous mode carries the last simulated state (year 5) directly
+    # into the final year. Skipped years never produce artificial intervals.
+    physical_years=simulated_years(s,p['years'])
+    for y in physical_years:
         if progress:progress(y['year'],len(p['years']))
+        later=change_year and y['year']>=change_year
+        order=(s.get('later_dispatch_order') if later else None) or s['dispatch_order']
+        order=order.replace(' ','').split(',')
+        outage_order=(s.get('later_outage_dispatch_order') if later else None) or s['outage_dispatch_order']
+        running_order=['battery','diesel'] if outage_order=='Battery, then Diesel' else ['diesel','battery']
         rows=grouped[y['profile']];a=calendars[y['year']]
         repeating=s['annual_state_mode']=='Repeat initial state'
         if repeating:soc=initial['initial_soc_kWh'];ready=False;timer=0.;outage=0
-        # Windowing reduces the recorded interval rows only. All physical
-        # states and service periods are simulated over the entire horizon.
+        # Windowing only changes which physical intervals are recorded.
         capture=detail and (dispatch_year is None or dispatch_year==y['year'])
         dispatch_start=[ready,timer,outage] if dispatch_year is not None else None
         year_start=soc;outage_start_shortfall=0.;base_grid_cost=base_export_revenue=0.
@@ -330,7 +376,7 @@ def operate(p,z,grouped,calendars,detail=False,progress=None,*,dispatch_year=Non
         # Growth changes only the physical demand and priority, never the source profile.
         demand_factor=customer_plan.demand_factor(s,y['year'])
         load_factor=demand_factor*(1+s['load_margin']/100)
-        repeat_key=(y['profile'],tuple(a),pv_factor if z['pv'] else 1,demand_factor) if repeating and not detail else None
+        repeat_key=(y['profile'],tuple(a),pv_factor if z['pv'] else 1,demand_factor,later) if repeating and not detail else None
         if repeat_key is not None and repeat_key in repeated_years:
             previous=repeated_years[repeat_key]
             annual.append({**previous,'year':y['year'],'pv_factor':pv_factor,
@@ -424,6 +470,10 @@ def operate(p,z,grouped,calendars,detail=False,progress=None,*,dispatch_year=Non
         if clock:annual[-1]['service']=clock.finish(detail)
         if dispatch_start is not None:annual[-1]['dispatch_start']=dispatch_start
         if repeat_key is not None:repeated_years[repeat_key]=annual[-1]
+    if len(physical_years)<len(p['years']):
+        for row in annual:row['estimated']=False
+        first,last=annual[-2:]
+        annual[5:5]=[interpolate_annual(y,first,last) for y in p['years'][5:-1]]
     return annual,dispatch
 
 
@@ -537,6 +587,8 @@ def scenario_project(base,case):
         if target in seen:raise ValueError(f'{case["name"]}: duplicate change {target}.')
         seen.add(target)
         if target=='settings.pareto_objectives':p['settings']['pareto_objectives']=copy.deepcopy(value)
+        elif target in ('settings.dispatch_change_year','settings.later_dispatch_order','settings.later_outage_dispatch_order'):
+            p['settings'][parts[1]]=value
         elif len(parts)==2 and parts[0]=='settings' and (parts[1] in OPERATING_DEFAULTS or parts[1] in service_levels.DEFAULTS):
             default=OPERATING_DEFAULTS.get(parts[1],service_levels.DEFAULTS.get(parts[1]))
             p['settings'][parts[1]]=truth(value) if isinstance(default,bool) else numeric(value,target) if isinstance(default,(int,float)) else str(value)
@@ -589,7 +641,7 @@ def dispatch_count(base,cases):
             profiles[5:]=[profiles[4]]*(len(profiles)-5)
         # Paired budget variants share one BAU.
         copies=1+int(truth(s['use_bau']))+int(s['study']=='Optimize' and case['budget_mode']!='None')
-        total+=copies*sum(counts[name] for name in profiles)
+        total+=copies*sum(counts[name] for name in simulated_years(s,profiles))
     return total
 
 
@@ -606,6 +658,8 @@ def dispatch_year(run, scenario, year):
     if type(year) is not int or not 1<=year<=len(result.get('annual',[])):
         raise ValueError('Choose a model year in the simulated horizon.')
     saved=result['annual'][year-1]
+    if saved.get('estimated'):
+        raise ValueError('This year has annual estimates only. Simulate every year for its interval dispatch.')
     if saved.get('year')!=year or 'dispatch_start' not in saved:
         raise ValueError('This run has no saved start state for that year. Run the study again.')
     inputs=entry['inputs'];y=inputs['years'][year-1]
@@ -650,7 +704,7 @@ def run(p,overrides=None,log=print,*,dispatch_limit=None):
         # Keep the original scenario-change record for the Excel audit.
         case={**case,**{key:p['scenarios'][0][key] for key in ['pv_budget','bess_budget','total_budget']}}
         progress.emit('stage','Building the blackout calendar shared by both solutions.',phase='Preparing outage calendar',npv_basis='Versus BAU' if s['use_bau'] else 'Absolute',objective=s['objective'],algorithm=None,pareto_count=0,reused_evaluations=0,evaluated_designs=0)
-        cal={y['year']:availability(grouped[y['profile']],s,case,y['year']) for y in p['years']};bau=None
+        cal={y['year']:availability(grouped[y['profile']],s,case,y['year']) for y in simulated_years(s,p['years'])};bau=None
         if s['use_bau']:
             progress.emit('stage','Simulating the baseline (BAU) before comparing investment options.',phase='Baseline simulation',variant_label='Baseline (BAU)')
             bz=sizes(p,'bau_components')
@@ -689,7 +743,8 @@ def run(p,overrides=None,log=print,*,dispatch_limit=None):
                     if pareto.enabled(s):info['pareto']=pareto.payload(p,[],True,'No design within budget.',0)
             else:z=sizes(p)
             if s['system']=='Off-grid':z['grid']=0
-            progress.emit('stage','Calculating the full chronological dispatch and financial results for '+variant_label.lower()+': '+sizes_text(z)+'.',phase='Final dispatch and financial results')
+            method='dispatch in years 1–5 and the final year, interpolated annual energy' if len(cal)<len(p['years']) else 'the full chronological dispatch'
+            progress.emit('stage','Calculating '+method+' and financial results for '+variant_label.lower()+': '+sizes_text(z)+'.',phase='Final dispatch and financial results')
             result=evaluate(p,z,grouped,cal,bau,True,
                             lambda year,total:progress.emit('year',f'{variant_label}: final dispatch for economic year {year}/{total}.',year=year,year_total=total),
                             **({'dispatch_year':1 if not results else 0} if window else {}))

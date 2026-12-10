@@ -1,0 +1,54 @@
+.boq-guide {font-variant-numeric:tabular-nums}
+.boq-guide .boq-head,.boq-guide .boq-nav,.boq-guide .boq-bound,.boq-guide .boq-actions,.boq-guide .boq-subtotals {
+  display:flex;align-items:center;flex-wrap:wrap;gap:10px 16px;
+}
+.boq-guide .boq-head {align-items:flex-start;justify-content:space-between}
+.boq-head>div:first-child {flex:1 1 360px}
+.boq-guide .boq-head h2 {margin:0 0 6px}
+.boq-guide p,.boq-guide .boq-bound,.boq-guide .boq-nav>span {font-size:.92rem;line-height:1.5;color:var(--muted)}
+.boq-guide p {margin:4px 0 12px}
+.boq-guide .boq-status {
+  display:grid;gap:3px;min-width:200px;border-radius:9px;padding:14px 18px;
+  background:var(--navy);color:white;font-size:.84rem
+}
+.boq-guide .boq-status strong {font-size:1.45rem;overflow-wrap:anywhere}
+.boq-guide .boq-bound {margin-top:12px}
+.boq-guide .boq-nav {border-block:1px solid var(--line);padding:16px 0;margin:18px 0;scroll-margin-top:16px}
+.boq-guide .boq-nav label,.boq-guide .boq-bound label {display:flex;min-width:0;align-items:center;gap:10px;font-weight:600;color:var(--ink)}
+.boq-guide .boq-nav label {flex:1 1 300px}
+.boq-guide .boq-nav select {flex:1;max-width:370px}
+.boq-guide .boq-nav button,.boq-guide td button {font-size:.87rem;padding:7px 10px;white-space:normal;text-align:left}
+.boq-guide .boq-block {margin:16px 0 20px}
+.boq-guide .tablewrap+.tablewrap {margin-top:12px}
+.boq-guide th,.boq-guide td {padding:11px 12px}
+.boq-guide td:first-child {min-width:168px;white-space:normal;line-height:1.4}
+.boq-guide td small,.boq-guide td details {font-size:.8rem;display:block;color:var(--muted)}
+.boq-guide td details {margin-top:4px}
+.boq-guide td details summary {font-size:.8rem;color:#21577a;cursor:pointer}
+.boq-guide td input {text-align:right;width:112px}
+.boq-guide td:last-child {font-weight:600}
+.boq-guide .boq-subtotals {
+  background:#e8f6f3;color:#18564e;justify-content:flex-end;
+  margin-top:8px;padding:12px;border-radius:8px;font-size:.92rem;gap:6px 28px
+}
+.boq-guide .boq-subtotals strong {margin-left:6px}
+.boq-guide .boq-actions {justify-content:space-between}
+.boq-guide .boq-actions .primary {margin-left:auto}
+.boq-guide .boq-tools {margin-top:20px;border-top:1px solid var(--line);padding-top:14px}
+.boq-guide .boq-tools summary {font-weight:600;cursor:pointer}
+.boq-guide .boq-tools p {margin-top:10px}
+@media(max-width:750px) {
+  .boq-guide .boq-status {width:100%}
+  .boq-guide td,.boq-guide th {padding:8px}
+  .boq-guide td input {width:95px}
+}
+@media(max-width:600px) {
+  .boq-guide table,.boq-guide tbody,.boq-guide tfoot {display:block}
+  .boq-guide thead {position:absolute;clip-path:inset(100%);width:1px;height:1px;overflow:hidden}
+  .boq-guide tr {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));border-bottom:1px solid var(--line)}
+  .boq-guide td {white-space:normal;border:0;overflow-wrap:anywhere;padding:6px}
+  .boq-guide td:first-child {grid-column:1/-1;min-width:0;background:var(--paper)}
+  .boq-guide td[data-label]::before {content:attr(data-label);display:block;color:var(--muted);font-size:.75rem;font-weight:500;margin-bottom:4px}
+  .boq-guide td input {width:100%;padding:8px 3px;font-size:16px}
+  .boq-guide table[aria-label="CAPEX by section"] tr {grid-template-columns:repeat(2,minmax(0,1fr))}
+}

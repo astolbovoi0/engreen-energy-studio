@@ -1,0 +1,24 @@
+import {needsDetailedYears} from './dispatch-policy';
+import {preliminary} from './investment';
+import type {ReportKind} from './report-download';
+type D=Record<string,any>;
+export default function ReportMenu({result,entry,busy,onAnnual,onDetails,onArchive}:{result:D,entry:D,busy:boolean,onAnnual:(kind:ReportKind)=>void,onDetails:()=>void,onArchive:()=>void}){
+ const years=entry.result.annual||[],est=years.filter((y:D)=>y.estimated);
+ const quick=preliminary(entry.inputs||result.project);
+ return <>
+  {est.length>0&&<p role="status" className="estimated-note"><b>Estimated energy · {est.length===1?'year '+est[0].year:'years '+est[0].year+'–'+est.at(-1).year}</b> · Linear interpolation between years 5 and {years.length}. Only years 1–5 and {years.length} have interval dispatch. The financial model uses each year’s prices.</p>}
+  <details className="excel-menu" open>
+   <summary>Excel downloads · {entry.name}</summary>
+   <div className="actions">
+    <button disabled={busy} className="primary" onClick={()=>onAnnual('combined')}>Combined annual report</button>
+    <button disabled={busy} onClick={()=>onAnnual('energy')}>Energy only</button>
+    <button disabled={busy} onClick={()=>onAnnual('finance')}>Financial only</button>
+    <button disabled={busy} onClick={()=>onAnnual('boq')}>{quick?'CAPEX only':'BoQ only'}</button>
+   </div>
+   <p>All {years.length} project years. The combined workbook links energy, investment and cash flows.{quick?' This scenario uses preliminary costs. Select Prepare a detailed BoQ in Project setup for an itemised bill.':''}</p>
+   {result.dispatch_window&&<><button disabled={busy} onClick={onArchive}>Annual report and all simulated dispatch years (.zip)</button>
+   <p>One dispatch workbook per simulated year for this scenario. This can take several minutes. For just one year, open Energy.</p></>}
+   {!needsDetailedYears(result)&&<button disabled={busy} onClick={onDetails}>Detailed Excel with interval formulas · all scenarios</button>}
+  </details>
+ </>
+}

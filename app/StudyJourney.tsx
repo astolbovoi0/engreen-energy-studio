@@ -15,7 +15,7 @@ type Props={
 const pageLabels:Record<string,string>={
   Project:'Project setup',Years:'Annual assumptions',Supply:'Operating rules',Components:'Component sizes',
   BAU:'Baseline (BAU)',PVGIS:'Solar production','BoQ inputs':'Infrastructure & taxes',
-  'Energy prices':'Prices & funding','BoQ rates':'Equipment prices','Operating costs':'Operation & lifecycle costs',
+  'Energy prices':'Prices & funding','BoQ rates':'Bill of quantities','Operating costs':'Operation & lifecycle costs',
   GA:'Optimization settings',Scenarios:'Scenarios & sensitivity',Review:'Review & run',
   Dashboard:'Results overview',Compare:'Compare results'
 };
