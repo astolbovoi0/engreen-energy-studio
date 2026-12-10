@@ -15,7 +15,7 @@ export function componentUnit(component:string, field:string, currency='USD') {
 }
 export function annualUnit(key:string,currency='USD') {
   if(key.endsWith('_share')||key==='discount')return '%';
-  if(key.endsWith('_factor'))return 'multiplier';
+  if(key.endsWith('_factor')||key==='revenue_multiplier')return 'multiplier';
   if(key==='diesel_yield')return 'kWh/litre';
   if(key==='diesel_price')return currency+'/litre';
   if(key.endsWith('_tariff'))return currency+'/kWh';

@@ -33,7 +33,8 @@ export function currencyIssues(project:D):D[] {
 }
 
 const financialKeys=['npv','npc','lcoe_gross','lcoe_net','discounted_cost','gross_capex','net_capex'];
-const annualMoney=['grid_cost','export_revenue'];
+const annualMoney=['grid_cost','export_revenue','base_grid_cost','base_export_revenue'];
+const deltaMoney=['delta_npv','delta_grid_cost','delta_diesel_cost','delta_cash','delta_opex','delta_om','delta_revenue','delta_unserved_cost'];
 const cashMoney=['retail','connection_fees','export_revenue','capacity_revenue','revenue','grid_cost','diesel_cost','om','opex','unserved_cost','replacement','residual','cash','discounted_cash','discounted_cost'];
 function scaled(value:any,factor:number):any{return typeof value==='number'&&Number.isFinite(value)?value*factor:value;}
 function fields(object:D|undefined,keys:string[],factor:number):any{return object?{...object,...Object.fromEntries(keys.filter(key=>Object.hasOwn(object,key)).map(key=>[key,scaled(object[key],factor)]))}:object;}
@@ -41,11 +42,12 @@ function moneyObject(object:D|undefined,factor:number):any{return object?Object.
 function resultValues(result:D|undefined,factor:number):any {
   if(!result)return result;
   const financial=fields(result.financial,financialKeys,factor);
-  if(financial)financial.years=result.financial?.years?.map((row:D)=>fields(row,cashMoney,factor));
+  if(financial)financial.years=result.financial?.years?.map((row:D)=>({...fields(row,cashMoney,factor),...(row.categories?{categories:row.categories.map((c:D)=>fields(c,['tariff','effective_tariff','fee','retail','connection_fees'],factor))}:{})}));
   const boq=fields(result.boq,['gross','grants','equity'],factor);
   if(boq)for(const key of ['assets','rates','totals'])boq[key]=moneyObject(result.boq[key],factor);
   if(boq&&Array.isArray(result.boq.items))boq.items=result.boq.items.map((row:D)=>fields(row,['rate','cost'],factor));
   return {...result,...fields(result,['npv'],factor),financial,boq,annual:result.annual?.map((row:D)=>fields(row,annualMoney,factor)),
+    ...(result.dispatch_warnings?{dispatch_warnings:result.dispatch_warnings.map((w:D)=>({...fields(w,deltaMoney,factor),years:w.years.map((y:D)=>fields(y,deltaMoney,factor))}))}:{}),
     pareto_metrics:fields(result.pareto_metrics,['npv_vs_bau','lcoe_net'],factor),
     ...Object.fromEntries(['incremental_cash_flows','financial_incremental_cash_flows'].filter(key=>Array.isArray(result[key])).map(key=>[key,result[key].map((value:any)=>scaled(value,factor))]))};
 }

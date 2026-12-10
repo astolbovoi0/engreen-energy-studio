@@ -1,0 +1,611 @@
+"""Auditable cash flows for a saved scenario, shared by both Excel downloads.
+
+The compact workbook uses annual dispatch totals. The complete project workbook
+instead follows its native energy and Business Plan formulas. In either case
+the statement only uses arithmetic, cell references, SUM, IF and MAX.
+"""
+import io
+import re
+from functools import lru_cache
+
+import openpyxl
+from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
+from openpyxl.utils import get_column_letter as col
+from openpyxl.workbook.properties import CalcProperties
+
+import currency_inputs
+import existing_assets
+import system_config
+
+MONEY = '#,##0.00;[Red]-#,##0.00;0.00'
+PRICE = '#,##0.0000;[Red]-#,##0.0000;0.0000'
+RATE = '0.00%;[Red]-0.00%;0.00%'
+COUNT = '#,##0;[Red]-#,##0;0'
+FACTOR = '0.0000'
+NAVY = '20497D'
+BAND = PatternFill('solid', fgColor=NAVY)
+LINE = Side(style='thin', color='152B41')
+HAIR = Side(style='thin', color='E0E6EC')
+ROW_BORDER = Border(bottom=HAIR, right=HAIR)
+TOTAL_BORDER = Border(top=LINE, bottom=LINE, right=HAIR)
+LABEL = Alignment(horizontal='left', vertical='center', wrap_text=True)
+CENTER = Alignment(horizontal='center', vertical='center')
+AMOUNT = Alignment(horizontal='right', vertical='center')
+ASSETS = {'pv':'PV', 'battery':'BESS', 'power':'PCS', 'diesel':'Diesel', 'grid':'Grid'}
+LEGACY = [('Households','households','hh'), ('Businesses','businesses','business'), ('Anchor loads','anchors','anchor')]
+
+
+@lru_cache(maxsize=16)
+def _font(color='101B29', bold=False):
+    return Font(name='Calibri', size=10, color=color, bold=bold)
+
+
+def _configure(ws, life, summary=False):
+    ws.freeze_panes = 'E3'
+    ws.sheet_view.showGridLines = False
+    ws.sheet_view.zoomScale = 85
+    ws.sheet_properties.pageSetUpPr.fitToPage = True
+    ws.sheet_properties.tabColor = NAVY if summary else '5F8397'
+    ws.page_setup.orientation = 'landscape'
+    ws.page_setup.paperSize = ws.PAPERSIZE_A3
+    ws.page_setup.fitToWidth = max(1, (life + 19) // 20)
+    ws.page_setup.fitToHeight = 0
+    ws.page_margins.left = ws.page_margins.right = .22
+    ws.page_margins.top = ws.page_margins.bottom = .45
+    ws.oddFooter.left.text = 'Engreen Energy Studio  •  &A'
+    ws.oddFooter.right.text = '&P / &N'
+    ws.print_title_cols = 'A:C'
+    ws.print_title_rows = '1:2'
+
+
+class Schedule:
+    """One named, horizontal row per business quantity, with D as year zero."""
+
+    def __init__(self, ws, life, calendar, heading, summary=False):
+        self.ws, self.life, self.summary = ws, life, summary
+        self.end = col(life + 4)
+        self.calendar = calendar.calendar if isinstance(calendar, Schedule) else calendar
+        self.line = 0
+        self.rows = {}
+        _configure(ws, life, summary)
+        ws.column_dimensions['A'].width = 2
+        ws.column_dimensions['B'].width = 45
+        ws.column_dimensions['C'].width = 13
+        for c in range(4, life + 5):
+            ws.column_dimensions[col(c)].width = 17
+        self.band(heading, calendar)
+
+    def band(self, label, calendar=None):
+        for line, caption in enumerate([label, 'Operating year']):
+            self.line += 1
+            r = self.line
+            for j in range(2, self.life+5):
+                cell = self.ws.cell(r, j)
+                cell.font = _font('FFFFFF', True)
+                cell.fill = BAND
+                cell.alignment = LABEL if j == 2 else CENTER
+                if j == 2:
+                    cell.value = caption
+                elif j >= 4 and (line or self.calendar):
+                    if r > 2:
+                        cell.value = f'={col(j)}{line+1}'
+                    elif line == 1:
+                        cell.value = j - 4
+                    elif isinstance(calendar, Schedule):
+                        cell.value = f"='{calendar.ws.title}'!{col(j)}1"
+                    elif calendar:
+                        cell.value = calendar - 1 if j == 4 else f'={col(j-1)}1+1'
+            self.ws.row_dimensions[r].height = 18
+
+    def note(self, message):
+        self.line += 1
+        r = self.line
+        end = min(12, self.life+4)
+        self.ws.merge_cells(start_row=r, start_column=2, end_row=r, end_column=end)
+        c = self.ws.cell(r,2,message)
+        c.font = _font('37566E')
+        c.alignment = Alignment(wrap_text=True, vertical='center')
+        self.ws.row_dimensions[r].height = 16 * max(2, len(message)//(50+12*(end-3))+1)
+
+    def ref(self, key, year=0, external=False):
+        prefix = f"'{self.ws.title}'!" if external else ''
+        return f'{prefix}{col(4 + year)}{self.rows[key]}'
+
+    def link(self, key, year=0):
+        return self.ref(key, year, True)
+
+    def row(self, key, label, unit, values=None, *, zero=None, fmt=MONEY, total=False, source=False):
+        self.line += 1
+        r = self.line
+        self.rows[key] = r
+        self.ws.row_dimensions[r].height = 15 * max(1, (len(label)+39)//40)
+        data = [label, unit, zero] + ([values(y) for y in range(1,self.life+1)] if values else [None]*self.life)
+        for j,v in enumerate(data, 2):
+            cell = self.ws.cell(r,j,v)
+            if j < 4 and isinstance(v,str):
+                cell.data_type = 's'
+            color = '101B29'
+            if j >= 4 and not self.summary:
+                if cell.data_type == 'f' and '!' in str(v):
+                    color = '087153'
+                elif cell.data_type != 'f' and source:
+                    color = '1359BA'
+            cell.font = _font(color, total)
+            cell.alignment = LABEL if j==2 else CENTER if j==3 else AMOUNT
+            cell.border = TOTAL_BORDER if total else ROW_BORDER
+            if j >= 4:
+                cell.number_format = fmt
+        return r
+
+    def finish(self):
+        self.ws.print_area = f'B1:{self.end}{self.ws.max_row}'
+        if self.summary and self.ws.max_row <= 70:
+            self.ws.page_setup.fitToHeight = 1
+
+
+def _categories(run):
+    """Use resolved customer rows, including legacy projects without saved rows."""
+    p = run['inputs']
+    if not system_config.enabled(p,'demand_categories'):
+        return []
+    data = []
+    for y, f in zip(p['years'], run['result']['financial']['years']):
+        groups = f.get('categories')
+        if groups is None:
+            groups = [dict(name=name,users=y[count], share=y[key+'_share'],
+                           tariff=y[key+'_tariff'],fee=y[key+'_fee']) for name,count,key in LEGACY]
+        data.append(groups)
+    if not data or not data[0]:
+        return []
+    if any([g['name'] for g in row] != [g['name'] for g in data[0]] for row in data):
+        raise ValueError('The saved list of demand categories changes between years. Rerun the scenario before exporting.')
+    return list(zip(*data))
+
+
+def _inputs(t, run, groups, links, fix, refs):
+    p = run['inputs']
+    settings, years = p['settings'],p['years']
+    currency = settings['base_currency']
+    t.note('Blue amounts are inputs. Green formulas link to source cells. Annual price multipliers apply once to base prices. Sales tariffs are independent of inflation.')
+    def annual(key, label, unit, letter, fmt=FACTOR, percent=False):
+        def value(n):
+            addr = refs[n-1].get(key) if refs else None
+            if links and (addr or letter):
+                addr = addr or f'Years!{letter}{n+6}'
+                return fix('='+addr+('/100' if percent else ''))
+            v = years[n-1].get(key,1)
+            return v/100 if percent else v
+        t.row(key,label,unit,value,fmt=fmt,source=True)
+
+    annual('discount','WACC / discount rate','%','I',RATE,True)
+    retail = settings['revenue_mode']=='Retail and export'
+    if retail:
+        annual('revenue_multiplier','Sales tariff multiplier','×','X')
+    annual('capacity_revenue','Capacity or other annual payment',currency,'T',MONEY)
+    if not links:
+        annual('grid_factor','Grid purchase price multiplier','×','J')
+        annual('export_factor','Export price multiplier','×','K')
+        annual('diesel_price','Fuel price',currency+'/L','L',PRICE)
+        annual('diesel_yield','Diesel electrical yield','kWh/L','M')
+        annual('om_factor','O&M multiplier','×','U')
+        annual('replacement_factor','Replacement cost multiplier','×','V')
+        annual('unserved_factor','Unserved energy value multiplier','×','W')
+        t.row('ens_price','Base value of unserved energy',currency+'/kWh',zero=settings['unserved_cost'],fmt=PRICE,source=True)
+        t.row('unserved_rate','Unit value of unserved energy',currency+'/kWh',
+              lambda n: f'={t.ref("ens_price")}*{t.ref("unserved_factor",n)}',fmt=PRICE)
+    plan = p.get('demand_plan') or {}
+    weighted = groups and not refs and plan.get('basis')=='kWh'
+    if weighted:
+        t.band('Annual demand by category')
+        for i,group in enumerate(groups):
+            amounts = plan['categories'][i]['energy']
+            t.row(('allocation',i),group[0]['name'],'kWh',
+                  lambda n: amounts[n-1] if n<=len(amounts) else '='+t.ref(('allocation',i),len(amounts)),source=True)
+        last = len(groups)-1
+        t.row('demand_total','Demand used to calculate shares','kWh',
+              lambda n:f'=SUM({t.ref(("allocation",0),n)}:{t.ref(("allocation",last),n)})',total=True)
+        t.note('These kWh set the proportions used to split delivered energy. The physical demand comes from the simulated profile.')
+    for i,group in enumerate(groups):
+        name = group[0]['name']
+        t.band('Users and pricing')
+        def values(key):
+            def value(n):
+                if refs:
+                    addr = refs[n-1]['categories'][i].get(key)
+                elif links and i<3 and not p.get('demand_plan'):
+                    addr = f'Years!{col(dict(users=3,share=6,tariff=14,fee=17)[key]+i)}{n+6}'
+                else:
+                    addr = None
+                if addr:
+                    return fix('='+addr+('/100' if key=='share' else ''))
+                if key=='share' and weighted:
+                    return f'={t.ref(("allocation",i),n)}/{t.ref("demand_total",n)}'
+                if plan:
+                    series = plan['categories'][i].get('energy' if key=='share' else key,[])
+                    if series and n>len(series):
+                        return '='+t.ref((key,i),len(series))
+                v = group[n-1][key]
+                return v/100 if key=='share' else v
+            return value
+        opening = p['demand_plan']['categories'][i].get('opening_users',0) if p.get('demand_plan') else 0
+        if refs and refs[0]['categories'][i].get('opening_users'):
+            opening = fix('='+refs[0]['categories'][i]['opening_users'])
+        t.row(('users',i),name+' · active users','users',values('users'),zero=opening,fmt=COUNT,source=True)
+        t.row(('new',i),'New connections','users',
+              lambda n: f'=MAX(0,{t.ref(("users",i),n)}-{t.ref(("users",i),n-1)})',fmt=COUNT)
+        t.row(('share',i),'Share of delivered energy','%',values('share'),fmt=RATE,source=True)
+        if not retail:
+            continue
+        t.row(('tariff',i),'Base tariff',currency+'/kWh',values('tariff'),fmt=PRICE,source=True)
+        t.row(('price',i),'Sales tariff',currency+'/kWh',
+              lambda n: f'={t.ref(("tariff",i),n)}*{t.ref("revenue_multiplier",n)}',fmt=PRICE,total=True)
+        t.row(('fee',i),'Fee per new connection',currency,values('fee'),source=True)
+        t.row(('fees',i),'New connection revenue',currency,
+              lambda n:f'={t.ref(("new",i),n)}*{t.ref(("fee",i),n)}',total=True)
+    if groups:
+        t.note('Users are active connections. Where enabled, fees apply to positive increases only. Delivered kWh follow the energy shares. Changing headcounts here never multiplies the imported load.')
+
+
+def _capital(ws, run):
+    """Show the asset cost base, support and lifecycle schedules without nested IFs."""
+    p = run['inputs']
+    s, r, bau = p['settings'], run['result'],run.get('bau')
+    _configure(ws, 1)
+    ws.freeze_panes = 'C4'
+    ws.print_title_cols = 'A:B'
+    ws.print_title_rows = '1:2'
+    ws.column_dimensions['A'].width = 2
+    ws.column_dimensions['B'].width = 38
+    for j in range(3,14):
+        ws.column_dimensions[col(j)].width = 18
+    def line(i, cells, header=False, total=False):
+        ws.row_dimensions[i].height = 29 if header else 17
+        for j,v in enumerate(cells,2):
+            cell = ws.cell(i,j,v)
+            color = 'FFFFFF' if header else '1359BA' if isinstance(v,(int,float)) and j>2 else '101B29'
+            cell.font = _font(color,header or total)
+            if header:
+                cell.fill=BAND
+            elif j>2:
+                cell.number_format=MONEY
+            cell.alignment=Alignment(wrap_text=header, vertical='center')
+            cell.border=Border(bottom=LINE if total else HAIR)
+    def link(a):
+        return f"'{ws.title}'!{a}"
+    money = s['base_currency']
+    line(1,[f'Capital and operating costs ({money})'], True)
+    line(2,['New assets','CAPEX','Grant %','Grant','O&M %','Annual O&M','Replacement year','Replacement %',
+            'Replacement cost','Residual %','Residual value'],True)
+    for i,(key,name) in enumerate(ASSETS.items(),3):
+        q = p['components'][key]
+        line(i,[name, r['boq']['assets'][key],q['grant']/100,f'=C{i}*D{i}',q['om']/100,f'=C{i}*F{i}',
+                q['replacement_year'],q['replacement_pct']/100,f'=C{i}*I{i}',q['residual']/100,f'=C{i}*K{i}'])
+        for letter in 'DFIK':
+            ws[letter+str(i)].number_format=RATE
+        ws['H'+str(i)].number_format=COUNT
+    line(8,['Other CAPEX',r['boq']['gross']-sum(r['boq']['assets'].values()),s['grant_other']/100,'=C8*D8'])
+    ws['D8'].number_format=RATE
+    line(9,['Total','=SUM(C3:C8)',None,'=SUM(E3:E8)',None,'=SUM(G3:G7)',None,None,None,None,'=SUM(L3:L7)'],total=True)
+    line(10,['Community contribution',s['community_contribution']])
+    if bau:
+        line(11,['BAU initial investment',bau['financial']['gross_capex']])
+        line(13,['Existing assets','Cost basis','O&M %','Annual O&M','Replacement year','Replacement %',
+                 'Replacement cost','Residual %','Residual value','Retained share','Retained O&M','Retained residual'],True)
+        explicit = existing_assets.independent(p)
+        for i,(key,name) in enumerate(ASSETS.items(),14):
+            c=p['bau_components'][key]
+            retained = r['retained_sizes'][key]/bau['sizes'][key] if bau['sizes'][key] else 0
+            included = system_config.selected(p,key,'bau_components')
+            def amount(part):
+                return s['bau_'+part+'_'+key] if included else 0
+            if explicit:
+                values = [None,None,amount('om'),c['replacement_year'],None,amount('replacement'),None,amount('residual')]
+            else:
+                values = [bau['boq']['assets'][key],c['om']/100,f'=C{i}*D{i}',c['replacement_year'],
+                          c['replacement_pct']/100,f'=C{i}*G{i}',c['residual']/100,f'=C{i}*I{i}']
+            line(i,[name]+values+[retained, f'=E{i}*K{i}', f'=J{i}*K{i}'])
+            for letter in 'DGIK':
+                ws[letter+str(i)].number_format=RATE
+            ws['F'+str(i)].number_format=COUNT
+        line(19,['Existing asset totals',None,None,'=SUM(E14:E18)',None,None,None,None,'=SUM(J14:J18)',
+                 None,'=SUM(L14:L18)','=SUM(M14:M18)'],total=True)
+    if s['om_mode']!='Component percentages':
+        line(21,['Operating staff','Headcount','Annual pay','Staff costs'],True)
+        for i,(name,count,price) in enumerate([('Security','watchmen','watchman_salary'),
+                                               ('Technicians','technicians','technician_salary'),
+                                               ('Line crews','linemen','lineman_salary')],22):
+            line(i,[name,s[count],s[price],f'=C{i}*D{i}'])
+            ws[f'C{i}'].number_format=COUNT
+        line(25,['Total payroll',None,None,'=SUM(E22:E24)'],total=True)
+        line(27,['Other operating costs','Project','BAU'],True)
+        line(28,['PV capacity (kWp)',r['total_sizes']['pv'],bau['sizes']['pv'] if bau else None])
+        line(29,['Monitoring threshold (kWp)',s['monitoring_threshold']])
+        line(30,['Fixed monitoring',s['monitoring_fixed']])
+        line(31,['Monitoring per kWp',s['monitoring_per_kw']])
+        line(32,['Monitoring cost','=IF(C28<C29,C30,C28*C31)','=IF(D28<C29,C30,D28*C31)' if bau else None])
+        line(33,['Repairs as share of CAPEX',s['repairs_pct']/100])
+        line(34,['Repairs cost','=C9*C33','=C11*C33' if bau else None])
+        line(35,['Billing as share of retail sales',s['billing_pct']/100])
+        line(36,['Payroll, monitoring and repairs','=E25+C32+C34','=E25+D32+D34' if bau else None],total=True)
+        ws['C33'].number_format=ws['C35'].number_format=RATE
+    ws.print_area=f'B1:M{ws.max_row}'
+    return link
+
+
+def _lifecycle(d, t, run, assets, side):
+    """Calculate replacements before applying the single annual multiplier."""
+    p=run['inputs']
+    s, bau = p['settings'], bool(run.get('bau'))
+    money = s['base_currency']
+    baseline = side == 'bau'
+    explicit = baseline and existing_assets.independent(p)
+    retained = not baseline and bau and existing_assets.enabled(p)
+    first, last = None,None
+    def replacement(label, year, amount, fraction=None):
+        nonlocal first,last
+        cost = assets(amount) + ('*'+assets(fraction) if fraction else '')
+        last = d.row((side,label),label,money, lambda n: f'=IF({col(n+4)}2={assets(year)},{cost},0)')
+        if first is None:
+            first=last
+    if not baseline:
+        for i,name in enumerate(ASSETS.values(),3):
+            replacement('New '+name+' replacement','H'+str(i),'J'+str(i))
+    if baseline or retained:
+        for i,name in enumerate(ASSETS.values(),14):
+            replacement('Existing '+name+' replacement','F'+str(i),'H'+str(i),None if baseline else 'K'+str(i))
+    d.row((side,'replacement_base'),'Replacement costs before multiplier',money,
+          lambda n: f'=SUM({col(n+4)}{first}:{col(n+4)}{last})')
+    d.row((side,'replacement'),'Replacement costs',money,
+          lambda n: f'={d.ref((side,"replacement_base"),n)}*{t.link("replacement_factor",n)}',total=True)
+    residual = assets('J19' if baseline else 'L9')
+    if retained:
+        residual+='+'+assets('M19')
+    d.row((side,'residual'),'Residual value',money,lambda n: '='+residual if n==d.life else 0)
+    if explicit or s['om_mode']=='Component percentages':
+        fixed = assets('E19' if baseline else 'G9')
+    else:
+        fixed = assets('D36' if baseline else 'C36')
+        d.row((side,'billing'),'Billing costs',money,lambda n:f'={d.ref((side,"retail"),n)}*{assets("C35")}')
+    if retained:
+        fixed+='+'+assets('L19')
+    d.row((side,'fixed'),'O&M before billing and multiplier',money,lambda n:'='+fixed)
+    def om(n):
+        base=d.ref((side,'fixed'),n)
+        if (side,'billing') in d.rows:
+            base='('+base+'+'+d.ref((side,'billing'),n)+')'
+        return '='+base+'*'+t.link('om_factor',n)
+    d.row((side,'om'),'Operations and maintenance',money,om,total=True)
+
+
+def _details(d, t, run, groups, side, assets, links):
+    baseline=side=='bau'
+    s=run['inputs']['settings']
+    money=s['base_currency']
+    result=run[side]
+    annual=result['annual']
+    retail=s['revenue_mode']=='Retail and export'
+    if baseline:
+        d.band('BAU operations')
+    if links:
+        # The map points to the NPV in H6 of each scenario's Business Plan block.
+        key='bau_absolute_npv' if baseline else 'absolute_npv'
+        offset=int(re.search(r'H(\d+)$',links[key]).group(1))-6
+        def bp(row,n=0):
+            return f"='Business Plan'!{col(n+4)}{offset+row}"
+    def R(key,n):
+        return d.ref((side,key),n)
+    def row(key,name,values=None,unit=money,**options):
+        return d.row((side,key),name,unit,values,**options)
+    def quantity(key,name,unit='kWh',bp_row=None):
+        row(key,name,lambda n: bp(bp_row,n) if links and bp_row else annual[n-1].get(key),
+            unit,source=True)
+    def total(key,name,keys,unit=money):
+        if keys:
+            row(key,name,lambda n:f'=SUM({R(keys[0],n)}:{R(keys[-1],n)})',unit,total=True)
+        else:
+            row(key,name,lambda n:0,unit,total=True)
+
+    row('gross','Initial CAPEX',zero=bp(26) if links else '='+assets('C11' if baseline else 'C9'))
+    row('grant','Grant',zero=bp(27) if links else 0 if baseline else '='+assets('E9'))
+    row('contribution','Community contribution',zero=bp(28) if links else 0 if baseline else '='+assets('C10'))
+    quantity('load','Demand',bp_row=52)
+    quantity('served','Delivered energy',bp_row=74)
+    row('unserved','Energy not served',lambda n:f'=MAX(0,{R("load",n)}-{R("served",n)})','kWh')
+    quantity('demand_hours','Hours with demand in simulated period','h')
+    quantity('service_hours','Fully served hours in simulated period','h')
+    row('service','Time fully served',lambda n:f'=IF({R("demand_hours",n)}=0,"n.a.",{R("service_hours",n)}/{R("demand_hours",n)})','%',fmt=RATE)
+    row('energy','Share of demand served',lambda n:f'=IF({R("load",n)}=0,"n.a.",{R("served",n)}/{R("load",n)})','%',fmt=RATE)
+    if groups:
+        for i,g in enumerate(groups):
+            row(('users',i),'Active · '+g[0]['name'],lambda n:'='+t.link(('users',i),n),'users',fmt=COUNT)
+        total('users','Active users',[('users',i) for i in range(len(groups))],'users')
+        for i,g in enumerate(groups):
+            row(('kwh',i),'Delivered · '+g[0]['name'],lambda n:f'={R("served",n)}*{t.link(("share",i),n)}','kWh')
+        total('allocated','Allocated energy',[('kwh',i) for i in range(len(groups))],'kWh')
+        row('difference','Delivered less allocated energy',lambda n:f'={R("served",n)}-{R("allocated",n)}','kWh')
+    if retail:
+        for i,g in enumerate(groups):
+            row(('sale',i),'Sales · '+g[0]['name'],lambda n:f'={R(("kwh",i),n)}*{t.link(("price",i),n)}')
+    total('retail','Electricity sales to users',[('sale',i) for i in range(len(groups))] if retail else [])
+    if retail:
+        for i,g in enumerate(groups):
+            row(('fee',i),'Fees · '+g[0]['name'],lambda n:f'={t.link(("fees",i),n)}')
+    total('fees','Connection fees',[('fee',i) for i in range(len(groups))] if retail else [])
+    if links:
+        for key,name,i in [('exports','Grid export revenue',50),('grid_cost','Grid purchases',71),('diesel_cost','Diesel fuel',72),
+                           ('om','Operations and maintenance',73),('replacement','Replacement costs',61),('residual','Residual value',62),
+                           ('ens','Unserved energy valuation',58)]:
+            row(key,name,lambda n:bp(i,n))
+    else:
+        for key,label,source,amount,price,factor,target in [
+                ('grid','Grid purchases','base_grid_cost','grid_cost','buy_price','grid_factor','grid_cost'),
+                ('export','Grid exports','base_export_revenue','export_revenue','sell_price','export_factor','exports')]:
+            quantity(key,label)
+            def base_rate(n):
+                if s['prices']=='Constant':
+                    return s[price]
+                a=annual[n-1]
+                if not a[key]:
+                    return 0.
+                if source in a:
+                    return a[source]/a[key]
+                # Older saved runs only retained the final price.
+                m=run['inputs']['years'][n-1][factor]
+                return a[amount]/m/a[key] if m else 0.
+            row(key+'_price',label+' · weighted base rate',base_rate,money+'/kWh',fmt=PRICE,source=True)
+            row(key+'_applied',label+' · applied rate',lambda n:f'={R(key+"_price",n)}*{t.link(factor,n)}',money+'/kWh',fmt=PRICE)
+            row(target,label+' · annual amount',lambda n:f'={R(key,n)}*{R(key+"_applied",n)}')
+        quantity('diesel','Diesel generation')
+        row('litres','Fuel consumption',lambda n:f'={R("diesel",n)}/{t.link("diesel_yield",n)}','L')
+        row('diesel_cost','Fuel expenditure',lambda n:f'={R("litres",n)}*{t.link("diesel_price",n)}')
+        row('ens','Unserved energy valuation',lambda n:f'={R("unserved",n)}*{t.link("unserved_rate",n)}')
+        _lifecycle(d,t,run,assets,side)
+    row('revenue','Total revenues including capacity',lambda n:
+        f'={R("retail",n)}+{R("fees",n)}+{R("exports",n)}+{t.link("capacity_revenue",n)}',total=True)
+    row('opex','Total OPEX',lambda n:f'={R("grid_cost",n)}+{R("diesel_cost",n)}+{R("om",n)}',total=True)
+    row('cash','Financial cash flow',lambda n:
+        f'={R("revenue",n)}-{R("opex",n)}-{R("replacement",n)}+{R("residual",n)}',
+        zero=f'=-{R("gross",0)}+{R("grant",0)}+{R("contribution",0)}',total=True)
+    row('economic','Economic flow including unserved energy value',lambda n:f'={R("cash",n)}-{R("ens",n)}',
+        zero='='+R('cash',0),total=True)
+    row('saved','Economic flow at simulation',lambda n:result['financial']['years'][n-1]['cash'],
+        zero=-result['financial']['net_capex'])
+    row('delta','Difference from saved flow',lambda n:f'={R("economic",n)}-{R("saved",n)}',
+        zero=f'={R("economic",0)}-{R("saved",0)}')
+
+
+def _statement(cf, t, d, run, groups):
+    """The two blue bands mirror the investment and income blocks of the reference."""
+    r=cf.ref
+    s=run['inputs']['settings']
+    money=s['base_currency']
+    retail=s['revenue_mode']=='Retail and export'
+    def project(key,n=0):
+        return '='+d.link(('result',key),n)
+    def row(key,name,values=None,unit=money,**options):
+        return cf.row(key,name,unit,values,**options)
+    def cumulative(key,name,flow):
+        row(key,name,lambda n:f'={r(key,n-1)}+{r(flow,n)}',zero='='+r(flow),total=True)
+    row('capex','CAPEX',zero=project('gross'))
+    row('total','Total CAPEX',zero='='+r('capex'),total=True)
+    if groups and retail:
+        for i,g in enumerate(groups):
+            row(('price',i),'Electricity tariff · '+g[0]['name'],lambda n:'='+t.link(('price',i),n),money+'/kWh',fmt=PRICE)
+        for i,g in enumerate(groups):
+            row(('fees',i),'Connection fee · '+g[0]['name'],lambda n:'='+t.link(('fees',i),n))
+        for i,g in enumerate(groups):
+            row(('sales',i),'Electricity sales · '+g[0]['name'],lambda n:f'={d.link(("result",("kwh",i)),n)}*{r(("price",i),n)}')
+    row('export','Revenue from grid exports',lambda n:project('exports',n))
+    if groups:
+        row('users','Active connections',lambda n:'='+d.link(('result','users'),n),'users',fmt=COUNT)
+    scope = 'priority' if s.get('service_enabled') and s.get('service_scope')=='Priority' else 'total'
+    row('service','Fully served hours · '+scope+' load',lambda n:project('service',n),'%',fmt=RATE)
+    row('energy','Share of energy served',lambda n:project('energy',n),'%',fmt=RATE)
+    if groups and retail:
+        row('sales','Total revenues before capacity payment',lambda n:f'=SUM({r(("fees",0),n)}:{r("export",n)})',total=True)
+    else:
+        row('sales','Total revenues before capacity payment',lambda n:'='+r('export',n),total=True)
+    row('capacity','Capacity or additional annual payment',lambda n:'='+t.link('capacity_revenue',n))
+    row('opex','OPEX',lambda n:project('opex',n))
+    row('ebitda','EBITDA',lambda n:f'={r("sales",n)}+{r("capacity",n)}-{r("opex",n)}',total=True)
+    cf.band('Investment and cash flow')
+    row('investment','Total CAPEX',zero='=-'+r('total'))
+    row('grant','Grant',zero=project('grant'))
+    row('community','Community contribution',zero=project('contribution'))
+    row('net','Net investment',zero=f'=SUM({r("investment")}:{r("community")})',total=True)
+    row('replacement','Replacement costs',lambda n:project('replacement',n))
+    row('residual','Residual value',lambda n:project('residual',n))
+    row('financial','Subsidized cash flow',lambda n:f'={r("ebitda",n)}-{r("replacement",n)}+{r("residual",n)}',
+        zero='='+r('net'),total=True)
+    row('full','Full CAPEX cash flow',lambda n:'='+r('financial',n),zero='='+r('investment'),total=True)
+    cumulative('sub_total','Cumulative cash flow with support','financial')
+    cumulative('unsub_total','Cumulative cash flow without support','full')
+    row('wacc','WACC / discount rate',lambda n:'='+t.link('discount',n),'%',fmt=RATE)
+    row('discount','Discount factor',lambda n:f'={r("discount",n-1)}/(1+{r("wacc",n)})','×',zero=1,fmt=FACTOR)
+    if not run.get('bau'):
+        cf.note('A BAU simulation is required to calculate incremental NPV and discounted payback.')
+        return
+    cf.band('Project minus BAU')
+    row('bau','BAU financial cash flow',lambda n:'='+d.link(('bau','cash'),n),zero='='+d.link(('bau','cash')))
+    row('incremental','Incremental financial cash flow',lambda n:f'={r("financial",n)}-{r("bau",n)}',
+        zero=f'={r("financial")}-{r("bau")}',total=True)
+    row('discounted','Discounted incremental cash flow',lambda n:f'={r("incremental",n)}*{r("discount",n)}',
+        zero='='+r('incremental'))
+    cumulative('cumulative','Cumulative discounted cash flow','discounted')
+    row('repaid','Years with investment recovered',lambda n:f'=IF({r("cumulative",n)}>=0,{col(n+4)}2,0)','year',fmt='0;[Red]-0;"–"')
+    row('first','First recovery year to date',lambda n:f'=IF({r("first",n-1)}=0,{r("repaid",n)},{r("first",n-1)})',
+        'year',zero=f'=IF({r("incremental")}>=0,"No outlay",0)',fmt='0;[Red]-0;"–"')
+    last=r('first',cf.life)
+    row('payback','Discounted payback vs BAU',unit='years',zero=f'=IF({last}=0,"Not reached",{last})',total=True,fmt=COUNT)
+    row('below','Year-end with a negative balance',lambda n:f'=IF({r("cumulative",n)}<0,{col(n+4)}2,0)','year',fmt='0;[Red]-0;"–"')
+    row('after','Negative balance after payback',lambda n:f'=IF({r("first",n)}=0,0,{r("below",n)})','year',fmt='0;[Red]-0;"–"')
+    row('reversal','First reversal after payback',lambda n:f'=IF({r("reversal",n-1)}=0,{r("after",n)},{r("reversal",n-1)})',
+        'year',zero=f'=IF({r("incremental")}>=0,"n.a.",0)',fmt='0;[Red]-0;"–"')
+    row('avoided','BAU unserved energy value',lambda n:'='+d.link(('bau','ens'),n))
+    row('ens','Project unserved energy value',lambda n:project('ens',n))
+    row('economic','Incremental economic flow',lambda n:f'={r("incremental",n)}+{r("avoided",n)}-{r("ens",n)}',
+        zero='='+r('incremental'))
+    row('present','Discounted economic flow',lambda n:f'={r("economic",n)}*{r("discount",n)}',zero='='+r('economic'))
+    row('npv','Economic NPV vs BAU',zero=f'=SUM({r("present")}:{r("present",cf.life)})',total=True)
+    row('snapshot','NPV at simulation',zero=run['result']['npv'])
+    row('difference','Difference from saved NPV',zero=f'={r("npv")}-{r("snapshot")}')
+    cf.note('Discounted payback uses cash only and reports the first year-end with a non-negative cumulative balance. Economic NPV also includes the assigned value of unserved energy.')
+
+
+def add_cash_flow(workbook,run,*,links=None,index=1,fix=lambda f:f,category_refs=None):
+    """Add one scenario, already converted to the display currency if needed."""
+    p=run['inputs']
+    s=p['settings']
+    life=len(p['years'])
+    calendar=s.get('operation_year')
+    records=run['result'].get('dispatch') or p.get('profiles')
+    if not calendar and records:
+        stamp=str(records[0]['timestamp'])[:4]
+        if stamp.isdigit():
+            calendar=int(stamp)
+    suffix='' if index==1 else f' {index}'
+    main=Schedule(workbook.create_sheet('Cash Flow'+suffix),life,int(calendar) if calendar else None,'Cash flow · '+s['base_currency'],True)
+    t=Schedule(workbook.create_sheet('CF Inputs'+suffix),life,main,'Annual inputs')
+    d=Schedule(workbook.create_sheet('CF Detail'+suffix),life,main,'Project operations')
+    groups=_categories(run)
+    main.note('Scenario · '+str(run['name'])+'  |  '+str(s.get('name') or 'Engreen Energy Studio'))
+    if links:
+        if s.get('operation_year') and 'Operating life' in workbook.sheetnames:
+            main.ws['D1']="='Operating life'!B3-1"
+        assets=None
+        d.note('Inputs and annual operating results link to the project sheets. Service hours are from the saved run. Rerun the study in Engreen to update service hours after technical changes.')
+    else:
+        assets=_capital(workbook.create_sheet('CF Assets'),run)
+        d.note('Energy, prices by interval and service hours reflect the saved dispatch. Changes to prices here update cash flows for this dispatch. Rerun Engreen to simulate a different operating strategy.')
+    _inputs(t,run,groups,links,fix,category_refs)
+    _details(d,t,run,groups,'result',assets,links)
+    if run.get('bau'):
+        _details(d,t,run,groups,'bau',assets,links)
+    _statement(main,t,d,run,groups)
+    for sheet in (main,t,d):
+        sheet.finish()
+    return main.ws
+
+
+def export_cash_flow(run):
+    """Standalone XLSX. Only the compact annual data are needed, even for a 15-minute study."""
+    if not run.get('inputs') or not run.get('result',{}).get('financial'):
+        raise ValueError('Run the selected scenario before exporting cash flows.')
+    # report_result scales the project and each result separately. Avoid aliasing
+    # the two when sending a single, already normalized calculation to that helper.
+    wrapper={'project':{'settings':dict(run['inputs']['settings'])},'results':[run]}
+    report=currency_inputs.report_result(wrapper)
+    workbook=openpyxl.Workbook()
+    workbook.remove(workbook.active)
+    workbook.calculation=CalcProperties(calcMode='auto',fullCalcOnLoad=True,forceFullCalc=True)
+    add_cash_flow(workbook,report['results'][0])
+    audit=report.get('_reporting_currency_audit')
+    if audit:
+        ws=workbook['CF Inputs']
+        ws.append([None,'Calculation currency',audit['calculation_currency']])
+        ws.append([None,'Display currency',audit['reporting_currency']])
+        ws.append([None,'Display units per calculation unit',audit['reporting_rate']])
+        ws.print_area=f'B1:{col(ws.max_column)}{ws.max_row}'
+    stream=io.BytesIO()
+    workbook.save(stream)
+    return stream.getvalue()

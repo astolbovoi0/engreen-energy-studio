@@ -1,0 +1,49 @@
+'use client';
+import {useState} from 'react';
+type D=Record<string,any>;
+const fmt=(v:number)=>v==null?'—':v.toLocaleString('en-GB',{maximumFractionDigits:2});
+const delta=(v:number)=>(v>0?'+':'')+fmt(v);
+export function ServiceSummary({result:r}:{result:D}){
+  const s=r.service;
+  if(!s)return null;
+  return <section className="card"><h2>{s.scope} load · {s.period.toLowerCase()} service</h2>
+    <p><strong>{s.periods-s.failed} of {s.periods} periods met the target</strong> of {s.minimum} {s.unit==='Hours'?'hours':'% of demand hours'}. {s.failed>0?'The design misses its service requirement.':''}</p>
+    {s.failed>0&&<details><summary>See {s.failed} periods with a shortfall</summary><div className="tablewrap"><table><thead><tr>{['Year','Period','Demand h','Fully served h','Required h','Shortfall h','Coverage %'].map(x=><th key={x}>{x}</th>)}</tr></thead>
+    <tbody>{s.violations.map((v:D,i:number)=><tr key={i}><th>{v.year}</th><td>{v.period}{v.partial?' · partial':''}</td>{['demand_h','served_h','required_h','shortfall_h','coverage_pct'].map(k=><td key={k}>{fmt(v[k])}</td>)}</tr>)}</tbody></table></div></details>}
+  </section>
+}
+export function DemandResults({entry}:{entry:D}){
+  const [n,pick]=useState(0),r=entry.result,idx=Math.min(n,r.annual.length-1),a=r.annual[idx],groups=r.financial.years[idx].categories;
+  if(!groups?.length)return null;
+  return <section className="card"><h2>Demand categories</h2><label>Operating year <select value={idx} onChange={e=>pick(Number(e.target.value))}>{r.annual.map((row:D,i:number)=><option key={i} value={i}>Year {row.year}</option>)}</select></label>
+    <p>The interval profile supplies total demand. Each category receives the same annual share of delivered energy as its share of demand. This is an estimate when outages affect user groups differently.</p>
+    <div className="tablewrap"><table><thead><tr>{['Category','Connected','Net additions billed if applicable','Demand share %','Demand kWh','Served kWh'].map(x=><th key={x}>{x}</th>)}</tr></thead>
+    <tbody>{groups.map((c:D)=><tr key={c.name}><th>{c.name}</th><td>{fmt(c.users)}</td><td>{fmt(c.new_users)}</td><td>{fmt(c.share)}</td><td>{fmt(a.load*c.share/100)}</td><td>{fmt(c.served)}</td></tr>)}</tbody></table></div>
+  </section>
+}
+export function warningCount(entry:D){
+  const r=entry.result;
+  const source=(entry.inputs?.sources||[]).filter((x:D)=>x.kind==='Annual demand forecast').at(-1);
+  return (r.dispatch_warnings?.length||0)+(r.service?.failed?1:0)+(r.discounted_pbp_reversal_year?1:0)+(source?.warnings?.length||0);
+}
+export function StudyWarnings({entry,currency,busy,onKeep,onApply,sources}:{entry:D,currency:string,busy:boolean,onKeep:(id:string)=>void,onApply:(w:D)=>void,sources:D[]}){
+  const r=entry.result,checks=r.dispatch_warnings||[],disabled=entry.inputs.settings.compare_dispatch===false;
+  const forecast=(sources||[]).filter(x=>x.kind==='Annual demand forecast').at(-1);
+  return <><ServiceSummary result={r}/><section className="card"><h2>Warnings</h2>
+    {r.discounted_pbp_reversal_year&&<p role="alert">Discounted cash flow turns negative again in year {r.discounted_pbp_reversal_year} after payback. Review replacement costs and the remaining years.</p>}
+    {forecast?.warnings?.length>0&&<><h3>Original forecast at import</h3>{forecast?.warnings.map((w:string)=><p key={w}>{w}</p>)}<p>These notes describe the imported file. Check any later edits in Annual assumptions.</p></>}
+    <h3>Dispatch review</h3>
+    {!checks.length&&<p>{disabled?'The comparison is off. Enable it in Operating rules and rerun to check alternatives.':r.dispatch_warnings==null?'Rerun this saved study to check alternatives.':!r.within_budget?'The selected design exceeds its budget. Review the sizes before comparing strategies.':'No feasible alternative tested improved an annual result. The check compares available changes to supply order, if any.'}</p>}
+    {checks.map((w:D,i:number)=>{
+      const id=w.key+'|'+w.proposed,kept=entry.warning_decisions?.[id],first=w.years.find((y:D)=>y.year===w.first_year);
+      return <article key={id} className="inputgroup"><h3>{w.key==='dispatch_order'?'With grid available':'During outages'} · first improvement in year {w.first_year}</h3>
+        <p>Current order <b>{w.current}</b>. Alternative <b>{w.proposed}</b>. It improves {w.better_years.length} of {w.years.length} years. Over the entire horizon, the NPV change is <b>{delta(w.delta_npv)} {currency}</b>.</p>
+        <p>In year {first.year}, the alternative changes revenue by {delta(first.delta_revenue)} {currency}, operating expenses by {delta(first.delta_opex)} {currency} and the cost of unmet demand by {delta(first.delta_unserved_cost)} {currency}. Diesel generation changes by {delta(first.delta_diesel_kwh)} kWh, grid purchases by {delta(first.delta_grid_kwh)} kWh and battery discharge by {delta(first.delta_discharge_kwh)} kWh.</p>
+        {w.delta_npv<=0&&<p role="alert">Some years improve, but switching for the full project would not raise NPV.</p>}
+        <details><summary>Annual changes from switching order · {currency}</summary><div className="tablewrap"><table><thead><tr>{['Year','Economic flow','Sales & other income','Grid cost','Diesel cost','O&M','Cost of unmet demand','Served kWh','Served hours'].map(v=><th key={v}>{v}</th>)}</tr></thead><tbody>{w.years.map((y:D)=><tr key={y.year}><th>{y.year}</th>{['cash','revenue','grid_cost','diesel_cost','om','unserved_cost','served_kwh','service_h'].map(k=><td key={k}>{delta(y['delta_'+k])}</td>)}</tr>)}</tbody></table></div></details>
+        <p>Recalculation saves this study and creates a fixed-size case with the new order in every year. The baseline and outage calendar stay unchanged.</p>
+        <div className="actions"><button disabled={busy||kept} onClick={()=>onKeep(id)}>{kept?'Current order retained':'Keep current order'}</button><button disabled={busy} onClick={()=>onApply(w)}>Recalculate with this order</button></div>
+      </article>
+    })}
+  </section></>
+}

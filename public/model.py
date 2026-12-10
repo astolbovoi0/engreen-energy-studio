@@ -2,10 +2,12 @@
 Standard library only. Shared unchanged by Excel and browser. No AI inference.
 """
 import copy, math, random, json
+from collections import Counter
 from pathlib import Path
 SERVICE_DEFAULTS=json.loads(Path(__file__).with_name("service_options.json").read_text(encoding="utf-8"))
 DIESEL_DEFAULTS=json.loads(Path(__file__).with_name("diesel_options.json").read_text(encoding="utf-8"))
 import system_config,investment,sizing_search,existing_assets,pareto,irr,currency_inputs
+import service_levels
 from progress import Progress,sizes_text
 from datetime import datetime, timedelta
 
@@ -48,6 +50,48 @@ def boq(p,z,baseline=False):
     equity=total[93]-grants-s['community_contribution']
     return {'quantities':q,'rates':r,'totals':total,'assets':assets,'gross':total[93],'grants':grants,'equity':equity,'converted_total':total[93]*s['fx_rate']}
 
+import demand as customer_plan
+
+def profile_rows(p, replay=False):
+    """Check the original profiles or a year replay with preserved source rows."""
+    s=p['settings']
+    grouped={}
+    for idx,row in enumerate(p['profiles'],1):
+        row['_row']=row.get('_row',idx+6) if replay else idx+6
+        pid=str(row.get('profile','Base'));t=row.get('timestamp')
+        try:t=t if isinstance(t,datetime) else datetime.fromisoformat(str(t))
+        except ValueError:raise ValueError(f'Profile row {idx}: timestamp must be YYYY-MM-DD HH:MM.')
+        if t.tzinfo:raise ValueError('Use local standard time without timezone offsets or DST.')
+        kw=row.get('load_kW');energy=row.get('load_kWh')
+        kw=None if kw in (None,'') else numeric(kw,f'Profile row {idx} load kW')
+        energy=None if energy in (None,'') else numeric(energy,f'Profile row {idx} load kWh')
+        if kw is None and energy is None:raise ValueError(f'Profile row {idx}: load is missing.')
+        if kw is not None and energy is not None and not math.isclose(kw*s['step'],energy,rel_tol=1e-7,abs_tol=1e-7):raise ValueError(f'Profile row {idx}: kW and kWh disagree.')
+        row['load_kW']=kw if kw is not None else energy/s['step'];row['timestamp']=t.isoformat(sep=' ');row['profile']=pid
+        if s['pv_mode']=='AC factor':row['factor']=numeric(row.get('pv_capacity_factor'),f'Profile row {idx} PV factor')
+        elif s['pv_mode']=='Irradiance':row['factor']=numeric(row.get('irradiance_W_m2'),f'Profile row {idx} irradiance')*s['pv_pr']/1000
+        elif s['pv_mode']=='No PV':row['factor']=0.0
+        else:raise ValueError('Choose PV input mode.')
+        row['priority']=0 if s['priority_mode']=='None' else row['load_kW'] if s['priority_mode']=='All' else numeric(row.get('priority_load_kW'),f'Profile row {idx} priority')
+        if row['priority']>row['load_kW']+1e-8:raise ValueError(f'Profile row {idx}: priority exceeds total load.')
+        if s['grid_mode']=='Profile' and s['system']!='Off-grid':
+            if row.get('grid_available') not in (0,1):raise ValueError(f'Profile row {idx}: grid_available must be 0/1.')
+        for field,k in [('grid_price','buy_price'),('export_price','sell_price')]:row[field]=0.0 if s['system']=='Off-grid' or field=='export_price' and not system_config.enabled(p,'grid_export') else numeric(s[k] if s['prices']=='Constant' else row.get(field),f'Profile row {idx} {field}')
+        rows=grouped.setdefault(pid,[])
+        if rows and t-datetime.fromisoformat(rows[-1]['timestamp'])!=timedelta(hours=s['step']):raise ValueError(f'Profile {pid}: duplicate timestamp or interval gap at {t}.')
+        rows.append(row)
+    if not grouped:raise ValueError('Import a load profile first.')
+    for pid,rows in grouped.items():
+        if sum(r['load_kW'] for r in rows)<=0:raise ValueError(f'Profile {pid}: demand must be positive.')
+        if len(rows)*s['step']>8784:raise ValueError(f'Profile {pid}: split multiple years into separate profile IDs.')
+        if s['period_mode']=='Full year':
+            first=datetime.fromisoformat(rows[0]['timestamp']);last=datetime.fromisoformat(rows[-1]['timestamp'])+timedelta(hours=s['step'])
+            try:end=first.replace(year=first.year+1)
+            except ValueError:raise ValueError('A full-year profile cannot start on 29 February.')
+            if last!=end:raise ValueError(f'Profile {pid} is not a full year. Explicitly select Annualize sample if appropriate.')
+        elif s['period_mode']!='Annualize sample':raise ValueError('Confirm profile treatment.')
+    return grouped
+
 def validate(p):
     if 'retain_bau_sizes' not in p['settings']:p['settings']['retain_bau_sizes']=p['settings'].get('retain_bau_pv',False) is True
     for k,v in {**DIESEL_DEFAULTS,**SERVICE_DEFAULTS,**existing_assets.DEFAULTS}.items():p['settings'].setdefault(k,v)
@@ -63,6 +107,8 @@ def validate(p):
             if system_config.selected(p,key,'bau_components'):
                 for prefix in ['om','replacement','residual']:numeric(s['bau_'+prefix+'_'+key],'BAU '+key+' '+prefix)
     life=int(numeric(s['life'],'Economic life',1,100))
+    if 'pv_degradation_pct' in s and not system_config.enabled(p,'pv'):s['pv_degradation_pct']=0.
+    service_levels.validate(s,numeric,truth)
     choices={'study':['Simulate','Optimize'],'power_mode':['C-rate','Independent'],'diesel_mode':['Backup','Dispatchable'],'priority_mode':['None','All','Profile'],'prices':['Profile','Constant'],'grid_mode':['Always available','Profile','Random'],'outage_period':['daily','weekly','monthly'],'revenue_mode':['Export only','Retail and export'],'om_mode':['Component percentages','ADV itemized']}
     choices.update(diesel_start_trigger=['At outage start','When needed'],startup_load_scope=['All load','Priority load only'],battery_running_scope=['All load','Priority load only','Disabled'],outage_dispatch_order=['Battery, then Diesel','Diesel, then Battery'],diesel_charge_target=['Blackout reserve','Full battery'],initial_soc_mode=['Fixed percentage','Minimum plus reserve'],annual_state_mode=['Continuous','Repeat initial state'])
     for key,allowed in choices.items():
@@ -105,51 +151,26 @@ def validate(p):
         raise ValueError(objective+' optimization requires a BAU reference. Enable BAU comparison and configure the reference system before optimizing incremental returns. Fixed-size simulations can run without BAU.')
     if system_config.enabled(p,'diesel') and s['priority_mode']=='None' and (s['startup_load_scope']=='Priority load only' or system_config.enabled(p,'battery') and s['battery_running_scope']=='Priority load only'):raise ValueError('Define priority loads before choosing priority-only coverage.')
     if len(p['years'])!=life:raise ValueError('Years must contain exactly one row per economic year.')
-    grouped={}
-    for idx,row in enumerate(p['profiles'],1):
-        row['_row']=idx+6
-        pid=str(row.get('profile','Base'));t=row.get('timestamp')
-        try:t=t if isinstance(t,datetime) else datetime.fromisoformat(str(t))
-        except ValueError:raise ValueError(f'Profile row {idx}: timestamp must be YYYY-MM-DD HH:MM.')
-        if t.tzinfo:raise ValueError('Use local standard time without timezone offsets or DST.')
-        kw=row.get('load_kW');energy=row.get('load_kWh')
-        kw=None if kw in (None,'') else numeric(kw,f'Profile row {idx} load kW')
-        energy=None if energy in (None,'') else numeric(energy,f'Profile row {idx} load kWh')
-        if kw is None and energy is None:raise ValueError(f'Profile row {idx}: load is missing.')
-        if kw is not None and energy is not None and not math.isclose(kw*s['step'],energy,rel_tol=1e-7,abs_tol=1e-7):raise ValueError(f'Profile row {idx}: kW and kWh disagree.')
-        row['load_kW']=kw if kw is not None else energy/s['step'];row['timestamp']=t.isoformat(sep=' ');row['profile']=pid
-        if s['pv_mode']=='AC factor':row['factor']=numeric(row.get('pv_capacity_factor'),f'Profile row {idx} PV factor')
-        elif s['pv_mode']=='Irradiance':row['factor']=numeric(row.get('irradiance_W_m2'),f'Profile row {idx} irradiance')*s['pv_pr']/1000
-        elif s['pv_mode']=='No PV':row['factor']=0.0
-        else:raise ValueError('Choose PV input mode.')
-        row['priority']=0 if s['priority_mode']=='None' else row['load_kW'] if s['priority_mode']=='All' else numeric(row.get('priority_load_kW'),f'Profile row {idx} priority')
-        if row['priority']>row['load_kW']+1e-8:raise ValueError(f'Profile row {idx}: priority exceeds total load.')
-        if s['grid_mode']=='Profile' and s['system']!='Off-grid':
-            if row.get('grid_available') not in (0,1):raise ValueError(f'Profile row {idx}: grid_available must be 0/1.')
-        for field,k in [('grid_price','buy_price'),('export_price','sell_price')]:row[field]=0.0 if s['system']=='Off-grid' or field=='export_price' and not system_config.enabled(p,'grid_export') else numeric(s[k] if s['prices']=='Constant' else row.get(field),f'Profile row {idx} {field}')
-        rows=grouped.setdefault(pid,[])
-        if rows and t-datetime.fromisoformat(rows[-1]['timestamp'])!=timedelta(hours=s['step']):raise ValueError(f'Profile {pid}: duplicate timestamp or interval gap at {t}.')
-        rows.append(row)
-    if not grouped:raise ValueError('Import a load profile first.')
-    for pid,rows in grouped.items():
-        if sum(r['load_kW'] for r in rows)<=0:raise ValueError(f'Profile {pid}: demand must be positive.')
-        if len(rows)*s['step']>8784:raise ValueError(f'Profile {pid}: split multiple years into separate profile IDs.')
-        if s['period_mode']=='Full year':
-            first=datetime.fromisoformat(rows[0]['timestamp']);last=datetime.fromisoformat(rows[-1]['timestamp'])+timedelta(hours=s['step'])
-            try:end=first.replace(year=first.year+1)
-            except ValueError:raise ValueError('A full-year profile cannot start on 29 February.')
-            if last!=end:raise ValueError(f'Profile {pid} is not a full year. Explicitly select Annualize sample if appropriate.')
-        elif s['period_mode']!='Annualize sample':raise ValueError('Confirm profile treatment.')
+    if s.get('growth_enabled'):
+        repeated=['profile']
+        if not customer_plan.active(p):repeated+=['households','businesses','anchors','hh_share','business_share','anchor_share']
+        for year in p['years'][5:]:
+            for key in repeated:year[key]=p['years'][4][key]
+    grouped=profile_rows(p)
+    customer_plan.prepare(p)
     for i,y in enumerate(p['years'],1):
         if y['year']!=i:raise ValueError(f'Years: expected year {i}.')
         y['profile']=str(y['profile'])
         if y['profile'] not in grouped:raise ValueError(f'Year {i}: profile {y["profile"]!r} not found.')
         for k in YEAR_KEYS:
             if k not in ['year','profile']:y[k]=numeric(y[k],f'Year {i}: {k}',-99.9 if k=='discount' else 0)
-        if system_config.enabled(p,'demand_categories') and abs(y['hh_share']+y['business_share']+y['anchor_share']-100)>1e-6:raise ValueError(f'Year {i}: category shares must add to 100%.')
+        if system_config.enabled(p,'demand_categories') and not customer_plan.active(p) and abs(y['hh_share']+y['business_share']+y['anchor_share']-100)>1e-6:raise ValueError(f'Year {i}: category shares must add to 100%.')
         for k,share in [('households','hh_share'),('businesses','business_share'),('anchors','anchor_share')]:
             if y[k]==0 and y[share]>0:raise ValueError(f'Year {i}: positive energy share with zero {k}.')
         if y['diesel_yield']<=0:raise ValueError(f'Year {i}: diesel yield must be positive.')
+    if s.get('service_enabled') and s.get('service_scope')=='Priority' and not any(
+            row['priority']>service_levels.EPSILON for name in {y['profile'] for y in p['years']} for row in grouped[name]):
+        raise ValueError('Minimum priority service hours require nonzero priority demand.')
     for scope in ['components','bau_components']:
         for k in KEYS:
             c=p[scope][k]
@@ -241,10 +262,12 @@ def battery_state(settings,z,baseline=False):
 def reserve_requirements(p,grouped):
     """Excel PERCENTILE.INC over selected equal-duration critical-load intervals.
 
-    Include zeros, count each selected profile once, never credit PV. The
+    Include zeros, use the mature profile in growth mode or count each
+    selected profile once otherwise, and never credit PV. The
     percentile is a design threshold, not a promise of service or peak fraction.
     """
     s=p['settings'];profiles={year['profile'] for year in p['years']}
+    if s.get('growth_enabled'):profiles={p['years'][min(5,len(p['years']))-1]['profile']}
     loads=sorted(row['priority'] for profile in profiles for row in grouped[profile])
     coverage=s.get('reserve_coverage_pct',100);rank=(len(loads)-1)*coverage/100;index=math.floor(rank)
     factor=(1+s['load_margin']/100)*(1+s['distribution_loss'])
@@ -257,7 +280,7 @@ def reserve_requirements(p,grouped):
         minimum_stored_reserve_kWh=power*s['startup_hours']/math.sqrt(s['rte']))
 
 
-def operate(p,z,grouped,calendars,detail=False,progress=None):
+def operate(p,z,grouped,calendars,detail=False,progress=None,*,dispatch_year=None,start_state=None):
     """Constant input powers; chronological startup/service phases inside each row.
 
     Output powers are averages over the original input interval. A row may show
@@ -265,29 +288,46 @@ def operate(p,z,grouped,calendars,detail=False,progress=None):
     A demand-triggered start is assessed at an input boundary for the whole row.
     """
     resolved=existing_assets.resolve(p,z,p.get('_baseline',False));z=resolved['total']
-    s={**DIESEL_DEFAULTS,**OPERATING_DEFAULTS,**p['settings']};dt=s['step'];eff=math.sqrt(s['rte'])
+    s={**DIESEL_DEFAULTS,**OPERATING_DEFAULTS,**service_levels.DEFAULTS,**p['settings']};dt=s['step'];eff=math.sqrt(s['rte'])
+    if p.get('_baseline'):
+        for key in ['dispatch_order','outage_dispatch_order']:
+            if s.get('bau_'+key):s[key]=s['bau_'+key]
+    custom_demand=customer_plan.active(p)
+    priority_hours=s['service_enabled'] and s['service_scope']=='Priority'
     initial=battery_state(s,z,p.get('_baseline',False));soc=initial['initial_soc_kWh'];floor=z['battery']*(1-s['dod']);loss=s['distribution_loss']
     reserve=min(z['battery'],initial['reserve_target_soc_kWh']);order=s['dispatch_order'].replace(' ','').split(',')
     running_order=['battery','diesel'] if s['outage_dispatch_order']=='Battery, then Diesel' else ['diesel','battery']
     ready=False;timer=0.;outage=0;dispatch=[];annual=[];repeated_years={}
+    if start_state is not None:
+        soc=start_state['starting_soc']
+        ready,timer,outage=start_state['dispatch_start']
     flow_keys=['pv_to_load','pv_charge','diesel_to_battery','discharge','grid','diesel_to_load','export','curtail','unserved','priority_unserved']
     for y in p['years']:
         if progress:progress(y['year'],len(p['years']))
         rows=grouped[y['profile']];a=calendars[y['year']]
         repeating=s['annual_state_mode']=='Repeat initial state'
         if repeating:soc=initial['initial_soc_kWh'];ready=False;timer=0.;outage=0
+        # Windowing reduces the recorded interval rows only. All physical
+        # states and service periods are simulated over the entire horizon.
+        capture=detail and (dispatch_year is None or dispatch_year==y['year'])
+        dispatch_start=[ready,timer,outage] if dispatch_year is not None else None
         year_start=soc;outage_start_shortfall=0.;base_grid_cost=base_export_revenue=0.
         # Reuse only independently restarted physical years with the exact same
         # profile and realized calendar. Annual prices are applied separately.
         # Detailed exports still run their full dispatch and year-specific labels.
-        repeat_key=(y['profile'],tuple(a)) if repeating and not detail else None
+        pv_factor=(1-s['pv_degradation_pct']/100)**(y['year']-1)
+        repeat_key=(y['profile'],tuple(a),pv_factor if z['pv'] else 1) if repeating and not detail else None
         if repeat_key is not None and repeat_key in repeated_years:
             previous=repeated_years[repeat_key]
-            annual.append({**previous['annual'],'year':y['year'],
+            annual.append({**previous,'year':y['year'],'pv_factor':pv_factor,
                 'grid_cost':previous['base_grid_cost']*y['grid_factor'],
                 'export_revenue':previous['base_export_revenue']*y['export_factor']})
-            soc=previous['annual']['ending_soc']
+            if s['service_enabled'] and previous['service']['worst']:
+                annual[-1]['service']={**previous['service'],'worst':{**previous['service']['worst'],'year':y['year']}}
+            soc=previous['ending_soc']
             continue
+        clock=service_levels.ServiceClock(s,y['year'],rows) if s['service_enabled'] else None
+        service_hours=demand_hours=0.
         tot={k:0. for k in ['load','served','unserved','priority','priority_unserved','pv','grid','diesel','diesel_to_load','diesel_to_battery','pv_charge','export','curtail','charge','discharge','grid_cost','export_revenue','blackout_h','distribution_losses','diesel_startup_h','diesel_running_h','diesel_start_events','startup_priority_unserved','startup_nonpriority_unserved']}
         for idx,(r,ok) in enumerate(zip(rows,a)):
             if not ok and outage==0:outage_start_shortfall=max(outage_start_shortfall,max(0,initial['reserve_target_soc_kWh']-soc))
@@ -296,7 +336,7 @@ def operate(p,z,grouped,calendars,detail=False,progress=None):
             priority=r['priority']*(1+s['load_margin']/100);critical=priority*(1+loss)
             baseline=p.get('_baseline',False);existing=resolved['retained']['pv']
             live=ok or s['existing_pv_blackout_bau' if baseline else 'existing_pv_blackout_project']
-            pv=(resolved['new']['pv']+(existing if live else 0.))*r['factor']
+            pv=(resolved['new']['pv']+(existing if live else 0.))*r['factor']*pv_factor
             command=False;startup_h=running_h=islanded_h=0.
             if ok:
                 timer=0.;phases=[(dt,'grid')]
@@ -338,6 +378,11 @@ def operate(p,z,grouped,calendars,detail=False,progress=None):
                     soc+=f['diesel_to_battery']*hours*eff
                 f['unserved']=max(0,load-allowed+remaining)/(1+loss)
                 f['priority_unserved']=max(0,f['unserved']-(endload-priority))
+                if (priority if priority_hours else endload)>service_levels.EPSILON:
+                    complete=f['priority_unserved' if priority_hours else 'unserved']<=service_levels.EPSILON
+                    demand_hours+=hours
+                    if complete:service_hours+=hours
+                    if clock:clock.add(idx*dt+(startup_h if phase=='running' else 0),hours,complete)
                 if phase=='startup':
                     startup_critical+=f['priority_unserved']*hours
                     startup_noncritical+=(f['unserved']-f['priority_unserved'])*hours
@@ -352,25 +397,30 @@ def operate(p,z,grouped,calendars,detail=False,progress=None):
             vals=dict(load=endload,served=served,unserved=f['unserved'],priority=priority,priority_unserved=f['priority_unserved'],pv=pv,grid=f['grid'],diesel=diesel,diesel_to_load=f['diesel_to_load'],diesel_to_battery=f['diesel_to_battery'],pv_charge=f['pv_charge'],export=f['export'],curtail=f['curtail'],charge=charge,discharge=f['discharge'],distribution_losses=served*loss)
             for k,v in vals.items():tot[k]+=v*dt
             tot['grid_cost']+=energy['grid']*buy;tot['export_revenue']+=energy['export']*sell;tot['blackout_h']+=dt*(1-ok)
-            if repeating and not detail:
-                base_grid_cost+=energy['grid']*r['grid_price'];base_export_revenue+=energy['export']*r['export_price']
+            base_grid_cost+=energy['grid']*r['grid_price'];base_export_revenue+=energy['export']*r['export_price']
             tot['diesel_startup_h']+=startup_h;tot['diesel_running_h']+=running_h;tot['diesel_start_events']+=int(command)
             tot['startup_priority_unserved']+=startup_critical;tot['startup_nonpriority_unserved']+=startup_noncritical
-            if detail:dispatch.append(dict(year=y['year'],profile=y['profile'],source_row=r.get('_row',idx+7),timestamp=r['timestamp'],raw_load=r['load_kW'],load=endload,bus_load=load,pv=pv,pv_to_load=f['pv_to_load'],charge=charge,discharge=f['discharge'],grid=f['grid'],diesel=diesel,export=f['export'],curtail=f['curtail'],unserved=f['unserved'],served=served,priority=priority,priority_unserved=f['priority_unserved'],soc_start=start,soc_end=soc,grid_available=ok,outage_step=outage,diesel_ready=int(ready),diesel_start_command=int(command),diesel_startup_h=startup_h,diesel_running_h=running_h,diesel_islanded_h=islanded_h,diesel_delay_remaining_h=timer,diesel_to_load=f['diesel_to_load'],diesel_to_battery=f['diesel_to_battery'],pv_charge=f['pv_charge'],startup_priority_unserved_kWh=startup_critical,startup_nonpriority_unserved_kWh=startup_noncritical,startup_battery_discharge_kWh=startup_battery,grid_price=buy,export_price=sell,hh=endload*y['hh_share']/100,business=endload*y['business_share']/100,anchor=endload*y['anchor_share']/100))
+            if capture:dispatch.append(dict(year=y['year'],profile=y['profile'],source_row=r.get('_row',idx+7),timestamp=r['timestamp'],raw_load=r['load_kW'],load=endload,bus_load=load,pv=pv,pv_to_load=f['pv_to_load'],charge=charge,discharge=f['discharge'],grid=f['grid'],diesel=diesel,export=f['export'],curtail=f['curtail'],unserved=f['unserved'],served=served,priority=priority,priority_unserved=f['priority_unserved'],soc_start=start,soc_end=soc,grid_available=ok,outage_step=outage,diesel_ready=int(ready),diesel_start_command=int(command),diesel_startup_h=startup_h,diesel_running_h=running_h,diesel_islanded_h=islanded_h,diesel_delay_remaining_h=timer,diesel_to_load=f['diesel_to_load'],diesel_to_battery=f['diesel_to_battery'],pv_charge=f['pv_charge'],startup_priority_unserved_kWh=startup_critical,startup_nonpriority_unserved_kWh=startup_noncritical,startup_battery_discharge_kWh=startup_battery,grid_price=buy,export_price=sell,**({} if custom_demand else dict(hh=endload*y['hh_share']/100,business=endload*y['business_share']/100,anchor=endload*y['anchor_share']/100))))
         factor=8760/(len(rows)*dt) if s['period_mode']=='Annualize sample' else 1.
         annual.append(dict(year=y['year'],profile=y['profile'],factor=factor,sample_hours=len(rows)*dt,starting_soc=year_start,ending_soc=soc,max_outage_start_reserve_shortfall_kWh=outage_start_shortfall,**{k:v*factor for k,v in tot.items()}))
-        if repeat_key is not None:repeated_years[repeat_key]=dict(annual=annual[-1],base_grid_cost=base_grid_cost*factor,base_export_revenue=base_export_revenue*factor)
+        annual[-1].update(base_grid_cost=base_grid_cost*factor,base_export_revenue=base_export_revenue*factor,
+            pv_factor=pv_factor,demand_hours=demand_hours,service_hours=service_hours,
+            service_pct=100*service_hours/demand_hours if demand_hours else None)
+        if clock:annual[-1]['service']=clock.finish(detail)
+        if dispatch_start is not None:annual[-1]['dispatch_start']=dispatch_start
+        if repeat_key is not None:repeated_years[repeat_key]=annual[-1]
     return annual,dispatch
 
 
 def finance(p,z,annual,b,baseline=False):
-    s=p['settings'];comp=p['bau_components'] if baseline else p['components'];assets=b['assets'];gross=b['gross'];equity=b['equity'];df=1.;rows=[];costpv=gross;netcostpv=equity;energy_pv=0.;npv=-equity;previous=[0,0,0]
+    s=p['settings'];comp=p['bau_components'] if baseline else p['components'];assets=b['assets'];gross=b['gross'];equity=b['equity'];df=1.;rows=[];costpv=gross;netcostpv=equity;energy_pv=0.;npv=-equity
     resolved=existing_assets.resolve(p,z,baseline);physical=resolved['total'];ref=existing_assets.reference(p)
     old_basis=b if baseline else existing_assets.zero_basis(p) if existing_assets.independent(p) else boq(p,sizes(p,'bau_components'),True) if any(resolved['retained'].values()) else existing_assets.zero_basis(p)
     for y,a in zip(p['years'],annual):
         df/=1+y['discount']/100
-        retail=a['served']*sum(y[k]*y[t]/100 for k,t in [('hh_share','hh_tariff'),('business_share','business_tariff'),('anchor_share','anchor_tariff')]) if s['revenue_mode']=='Retail and export' else 0.
-        counts=[y['households'],y['businesses'],y['anchors']];fees=sum(max(0,n-prev)*y[k] for n,prev,k in zip(counts,previous,['hh_fee','business_fee','anchor_fee'])) if s['revenue_mode']=='Retail and export' else 0.;previous=counts
+        categories=customer_plan.sales(p,y,a['served'])
+        retail=sum(row['retail'] for row in categories)
+        fees=sum(row['connection_fees'] for row in categories)
         fuel=a['diesel']/y['diesel_yield'];dieselcost=fuel*y['diesel_price'];uns=a['unserved']*s['unserved_cost']*y['unserved_factor']
         if s['om_mode']=='Component percentages':om=sum(assets[k]*comp[k]['om']/100 for k in KEYS)*y['om_factor']
         else:
@@ -386,22 +436,34 @@ def finance(p,z,annual,b,baseline=False):
             om+=old_om*y['om_factor']*fraction;replacement+=old_replacement*y['replacement_factor']*fraction;residual+=old_residual*fraction
         revenue=retail+fees+a['export_revenue']+y['capacity_revenue'];opex=a['grid_cost']+dieselcost+om;cash=revenue-opex-uns-replacement+residual
         costpv+=(opex+replacement-residual)*df;netcostpv+=(opex+replacement-residual)*df;energy_pv+=a['served']*df;npv+=cash*df
-        rows.append(dict(year=y['year'],discount=y['discount'],factor=df,retail=retail,connection_fees=fees,export_revenue=a['export_revenue'],capacity_revenue=y['capacity_revenue'],revenue=revenue,grid_cost=a['grid_cost'],diesel_cost=dieselcost,fuel_litres=fuel,om=om,opex=opex,unserved_cost=uns,replacement=replacement,residual=residual,cash=cash,discounted_cash=cash*df,discounted_energy=a['served']*df,discounted_cost=(opex+replacement-residual)*df,emissions=a['grid']*s['grid_emissions']+fuel*s['diesel_emissions']))
+        rows.append(dict(year=y['year'],discount=y['discount'],factor=df,categories=categories,revenue_multiplier=y.get("revenue_multiplier",1),retail=retail,connection_fees=fees,export_revenue=a['export_revenue'],capacity_revenue=y['capacity_revenue'],revenue=revenue,grid_cost=a['grid_cost'],diesel_cost=dieselcost,fuel_litres=fuel,om=om,opex=opex,unserved_cost=uns,replacement=replacement,residual=residual,cash=cash,discounted_cash=cash*df,discounted_energy=a['served']*df,discounted_cost=(opex+replacement-residual)*df,emissions=a['grid']*s['grid_emissions']+fuel*s['diesel_emissions']))
     return dict(years=rows,npv=npv,npc=netcostpv,lcoe_gross=costpv/energy_pv if energy_pv else None,lcoe_net=netcostpv/energy_pv if energy_pv else None,discounted_cost=costpv,discounted_energy=energy_pv,gross_capex=gross,net_capex=equity)
 
-def evaluate(p,z,grouped,calendars,bau=None,detail=False,progress=None):
+def evaluate(p,z,grouped,calendars,bau=None,detail=False,progress=None,*,dispatch_year=None):
     resolved=existing_assets.resolve(p,z)
     b=boq(p,z)
     if b['equity'] < -1e-7:raise ValueError('Grants and community contribution exceed initial investment.')
-    a,d=operate(p,z,grouped,calendars,detail,progress);f=finance(p,z,a,b)
+    window={} if dispatch_year is None else {'dispatch_year':dispatch_year}
+    a,d=operate(p,z,grouped,calendars,detail,progress,**window);f=finance(p,z,a,b)
     total=sum(y['load'] for y in a);uns=sum(y['unserved'] for y in a);priority=sum(y['priority'] for y in a);pu=sum(y['priority_unserved'] for y in a)
     score=f['npv']-(bau['financial']['npv'] if bau else 0)
     reserve_shortfall=max(0,p['settings']['reserve']-resolved['total']['battery']*p['settings']['dod']) if p['settings']['system']!='Off-grid' and system_config.selected(p,'battery') else 0
     total_violation=max(0,uns-total*p['settings']['max_unserved_pct']/100) if p['settings'].get('limit_unserved',True) else 0.
     priority_violation=max(0,pu-priority*p['settings']['priority_unserved_pct']/100) if p['settings'].get('limit_priority_unserved',True) and p['settings']['priority_mode']!='None' else 0.
+    design=None
+    if p['settings'].get('growth_enabled'):
+        # The service maxima must be met on the sizing profile itself. Early
+        # low-demand years cannot mask unmet energy at full uptake.
+        design=a[min(5,len(a))-1]
+        if p['settings'].get('limit_unserved',True):
+            total_violation=max(total_violation,design['unserved']-design['load']*p['settings']['max_unserved_pct']/100)
+        if p['settings'].get('limit_priority_unserved',True) and p['settings']['priority_mode']!='None':
+            priority_violation=max(priority_violation,design['priority_unserved']-design['priority']*p['settings']['priority_unserved_pct']/100)
     continuity_violation=total_violation+priority_violation
     violation=continuity_violation+reserve_shortfall
     result=dict(sizes=z,total_sizes=resolved['total'],new_sizes=resolved['new'],retained_sizes=resolved['retained'],existing_pv_kWp=resolved['retained']['pv'],total_pv_kWp=resolved['total']['pv'],boq=b,annual=a,dispatch=d,financial=f,npv=score,npv_basis='Versus BAU' if bau else 'Absolute',load=total,unserved=uns,served_pct=100*(1-uns/total),violation=violation,continuity_violation=continuity_violation,total_service_violation=total_violation,priority_service_violation=priority_violation,reserve_shortfall_kWh=reserve_shortfall,feasible=violation<=1e-6)
+    if design:
+        result['sizing_year']={key:design[key] for key in ('year','profile','load','unserved','served')}
     result.update(irr.incremental_returns(f,bau['financial'] if bau else None))
     s=p['settings'];enforced=s.get('reserve_design_enforced',False)
     if enforced or s.get('initial_soc_mode')=='Minimum plus reserve':
@@ -416,6 +478,13 @@ def evaluate(p,z,grouped,calendars,bau=None,detail=False,progress=None):
         result['constraint_violations']=violations;result['violation']=sum(violations.values());result['feasible']=not violations
         result['reserve_status']={**requirements,**state,'design_enforced':enforced,
             'maximum_outage_start_shortfall_kWh':onset,'final_soc_kWh':a[-1]['ending_soc'] if a else state['initial_soc_kWh']}
+    if s.get('service_enabled'):
+        result['service']=service_levels.summarize_annual(a)
+        missing=result['service']['shortfall_h']
+        if missing>0:
+            result.setdefault('constraint_violations',{})['service_hours_shortfall_h']=missing
+            result['violation']+=missing
+            result['feasible']=False
     if pareto.enabled(p['settings']):result['pareto_metrics']=pareto.metrics(result,bau)
     return result
 
@@ -433,7 +502,13 @@ def optimize(p,case,grouped,calendars,bau,log=print,seeds=None,diagnostics=None,
             cache[key]=pareto.compact_result(result) if pareto.enabled(p['settings']) else result
         elif progress:progress.emit('cached_design','Reusing the exact simulation of this design from the paired search.',year=0,year_total=0)
         return cache[key]
-    z,history,info=sizing_search.search(p,case,KEYS,sizes(p),lambda z:boq(p,z),budget_ok,calculation,log,seeds,progress,known=lambda z:tuple(z[k] for k in KEYS) in cache)
+    # Both GA variants use this profile for the initial size estimates only.
+    # The evaluation callback still simulates the actual entire load history.
+    sizing=p
+    if p['settings'].get('growth_enabled'):
+        design_year=p['years'][min(5,len(p['years']))-1]
+        sizing={**p,'profiles':grouped[design_year['profile']]}
+    z,history,info=sizing_search.search(sizing,case,KEYS,sizes(p),lambda z:boq(p,z),budget_ok,calculation,log,seeds,progress,known=lambda z:tuple(z[k] for k in KEYS) in cache)
     if diagnostics is not None:diagnostics.update(info)
     return z,history
 
@@ -447,8 +522,8 @@ def scenario_project(base,case):
         if target in seen:raise ValueError(f'{case["name"]}: duplicate change {target}.')
         seen.add(target)
         if target=='settings.pareto_objectives':p['settings']['pareto_objectives']=copy.deepcopy(value)
-        elif len(parts)==2 and parts[0]=='settings' and parts[1] in OPERATING_DEFAULTS:
-            default=OPERATING_DEFAULTS[parts[1]]
+        elif len(parts)==2 and parts[0]=='settings' and (parts[1] in OPERATING_DEFAULTS or parts[1] in service_levels.DEFAULTS):
+            default=OPERATING_DEFAULTS.get(parts[1],service_levels.DEFAULTS.get(parts[1]))
             p['settings'][parts[1]]=truth(value) if isinstance(default,bool) else numeric(value,target) if isinstance(default,(int,float)) else str(value)
         elif len(parts)==2 and parts[0]=='settings' and parts[1] in p['settings'] and parts[1] not in blocked:
             old=p['settings'][parts[1]];p['settings'][parts[1]]=truth(value) if isinstance(old,bool) else numeric(value,target,-1e6) if isinstance(old,(int,float)) else str(value)
@@ -456,25 +531,100 @@ def scenario_project(base,case):
             p[parts[0]][parts[1]][parts[2]]=truth(value) if parts[2]=='optimize' else numeric(value,target)
         elif len(parts)==2 and parts[0]=='boq_rates' and parts[1] in p['boq_rates'] and parts[1] not in ['75','76']:
             p['boq_rates'][parts[1]]=numeric(value,target)
-        elif len(parts)==3 and parts[0]=='years' and parts[2] in YEAR_KEYS and parts[2]!='year':
+        elif len(parts)==3 and parts[0]=='years' and parts[2] in YEAR_KEYS+['revenue_multiplier'] and parts[2]!='year':
             match=[y for y in p['years'] if parts[1]=='*' or str(y['year'])==parts[1]]
             if not match:raise ValueError(f'{target}: year is outside the economic horizon.')
             for y in match:y[parts[2]]=str(value) if parts[2]=='profile' else numeric(value,target,-99.9 if parts[2]=='discount' else 0)
         elif target=='bau_initial_capex':p['bau_initial_capex']=numeric(value,target)
         else:raise ValueError(f'{case["name"]}: unsupported scenario variable {target}.')
-    if 'configuration' in p:
+    if 'configuration' in p or p.get('demand_plan') or p['settings'].get('growth_enabled'):
         for target in seen:
             if not system_config.target_enabled(p,target):raise ValueError(f'{case["name"]}: {target} belongs to an excluded component or feature in this scenario. Include it in Project setup first, or remove this scenario change.')
     p['scenarios']=[{**case,'changes':[]}]
     return p
 
-def run(p,overrides=None,log=print):
+def dispatch_comparisons(p,z,grouped,calendars,bau,result,progress):
+    """Evaluate alternatives only for the final design; the BAU stays fixed."""
+    s=p['settings']
+    if not s.get('compare_dispatch',True) or not result['within_budget']:
+        return []
+    warnings=[]
+    for key,order in service_levels.candidate_rules(s,result['total_sizes'],calendars):
+        progress.emit('stage','Checking an alternative supply order with the same installed sizes and outage calendar.',
+                      phase='Comparing dispatch strategies')
+        candidate={**p,'settings':{**s,key:order}}
+        # This is a final design check, outside the sizing evaluation budget.
+        # Use the exact same detailed economics but retain no interval arrays.
+        alternative=evaluate(candidate,z,grouped,calendars,bau,True,dispatch_year=0)
+        warning=service_levels.comparison(result,alternative,key,s[key],order)
+        if warning:warnings.append(warning)
+    return sorted(warnings,key=lambda item:-item['delta_npv'])
+
+
+def dispatch_count(base,cases):
+    """Count intervals without copying the profile table for each scenario."""
+    counts=Counter(str(r.get('profile','Base')) for r in base['profiles'])
+    scenario_data={**base,'profiles':[],'profile_patterns':[]}
+    total=0
+    for case in cases:
+        p=scenario_project(scenario_data,case)
+        s=p['settings']
+        profiles=[str(y['profile']) for y in p['years']]
+        if truth(s.get('growth_enabled',False)) and len(profiles)>5:
+            profiles[5:]=[profiles[4]]*(len(profiles)-5)
+        # Paired budget variants share one BAU.
+        copies=1+int(truth(s['use_bau']))+int(s['study']=='Optimize' and case['budget_mode']!='None')
+        total+=copies*sum(counts[name] for name in profiles)
+    return total
+
+
+def dispatch_year(run, scenario, year):
+    """Replay one chosen project's year with its original sizes and starting state.
+
+    Requires only the resolved scenario inputs, its sizes and annual records,
+    plus the raw source profile with original row numbers and currency metadata.
+    No optimization, earlier simulated years, or saved dispatch arrays are used.
+    """
+    matches=[r for r in run['results'] if r.get('name')==scenario]
+    if len(matches)!=1:raise ValueError('Select an available dispatch scenario.')
+    entry=matches[0];result=entry['result']
+    if type(year) is not int or not 1<=year<=len(result.get('annual',[])):
+        raise ValueError('Choose a model year in the simulated horizon.')
+    saved=result['annual'][year-1]
+    if saved.get('year')!=year or 'dispatch_start' not in saved:
+        raise ValueError('This run has no saved start state for that year. Run the study again.')
+    inputs=entry['inputs'];y=inputs['years'][year-1]
+    if y['profile']!=saved['profile'] or y['year']!=year:
+        raise ValueError('The selected profile differs from the simulated year. Recalculate first.')
+    project=run['project']
+    rows=[{'_row':i,**row} for i,row in enumerate(project.get('profiles',[]),7)
+          if str(row.get('profile','Base'))==y['profile']]
+    # Entry settings are normalized already. Convert raw interval prices once.
+    currency_inputs.normalize({'settings':{'base_currency':inputs['settings']['base_currency']},
+                               'currency_inputs':project.get('currency_inputs'),'profiles':rows})
+    p={**inputs,'years':[y],'profiles':rows}
+    grouped=profile_rows(p,replay=True)
+    calendar=availability(rows,p['settings'],entry['case'],year)
+    annual,dispatch=operate(p,result['sizes'],grouped,{year:calendar},True,start_state=saved)
+    for key,value in annual[0].items():
+        if isinstance(value,(int,float)) and not math.isclose(value,saved[key],rel_tol=1e-12,abs_tol=1e-8):
+            raise ValueError('The recalculated dispatch does not match the saved year. Recalculate the study first.')
+    return dict(scenario=scenario,year=year,dispatch=dispatch)
+
+
+def run(p,overrides=None,log=print,*,dispatch_limit=None):
     base=copy.deepcopy(p)
     if 'retain_bau_sizes' not in base['settings']:base['settings']['retain_bau_sizes']=base['settings'].get('retain_bau_pv',False) is True
     for k,v in {**DIESEL_DEFAULTS,**SERVICE_DEFAULTS,**investment.DEFAULTS,**sizing_search.DEFAULTS,**existing_assets.DEFAULTS}.items():base['settings'].setdefault(k,v)
     if not truth(base['settings']['inputs_reviewed']):raise ValueError('Confirm Inputs reviewed before running.')
     cases=[c for c in base['scenarios'] if truth(c['enabled'])]
     if not cases or len({c['name'] for c in cases})!=len(cases):raise ValueError('Enable at least one scenario and use unique scenario names.')
+    window=None
+    if dispatch_limit is not None:
+        if type(dispatch_limit) is not int or dispatch_limit<1:raise ValueError('The dispatch row limit must be a positive integer.')
+        count=dispatch_count(base,cases)
+        if count>dispatch_limit:
+            window=dict(total_rows=count,scenario=cases[0]['name'],year=1)
     progress=Progress(log);solutions_total=sum(1+int(base['settings']['study']=='Optimize' and c['budget_mode']!='None') for c in cases);solution_index=0
     progress.emit('run_start','Preparing the project and enabled scenarios.',phase='Preparing project',scenarios_total=len(cases),solutions_total=solutions_total,currency=base['settings']['base_currency'])
     results=[];names={c['name'] for c in cases}
@@ -488,7 +638,11 @@ def run(p,overrides=None,log=print):
         cal={y['year']:availability(grouped[y['profile']],s,case,y['year']) for y in p['years']};bau=None
         if s['use_bau']:
             progress.emit('stage','Simulating the baseline (BAU) before comparing investment options.',phase='Baseline simulation',variant_label='Baseline (BAU)')
-            bz=sizes(p,'bau_components');a,d=operate({**p,'_baseline':True},bz,grouped,cal,True,lambda year,total:progress.emit('year',f'Baseline: simulating economic year {year}/{total}.',year=year,year_total=total));b=existing_assets.zero_basis(p) if existing_assets.independent(p) else boq(p,bz,True);b['gross']=numeric(p.get('bau_initial_capex',0),'BAU initial CAPEX');b['equity']=b['gross'];b['grants']=0
+            bz=sizes(p,'bau_components')
+            a,d=operate({**p,'_baseline':True},bz,grouped,cal,True,
+                        lambda year,total:progress.emit('year',f'Baseline: simulating economic year {year}/{total}.',year=year,year_total=total),
+                        **({'dispatch_year':0} if window else {}))
+            b=existing_assets.zero_basis(p) if existing_assets.independent(p) else boq(p,bz,True);b['gross']=numeric(p.get('bau_initial_capex',0),'BAU initial CAPEX');b['equity']=b['gross'];b['grants']=0
             bau=dict(sizes=bz,annual=a,dispatch=d,financial=finance(p,bz,a,b,True),boq=b)
         paired=s['study']=='Optimize' and case['budget_mode']!='None'
         variants=[('within' if paired else 'none',case)]
@@ -521,8 +675,12 @@ def run(p,overrides=None,log=print):
             else:z=sizes(p)
             if s['system']=='Off-grid':z['grid']=0
             progress.emit('stage','Calculating the full chronological dispatch and financial results for '+variant_label.lower()+': '+sizes_text(z)+'.',phase='Final dispatch and financial results')
-            result=evaluate(p,z,grouped,cal,bau,True,lambda year,total:progress.emit('year',f'{variant_label}: final dispatch for economic year {year}/{total}.',year=year,year_total=total));result['within_budget']=budget_ok(result['boq'],calculation_case)
+            result=evaluate(p,z,grouped,cal,bau,True,
+                            lambda year,total:progress.emit('year',f'{variant_label}: final dispatch for economic year {year}/{total}.',year=year,year_total=total),
+                            **({'dispatch_year':1 if not results else 0} if window else {}))
+            result['within_budget']=budget_ok(result['boq'],calculation_case)
             result['within_reference_budget']=budget_ok(result['boq'],case)
+            result['dispatch_warnings']=dispatch_comparisons(p,z,grouped,cal,bau,result,progress)
             benefit='NPV versus BAU '+f'{result["npv"]:,.2f} '+s['base_currency']+'; ' if bau else ''
             if s['objective']=='Max IRR' or pareto.enabled(s) and 'Max IRR' in s.get('pareto_objectives',[]):benefit=('IRR versus BAU '+f'{100*result["irr"]:.4f}%; ' if irr.eligible(result) else 'IRR undefined ('+result['irr_status']+'); ')+benefit
             progress.emit('solution_complete',variant_label+' solution finished: '+benefit+('configured service and reserve checks met.' if result['feasible'] else 'service or reserve target not met.'),phase='Solution finished',objective=s['objective'],best=sizing_search.progress_summary(result))
@@ -531,4 +689,6 @@ def run(p,overrides=None,log=print):
             saved_bau={k:v for k,v in bau.items() if k!='dispatch'} if bau and variant=='without' else bau
             results.append(dict(name=name,source_scenario=case['name'],budget_variant=variant,budget_reference=copy.deepcopy(case) if paired else None,case=copy.deepcopy(calculation_case),inputs={k:v for k,v in p.items() if k not in ['profiles','scenarios']},result=result,bau=saved_bau,**({'bau_ref':case['name']} if bau and variant=='without' else {}),history=history,search=info,manual_override=manual))
     progress.emit('run_complete','Both calculation and checks are finished. Preparing the results for display.',phase='Preparing result tables')
-    return dict(version=2,project=base,results=results)
+    output=dict(version=2,project=base,results=results)
+    if window:output['dispatch_window']=window
+    return output

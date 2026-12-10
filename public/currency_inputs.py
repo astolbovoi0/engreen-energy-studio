@@ -67,6 +67,14 @@ def normalize(p):
                 for row in rows:
                     if key in row and row[key] not in (None,''):row[key]=_number(row[key],factor);count+=1
                 records.append(dict(path=path,entered=f'{count} supplied intervals',currency=source,rate=factor,converted='Each supplied price multiplied by this rate',calculation_currency=base))
+    for i,cat in enumerate((p.get('demand_plan') or {}).get('categories',[])):
+        for key in ['tariff','fee']:
+            source=input_currency(p,'years.1.hh_'+key)
+            if source==base:continue
+            for j,v in enumerate(cat.get(key,[])):
+                if v is None:continue
+                converted=_number(v,rates[source]);cat[key][j]=converted
+                records.append(dict(path=f'demand_plan.categories.{i}.{key}.{j}',entered=v,currency=source,rate=rates[source],converted=converted,calculation_currency=base))
     # Exporting a reference project also preserves its scenario changes. Those
     # editable values need the same unit as the normalized reference inputs.
     for case in p.get('scenarios',[]):
@@ -89,17 +97,25 @@ def _report_values(result,factor):
     if not result:return
     _scale_fields(result,['npv'],factor)
     finance=result.get('financial',{});_scale_fields(finance,FINANCIAL,factor)
-    for row in finance.get('years',[]):_scale_fields(row,CASH,factor)
+    for row in finance.get('years',[]):
+        _scale_fields(row,CASH,factor)
+        for category in row.get('categories',[]):_scale_fields(category,['fee','tariff','effective_tariff','retail','connection_fees'],factor)
+    if result.get('dispatch_warnings'):
+        import service_levels
+        service_levels.convert_warnings(result,factor)
     boq=result.get('boq',{});_scale_fields(boq,['gross','grants','equity'],factor)
     for key in ['assets','rates','totals']:_scale_fields(boq.get(key),list(boq.get(key,{}) or {}),factor)
     for row in boq.get('items',[]):_scale_fields(row,['rate','cost'],factor)
     _scale_fields(result.get('pareto_metrics'),['npv_vs_bau','lcoe_net'],factor)
-    for row in result.get('annual',[]):_scale_fields(row,['grid_cost','export_revenue'],factor)
+    for row in result.get('annual',[]):_scale_fields(row,['grid_cost','export_revenue','base_grid_cost','base_export_revenue'],factor)
     for row in result.get('dispatch',[]):_scale_fields(row,['grid_price','export_price'],factor)
     for key in ['incremental_cash_flows','financial_incremental_cash_flows']:
         if isinstance(result.get(key),list):result[key]=[_number(value,factor) for value in result[key]]
 
 def _report_project(p,factor,target):
+    for cat in (p.get('demand_plan') or {}).get('categories',[]):
+        for key in ['tariff','fee']:
+            if cat.get(key):cat[key]=[_number(v,factor) if v is not None else None for v in cat[key]]
     for group in GROUPS:
         _scale_fields(p.get('settings'),group.get('settings',[]),factor)
         _scale_fields(p,group.get('root',[]),factor)

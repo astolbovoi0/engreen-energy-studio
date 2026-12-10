@@ -1,6 +1,6 @@
 {
   "features": [
-    {"key":"demand_categories","label":"Demand categories","help":"Describe households, businesses and anchor loads, with user counts and annual energy shares. Leave off to use only the total load profile."},
+    {"key":"demand_categories","label":"Demand categories","help":"Track connected users by year for households, public services or any customer type. Divide delivered energy by annual kWh or percentages and optionally enter tariffs and connection fees. Leave off to use just the total load profile."},
     {"key":"capacity_revenue","label":"Additional annual revenue","help":"Include a separately entered annual payment, such as a capacity payment. This is separate from electricity sales and savings."},
     {"key":"grid_export","label":"Export electricity to the grid","help":"Enter an export limit and selling price. When off, exports and export revenue are zero."},
     {"key":"distribution","label":"Distribution network and connections","help":"Model distribution losses, cables, poles, transformers, meters and end-user connections. Leave off for a study at the load connection point."},

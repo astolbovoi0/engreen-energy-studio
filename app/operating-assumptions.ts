@@ -12,7 +12,9 @@ export const operatingValue=(settings:D,key:string)=>settings[key]===undefined?o
 const finite=(value:any)=>value!==null&&value!==undefined&&String(value).trim()!==''&&typeof value!=='boolean'&&Number.isFinite(Number(value));
 
 export function criticalReserveRequirement(project:D){
-  const s=project.settings,selected=new Set((project.years||[]).map((year:D)=>String(year.profile)));
+  const s=project.settings,years=project.years||[];
+  const basis=s.growth_enabled?years.slice(0,5).slice(-1):years;
+  const selected=new Set(basis.map((year:D)=>String(year.profile)));
   const profile=(row:D)=>String(row.profile===undefined?'Base':row.profile);
   const rows=(project.profiles||[]).filter((row:D)=>selected.has(profile(row)));
   if(!['All','Profile'].includes(s.priority_mode)||!rows.length||[...selected].some(id=>!rows.some((row:D)=>profile(row)===id))||!finite(s.step)||Number(s.step)<=0||!finite(s.rte)||Number(s.rte)<=0||Number(s.rte)>1||!finite(s.startup_hours)||Number(s.startup_hours)<0)return null;

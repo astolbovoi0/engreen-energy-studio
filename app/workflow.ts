@@ -7,8 +7,9 @@ import {preliminary,preliminaryRequired,prepareInvestment,detailedOnlySetting,in
 import {MODEL_REVISION} from './project-updates.ts';
 import {profileTimestamp} from './profile-time.ts';
 import {operatingValue} from './operating-assumptions.ts';
+import {annualDemandIssues,legacyCategoryFields} from './demand-plan.ts';
 import {solarInputStatus} from './solar-inputs.ts';
-import {componentSelected,componentPotential,featureEnabled,hasProjectReserveComponents,settingEnabled,yearEnabled,rateRequired,newConfiguration,applyConfiguration,targetEnabled,activeDispatch,resolveScenarioInputs} from './system-options.ts';
+import {componentSelected,componentPotential,featureEnabled,gateEnabled,hasProjectReserveComponents,settingEnabled,yearEnabled,rateRequired,newConfiguration,applyConfiguration,targetEnabled,activeDispatch,resolveScenarioInputs} from './system-options.ts';
 type D = Record<string, any>;
 export type Issue = {page:string; path:string; label:string; message:string; row?:number; yearGroup?:string; scenarioIndex?:number; sourcePath?:string};
 export const approvedDefaults: D = {
@@ -181,7 +182,7 @@ export function issuesFor(p:D,page:string,spec:D,sections:D):Issue[] {
   }
   if(page==='Load profiles'){
     if(!p.profiles.length)add('profiles','Load profile','Enter, paste or import a load profile. Demand has no default.');
-    const groups:D={};
+    const groups:D=Object.create(null);
     p.profiles.forEach((r:D,i:number)=>{
       const base='profiles.'+i,extra={row:i};const t=profileTimestamp(r.timestamp);
       if(blank(r.profile))add(base+'.profile','Profile name',`Row ${i+1}: enter a profile name.`,extra);
@@ -204,18 +205,42 @@ export function issuesFor(p:D,page:string,spec:D,sections:D):Issue[] {
   };
   if(page==='Years'){
     const ids=new Set(p.profiles.map((r:D)=>r.profile));
+    if(s.operation_year!==undefined&&(!Number.isInteger(s.operation_year)||!valid(s.operation_year,1900,9900))){
+      add('settings.operation_year','First operating year','Use a whole year from 1900 to 9900, or leave this blank to use the date of the load profile.',{yearGroup:'Financial assumptions'});
+    }
+    const categories=featureEnabled(p,'demand_categories');
+    const categoryIssue=(message:string)=>add('demand_plan','Demand categories',message,{yearGroup:'Demand and users'});
+    if(categories&&p.demand_plan){
+      const problems=annualDemandIssues(p);
+      if(problems.length)categoryIssue(problems[0]);
+    }
+    if(s.growth_enabled&&p.years.slice(5).some((y:D)=>y.profile!==p.years[4].profile)){
+      add('growth_plan','Mature load profile','Reassign year 5 to repeat its profile through the remaining years, or switch off demand growth for an independent schedule.',{yearGroup:'Demand and users'});
+    }
     p.years.forEach((y:D,i:number)=>{
       for(const k of Object.keys(y).filter(k=>k!=='year')){
         if(!yearEnabled(p,k))continue;
-        if(k==='profile'){if(!ids.has(y[k]))add('years.'+i+'.'+k,'Annual load profile',`Year ${i+1}: choose a supplied profile name.`,{yearGroup:'Demand and users'});continue;}
+        if(k==='revenue_multiplier'){
+          if(y[k]!==undefined&&(typeof y[k]!=='number'||!valid(y[k])))add('years.'+i+'.'+k,'Revenue multiplier','Year '+(i+1)+': use 1 for an unchanged tariff or a non-negative multiplier.',{yearGroup:'Prices and revenues'});
+          continue;
+        }
+        if(k==='profile'){
+          if(s.growth_enabled&&i>=5)continue;
+          if(!ids.has(y[k]))add(s.growth_enabled?'growth_plan':'years.'+i+'.'+k,'Annual load profile',`Choose a supplied load profile for year ${i+1}.`,{yearGroup:'Demand and users'});
+          continue;
+        }
         if(k.startsWith('diesel_')&&!potential(p,'diesel'))continue;
         if(/_(tariff|fee)$/.test(k)&&s.revenue_mode!=='Retail and export')continue;
-        const group=['households','businesses','anchors','hh_share','business_share','anchor_share'].includes(k)?'Demand and users':['discount','om_factor','replacement_factor','unserved_factor'].includes(k)?'Financial assumptions':'Prices and revenues';
+        if(legacyCategoryFields.includes(k)){
+          if(!p.demand_plan&&!valid(y[k]))categoryIssue('Review '+k.replaceAll('_',' ')+' for year '+(i+1)+'. Enter a value or use 0 for none.');
+          continue;
+        }
+        const group=['discount','om_factor','replacement_factor','unserved_factor'].includes(k)?'Financial assumptions':'Prices and revenues';
         if(!valid(y[k],k==='discount'?-99.9:0))add('years.'+i+'.'+k,k.replaceAll('_',' '),`Year ${i+1}: enter a valid value. Zero must be explicit.`,{yearGroup:group});
       }
-      if(featureEnabled(p,'demand_categories')){
-        if(Math.abs(Number(y.hh_share)+Number(y.business_share)+Number(y.anchor_share)-100)>1e-6)add('years.'+i+'.hh_share','Demand category shares',`Year ${i+1}: shares must total 100%.`,{yearGroup:'Demand and users'});
-        for(const [k,share] of [['households','hh_share'],['businesses','business_share'],['anchors','anchor_share']])if(Number(y[k])===0&&Number(y[share])>0)add('years.'+i+'.'+k,'Users in category',`Year ${i+1}: a positive share requires at least one user.`,{yearGroup:'Demand and users'});
+      if(categories&&!p.demand_plan){
+        if(Math.abs(Number(y.hh_share)+Number(y.business_share)+Number(y.anchor_share)-100)>1e-6)categoryIssue('Energy shares must total 100% in year '+(i+1)+'.');
+        for(const [k,share] of [['households','hh_share'],['businesses','business_share'],['anchors','anchor_share']])if(Number(y[k])===0&&Number(y[share])>0)categoryIssue('A positive energy share requires at least one user in year '+(i+1)+'.');
       }
       if(potential(p,'diesel')&&Number(y.diesel_yield)<=0)add('years.'+i+'.diesel_yield','Diesel yield','Electrical kWh per litre must be positive.',{yearGroup:'Prices and revenues'});
     });
@@ -224,6 +249,23 @@ export function issuesFor(p:D,page:string,spec:D,sections:D):Issue[] {
     if(potential(p,'pv')&&!solarInputStatus(p).complete)add('pvgis-production','Solar production','Supply a complete valid solar series for the load calendar, or retrieve production from PVGIS. Irradiance inputs also require a valid performance ratio.');
   }
   if(page==='Supply'){
+    if(gateEnabled(p,'pv')&&s.pv_degradation_pct!==undefined)num('settings.pv_degradation_pct','Annual PV degradation (%)',s.pv_degradation_pct,0,100);
+    if(s.service_enabled){
+      const hours:Record<string,number>={Daily:24,Weekly:168,Monthly:744,Annual:8784};
+      const period=s.service_period===undefined?'Weekly':s.service_period;
+      const unit=s.service_unit===undefined?'Hours':s.service_unit;
+      const scope=s.service_scope===undefined?'Total':s.service_scope;
+      if(!Object.hasOwn(hours,period))add('settings.service_period','Minimum service period','Choose daily, weekly, monthly or annual checks.');
+      if(!['Hours','Percent'].includes(unit))add('settings.service_unit','Minimum service unit','Choose hours or a percentage of demand hours.');
+      if(!['Total','Priority'].includes(scope))add('settings.service_scope','Demand to serve','Choose total or priority demand.');
+      if(scope==='Priority'&&s.priority_mode==='None')add('settings.service_scope','Demand to serve','Choose total demand or define priority loads before setting a priority service target.');
+      if(scope==='Priority'&&s.priority_mode==='Profile'){
+        const selected=new Set(p.years.map((year:D)=>String(year.profile)));
+        if(!p.profiles.some((row:D)=>selected.has(String(row.profile))&&Number(row.priority_load_kW)>1e-8))add('settings.service_scope','Demand to serve','Select total demand or supply nonzero priority demand in a profile assigned to an operating year.');
+      }
+      if(unit==='Percent')num('settings.service_min','Minimum share of demand hours (%)',s.service_min,0,100);
+      if(unit==='Hours'&&Object.hasOwn(hours,period))num('settings.service_min','Minimum hours per period',s.service_min,0,hours[period]);
+    }
     if(hasProjectReserveComponents(p))num('settings.reserve_coverage_pct','Critical-load time coverage',operatingValue(s,'reserve_coverage_pct'),0,100);
     if(potential(p,'battery')&&operatingValue(s,'initial_soc_mode')==='Fixed percentage'&&valid(s.initial_soc)&&s.initial_soc<100*(1-s.dod)-1e-9)add('settings.initial_soc','Initial SOC','Initial SOC is below the technical minimum.');
     if(s.system!=='Off-grid'&&valid(s.reserve)&&valid(s.dod,0,1))for(const scope of ['components',...(s.use_bau?['bau_components']:[])]){
@@ -273,7 +315,11 @@ export function issuesFor(p:D,page:string,spec:D,sections:D):Issue[] {
       }
       for(const [j,ch] of (c.changes||[]).entries()){
         if(inactiveInvestmentTarget(context,ch.target))continue;
-        if(!targetEnabled(context,ch.target))add(path+'changes.'+j+'.value','Excluded scenario input','This change belongs to an excluded component or feature. Enable it in Shared inputs & profiles → Project setup, or remove the change.');
+        const [section,year,key]=String(ch.target).split('.');
+        if(p.demand_plan&&section==='years'&&legacyCategoryFields.includes(key))add(path+'changes.'+j+'.value','Demand category change','Remove this old three-category override. The project now uses the customer types and values in Demand categories.');
+        else if(context.settings.growth_enabled&&section==='years'&&Number(year)>5&&!targetEnabled(context,ch.target)&&['profile',...legacyCategoryFields.slice(0,6)].includes(key))add(path+'changes.'+j+'.value','Mature demand','Change year 5 instead. The mature profile, users and energy allocation repeat in all later years.');
+        else if(section==='years'&&key==='revenue_multiplier'&&!targetEnabled(context,ch.target))add(path+'changes.'+j+'.value','Revenue multiplier','Enable demand categories and retail sales, or remove this change to the retail tariff multiplier.');
+        else if(!targetEnabled(context,ch.target))add(path+'changes.'+j+'.value','Excluded scenario input','This change belongs to an excluded component or feature. Enable it in Shared inputs & profiles → Project setup, or remove the change.');
         else if(blank(ch.value))add(path+'changes.'+j+'.value','Scenario change','Enter an explicit value for this change.');
       }
     });
@@ -285,6 +331,7 @@ export function issuesFor(p:D,page:string,spec:D,sections:D):Issue[] {
   }
   const seenAnnual=new Set<string>();
   if(page==='Years')return out.filter(item=>{
+    if(!item.path.startsWith('years.'))return true;
     const k=item.path.split('.')[2],common=p.years.every((y:D)=>y[k]===p.years[0][k])&&!(p.annual_custom_fields||[]).includes(k);
     if(!common)return true;
     const id=k+'|'+item.label;if(seenAnnual.has(id))return false;seenAnnual.add(id);
@@ -298,14 +345,7 @@ export function allIssues(p:D,spec:D,sections:D):Issue[]{
   // A scenario may activate a previously unused input (e.g. constant prices).
   p.scenarios.forEach((c:D,i:number)=>{
     if(!c.enabled||!(c.changes||[]).length)return;
-    const resolved=structuredClone(p);
-    for(const ch of [...c.changes].sort((a:D,b:D)=>Number(!a.target.startsWith('years.*.'))-Number(!b.target.startsWith('years.*.')))){
-      const parts=String(ch.target).split('.');
-      if(parts[0]==='years'&&parts.length===3){for(const y of resolved.years)if(parts[1]==='*'||String(y.year)===parts[1])y[parts[2]]=ch.value;}
-      else if(parts.length===1&&parts[0]==='bau_initial_capex')resolved.bau_initial_capex=ch.value;
-      else if(['settings','components','bau_components','boq_rates'].includes(parts[0])){let obj=resolved;for(const key of parts.slice(0,-1))obj=obj?.[key];if(obj&&(Object.hasOwn(obj,parts.at(-1)!)||ch.target==='settings.pareto_objectives'))obj[parts.at(-1)!]=ch.value;}
-    }
-    resolved.scenarios=[{...c,changes:[]}];
+    const resolved=resolveScenarioInputs(p,c);
     for(const item of pages(resolved).filter(x=>x!=='Review').flatMap(page=>issuesFor(resolved,page,spec,sections))){
       const mappedPath=item.path.startsWith('scenarios.0.')?item.path.replace('scenarios.0.',`scenarios.${i}.`):item.path;
       if(base.some(x=>x.path===mappedPath&&x.scenarioIndex===undefined))continue;
@@ -335,7 +375,12 @@ export function prepareInputs(p:D):D {
   if(s.system==='Off-grid'){neutral(s,'export_limit',0);neutral(s,'buy_price',0);neutral(s,'sell_price',0);}
   if(s.prices==='Profile'){neutral(s,'buy_price',0);neutral(s,'sell_price',0);}
   if(s.om_mode!=='ADV itemized')for(const k of ['watchman_salary','technician_salary','lineman_salary','monitoring_fixed','monitoring_per_kw'])neutral(s,k,0);
+  if(!featureEnabled(n,'demand_categories'))delete n.demand_plan;
+  const retail=yearEnabled(n,'revenue_multiplier');
   for(const y of n.years){
+    // Do not add fields to older export-only projects. A disabled sales input has no effect.
+    if(retail&&y.revenue_multiplier===undefined||!retail&&Object.hasOwn(y,'revenue_multiplier'))y.revenue_multiplier=1;
+    if(n.demand_plan)for(const k of legacyCategoryFields)y[k]=0;
     if(!potential(project,'diesel')){neutral(y,'diesel_price',0);neutral(y,'diesel_yield',1);}
     if(s.revenue_mode!=='Retail and export')for(const k of ['hh_tariff','business_tariff','anchor_tariff','hh_fee','business_fee','anchor_fee'])neutral(y,k,0);
   }

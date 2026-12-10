@@ -26,6 +26,8 @@ def enabled(p,key):
 def target_enabled(p,target):
     a=target.split('.')
     if a[0]=='settings':
+        if a[1]=='pv_degradation_pct':return enabled(p,'pv')
+        if a[1] in ['service_period','service_unit','service_min','service_scope']:return p['settings'].get('service_enabled') is True
         if a[1] in ['reserve_design_enforced','reserve_extra_power_kW','reserve_coverage_pct']:return has_project_reserve_components(p)
         if a[1] in ['bau_power_mode','bau_c_rate']:return p['settings']['use_bau'] and selected(p,'battery','bau_components')
         if a[1]=='initial_soc_mode':return enabled(p,'battery')
@@ -35,7 +37,11 @@ def target_enabled(p,target):
     if a==['components','grid','grant']:return enabled(p,'distribution') or investment.preliminary(p) and p['settings']['system']!='Off-grid'
     if a[0] in ['components','bau_components']:return selected(p,a[1],a[0])
     if a[0]=='settings':return all(a[1] not in fields or enabled(p,gate) for gate,fields in RULES['settings'].items())
-    if a[0]=='years':return all(a[2] not in fields or enabled(p,gate) for gate,fields in RULES['years'].items())
+    if a[0]=='years':
+        if a[2]=='revenue_multiplier':return enabled(p,'demand_categories') and p['settings']['revenue_mode']=='Retail and export'
+        if p.get('demand_plan') and a[2] in RULES['years']['demand_categories']:return False
+        if p['settings'].get('growth_enabled') and a[1].isdigit() and int(a[1])>5 and a[2] in ['profile','households','businesses','anchors','hh_share','business_share','anchor_share']:return False
+        return all(a[2] not in fields or enabled(p,gate) for gate,fields in RULES['years'].items())
     if a[0]=='boq_rates':return all(enabled(p,g) for g in RULES['rates'].get(a[1],[]))
     return target!='bau_initial_capex' or p['settings']['use_bau']
 
@@ -97,6 +103,10 @@ def rate_required(p,row):
     return any(_rate_quantity(q,row,scope)!=0 for q in _sizing_variants(p) for scope in ['components']+(['bau_components'] if q['settings']['use_bau'] and q['settings'].get('bau_cost_mode')!='Independent amounts' else []))
 
 def apply(p):
+    if not enabled(p,'demand_categories'):p.pop('demand_plan',None)
+    if not enabled(p,'demand_categories') or p['settings'].get('revenue_mode')!='Retail and export':
+        for y in p['years']:
+            if 'revenue_multiplier' in y:y['revenue_multiplier']=1
     if 'configuration' not in p:return p
     c=p['configuration']
     for scope in ['components','bau_components']:

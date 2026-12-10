@@ -27,16 +27,25 @@ export function gateEnabled(p:D,key:string):boolean {
  return featureEnabled(p,key);
 }
 export function settingEnabled(p:D,k:string){return Object.entries(rules.settings).every(([gate,fields])=>!(k in fields)||gateEnabled(p,gate));}
-export function yearEnabled(p:D,k:string){return Object.entries(rules.years).every(([gate,fields])=>!(k in fields)||gateEnabled(p,gate))&&!(/_(tariff|fee)$/.test(k)&&p.settings.revenue_mode!=='Retail and export');}
+export function yearEnabled(p:D,k:string){
+ if(k==='revenue_multiplier')return featureEnabled(p,'demand_categories')&&p.settings.revenue_mode==='Retail and export';
+ if(p.demand_plan&&Object.hasOwn(rules.years.demand_categories,k))return false;
+ return Object.entries(rules.years).every(([gate,fields])=>!(k in fields)||gateEnabled(p,gate))&&!(/_(tariff|fee)$/.test(k)&&p.settings.revenue_mode!=='Retail and export');
+}
 export function rateEnabled(p:D,row:number|string){return ((rules.rates as D)[row]||[]).every((key:string)=>gateEnabled(p,key));}
 /** Resolve scalar case inputs before deciding which dependent values are used. */
+const studyKeys=new Set(['service_enabled','service_period','service_unit','service_min','service_scope','pv_degradation_pct','compare_dispatch','growth_enabled']);
 export function resolveScenarioInputs(project:D,scenario:D):D {
  const p:D={...project,settings:{...project.settings},components:structuredClone(project.components),bau_components:structuredClone(project.bau_components),boq_rates:{...project.boq_rates},years:project.years.map((row:D)=>({...row})),scenarios:[{...scenario,changes:[]}]};
  for(const change of [...(scenario.changes||[])].sort((a:D,b:D)=>Number(!String(a.target).startsWith('years.*.'))-Number(!String(b.target).startsWith('years.*.')))){
   const parts=String(change.target).split('.');
   if(parts[0]==='years'&&parts.length===3){for(const y of p.years)if(parts[1]==='*'||String(y.year)===parts[1])y[parts[2]]=change.value;}
   else if(parts.length===1&&parts[0]==='bau_initial_capex')p.bau_initial_capex=change.value;
-  else if(['settings','components','bau_components','boq_rates'].includes(parts[0])){let object:D|undefined=p;for(const key of parts.slice(0,-1))object=object?.[key];if(object&&(Object.hasOwn(object,parts.at(-1)!)||change.target==='settings.pareto_objectives'||parts[0]==='settings'&&Object.hasOwn(operatingDefaults,parts.at(-1)!)))object[parts.at(-1)!]=change.value;}
+  else if(['settings','components','bau_components','boq_rates'].includes(parts[0])){let object:D|undefined=p;for(const key of parts.slice(0,-1))object=object?.[key];if(object&&(Object.hasOwn(object,parts.at(-1)!)||change.target==='settings.pareto_objectives'||parts[0]==='settings'&&(Object.hasOwn(operatingDefaults,parts.at(-1)!)||studyKeys.has(parts.at(-1)!))))object[parts.at(-1)!]=change.value;}
+ }
+ if(p.settings.growth_enabled)for(const y of p.years.slice(5)){
+  y.profile=p.years[4].profile;
+  if(!p.demand_plan)for(const key of ['households','businesses','anchors','hh_share','business_share','anchor_share'])y[key]=p.years[4][key];
  }
  return p;
 }
@@ -105,6 +114,9 @@ export function applyConfiguration(p:D):D {
  if(!hasProjectReserveComponents(n)){resetOptional('reserve_design_enforced',false);resetOptional('reserve_extra_power_kW',0);resetOptional('reserve_coverage_pct',100);}
  if(!battery)resetOptional('initial_soc_mode','Fixed percentage');
  if(!battery&&!diesel)resetOptional('annual_state_mode','Continuous');
+ if(!gateEnabled(n,'pv'))resetOptional('pv_degradation_pct',0);
+ if(!featureEnabled(n,'demand_categories'))delete n.demand_plan;
+ if(!yearEnabled(n,'revenue_multiplier'))for(const y of n.years)if(Object.hasOwn(y,'revenue_multiplier'))y.revenue_multiplier=1;
  for(const [gate,fields] of Object.entries(rules.years))if(!gateEnabled(n,gate))for(const y of n.years)Object.assign(y,fields);
  for(const k of Object.keys(n.boq_rates))if(!rateEnabled(n,k))n.boq_rates[k]=0;
  return n;
@@ -112,6 +124,8 @@ export function applyConfiguration(p:D):D {
 export function targetEnabled(p:D,target:string){
  const a=target.split('.');
  if(a[0]==='settings'){
+  if(a[1]==='pv_degradation_pct')return gateEnabled(p,'pv');
+  if(['service_period','service_unit','service_min','service_scope'].includes(a[1]))return p.settings.service_enabled===true;
   if(['reserve_design_enforced','reserve_extra_power_kW','reserve_coverage_pct'].includes(a[1]))return hasProjectReserveComponents(p);
   if(['bau_power_mode','bau_c_rate'].includes(a[1]))return p.settings.use_bau&&componentSelected(p,'battery','bau_components');
   if(a[1]==='initial_soc_mode')return gateEnabled(p,'battery');
@@ -122,7 +136,10 @@ export function targetEnabled(p:D,target:string){
  if(target==='components.grid.grant')return featureEnabled(p,'distribution')||preliminary(p)&&distributionCostIncluded(p);
  if(['components','bau_components'].includes(a[0]))return componentSelected(p,a[1],a[0]);
  if(a[0]==='settings')return settingEnabled(p,a[1]);
- if(a[0]==='years')return yearEnabled(p,a[2]);
+ if(a[0]==='years'){
+  if(p.settings.growth_enabled&&Number(a[1])>5&&['profile','households','businesses','anchors','hh_share','business_share','anchor_share'].includes(a[2]))return false;
+  return yearEnabled(p,a[2]);
+ }
  if(a[0]==='boq_rates')return rateEnabled(p,a[1]);
  return target!=='bau_initial_capex'||p.settings.use_bau;
 }

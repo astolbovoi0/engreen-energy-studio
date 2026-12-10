@@ -3,6 +3,8 @@ Generated from the same resolved inputs used by the numerical engine.
 """
 import io,copy,json,re,textwrap,math
 import openpyxl
+import demand,cash_flow_report
+from collections import Counter
 from openpyxl.styles import Font,PatternFill,Alignment,Border,Side
 from openpyxl.chart import LineChart,BarChart,Reference
 from openpyxl.workbook.properties import CalcProperties
@@ -133,9 +135,14 @@ def scenario_input_refs(ws,p,name):
         nonlocal row
         ws.cell(row,1,sheet);ws.cell(row,2,label);ws.cell(row,3,value);ws.cell(row,4,unit);ws.cell(row,3).fill=PatternFill('solid',fgColor=BLUE)
         ref=f"'Scenario inputs'!$C${row}";mapping[(sheet,address)]=ref;row+=1;return ref
+    R['pv_degradation_pct']=add('Operating life','B2','Annual PV degradation',p['settings'].get('pv_degradation_pct',0),'%')
     for sheet,fields in schema()['groups'].items():
         for i,f in enumerate(fields,7):R[f[0]]=add(sheet,f'B{i}',f[2],setting_value(p,f[0]),f[3])
+    previous=None
     for i,y in enumerate(p['years'],7):
+        multiplier=1 if not previous else f'={previous}*(1-{R["pv_degradation_pct"]}/100)'
+        previous=add('Years',f'Y{i}',f'Year {y["year"]} · PV output factor',multiplier)
+        add('Years',f'X{i}',f'Year {y["year"]} · retail price multiplier',y.get('revenue_multiplier',1))
         for j,k in enumerate(YEAR_KEYS,1):add('Years',f'{L(j)}{i}',f'Year {y["year"]} · {k}',y[k])
     for sheet,key in [('Components','components'),('BAU','bau_components')]:
         for i,k in enumerate(KEYS,7):
@@ -266,15 +273,21 @@ def dispatch_formulas(ws,start,rows,p,size_refs,R,baseline=False,retained_refs=N
     recalculate native Excel formulas, including the demand-triggered start.
     """
     dt=R['step'];eff=f'SQRT({R["rte"]})';e=size_refs['battery'];power=size_refs['power'];dg=size_refs['diesel'];grid=size_refs['grid'];pvsize=size_refs['pv']
-    order=p['settings']['dispatch_order'].replace(' ','').split(',');year_ranges={};previous=None;previous_year=None
+    counts=Counter(str(x['profile']) for x in p['profiles'])
+    if baseline and p['settings'].get('bau_outage_dispatch_order'):
+        R={**R,'outage_dispatch_order':'"'+p['settings']['bau_outage_dispatch_order']+'"'}
+    order=(p['settings'].get('bau_dispatch_order') if baseline else None) or p['settings']['dispatch_order']
+    order=order.replace(' ','').split(',');year_ranges={};previous=None;previous_year=None
     initial_mode=R.get('initial_soc_mode','"Fixed percentage"');annual_mode=R.get('annual_state_mode','"Continuous"');design=R.get('reserve_design_enforced','FALSE')
     heads=['Year','Timestamp','Raw load kW','PV AC factor','Grid 0/1','Priority raw kW','Grid price','Export price','Annual factor','End-user load kW','Bus demand kW','PV kW','Start SOC kWh','PV to load kW','Total charge kW','Export kW','Curtailment kW','Protected SOC kWh','Available discharge kW','Diesel available fraction','Outage intervals','Source 1 kW','Remainder 1 kW','Source 2 kW','Remainder 2 kW','Source 3 kW','Grid kW','Battery kW','Total diesel kW','Unserved end-user kW','Served end-user kW','End SOC kWh','Priority unserved kW','Load balance','PV balance','SOC balance','Household load kW','Business load kW','Anchor load kW','Grid cost','Export revenue','Diesel cost','Unserved cost','Fuel litres',
            'Diesel start command','Startup remaining at start h','Startup duration h','Running duration h','Islanded duration h','Diesel ready at end','Startup remaining at end h','Diesel to load kW','Diesel to BESS kW','PV to BESS kW','Startup priority unserved kWh','Startup nonpriority unserved kWh','Startup BESS discharge kWh']
     phase_heads=['Duration h','Connected load kW','PV to load kW','PV charge kW','Export kW','Curtailment kW','Protected SOC kWh','BESS power limit kW','Source 1 kW','Remainder 1 kW','Source 2 kW','Remainder 2 kW','Source 3 kW','Grid kW','BESS discharge kW','Diesel to load kW','Diesel charge kW','End SOC kWh','Unserved kW','Priority unserved kW']
+    if demand.active(p):heads[36:39]=['See Demand sheet','','']
     header(ws,start-1,heads+['Startup / grid / island · '+x for x in phase_heads]+['Diesel service · '+x for x in phase_heads])
     for r,d in enumerate(rows,start):
         year=d['year'];yr=6+year;src=d['source_row'];raw=f'IF(Profiles!C{src}<>"",Profiles!C{src},Profiles!D{src}/{dt})';factor=f'IF({R["pv_mode"]}="No PV",0,IF({R["pv_mode"]}="AC factor",Profiles!E{src},Profiles!F{src}*{R["pv_pr"]}/1000))'
-        sample=next(y for y in p['years'] if y['year']==year)['profile'];n=sum(1 for x in p['profiles'] if x['profile']==sample);af=f'IF({R["period_mode"]}="Annualize sample",8760/({n}*{dt}),1)'
+        if year>1:factor+=f'*Years!Y{yr}'
+        sample=p['years'][year-1]['profile'];n=counts[str(sample)];af=f'IF({R["period_mode"]}="Annualize sample",8760/({n}*{dt}),1)'
         base=[year,f'=Profiles!B{src}','='+raw,'='+factor,d['grid_available'],f'=IF({R["priority_mode"]}="None",0,IF({R["priority_mode"]}="All",C{r},Profiles!J{src}))',f'=IF({R["prices"]}="Constant",{R["buy_price"]},Profiles!H{src})*Years!J{yr}',f'=IF({R["prices"]}="Constant",{R["sell_price"]},Profiles!I{src})*Years!K{yr}','='+af]
         for c,v in enumerate(base,1):cell(ws,r,c,v)
         C=lambda c:f'{L(c)}{r}'
@@ -333,6 +346,8 @@ def dispatch_formulas(ws,start,rows,p,size_refs,R,baseline=False,retained_refs=N
         f.update({14:avg(2),15:f'BB{r}+BA{r}',16:avg(4),17:avg(5),18:f'IF(E{r}=1,{reserve},{floor})',19:avg(7),20:f'IF(E{r}=1,IF({R["diesel_mode"]}="Dispatchable",1,0),AV{r}/{dt})',22:avg(8),23:avg(9),24:avg(10),25:avg(11),26:avg(12),27:avg(13),28:avg(14),29:f'AZ{r}+BA{r}',30:avg(18),31:f'J{r}-AD{r}',32:b[17],33:avg(19),
                   34:f'K{r}-N{r}-AA{r}-AB{r}-AZ{r}-AD{r}*(1+{R["distribution_loss"]})',35:f'L{r}-N{r}-BB{r}-P{r}-Q{r}',36:f'AF{r}-M{r}-O{r}*{dt}*{eff}+AB{r}*{dt}/{eff}',37:f'J{r}*Years!F{yr}/100',38:f'J{r}*Years!G{yr}/100',39:f'J{r}*Years!H{yr}/100',40:f'AA{r}*{dt}*G{r}',41:f'P{r}*{dt}*H{r}',42:f'AC{r}*{dt}/Years!M{yr}*Years!L{yr}',43:f'AD{r}*{dt}*{R["unserved_cost"]}*Years!W{yr}',44:f'AC{r}*{dt}/Years!M{yr}',
                   52:avg(15),53:avg(16),54:avg(3),55:f'{a[19]}*AU{r}',56:f'({a[18]}-{a[19]})*AU{r}',57:f'{a[14]}*AU{r}'})
+        if demand.active(p):
+            for c in (37,38,39):f.pop(c,None)
         for c,v in f.items():cell(ws,r,c,'='+v)
         previous=r;previous_year=year
         if year not in year_ranges:year_ranges[year]=[r,r]
@@ -368,8 +383,16 @@ def business_plan(ws,start,p,size_refs,R,br,yranges,baseline=False,bau_npv=None,
         put(35,str(n));put(37,f'{local(prev,37)}/(1+Years!I{yr}/100)')
         for r,col in [(39,'N'),(40,'O'),(41,'P'),(78,'C'),(79,'D'),(80,'E'),(81,'F'),(82,'G'),(83,'H')]:put(r,f'Years!{col}{yr}')
         for r,col in [(43,'C'),(44,'D'),(45,'E')]:put(r,f'MAX(0,Years!{col}{yr}'+(f'-Years!{col}{yr-1})' if n>1 else ')'))
-        for r,share,tariff in [(47,'F',39),(48,'G',40),(49,'H',41)]:put(r,f'IF({R["revenue_mode"]}="Retail and export",({served})*Years!{share}{yr}/100*{local(c,tariff)},0)')
+        for r,share,tariff in [(47,'F',39),(48,'G',40),(49,'H',41)]:put(r,f'IF({R["revenue_mode"]}="Retail and export",({served})*Years!{share}{yr}/100*{local(c,tariff)}*Years!X{yr},0)')
         put(50,f'{S("AO")}*{af}');put(51,f'IF({R["revenue_mode"]}="Retail and export",{local(c,43)}*Years!Q{yr}+{local(c,44)}*Years!R{yr}+{local(c,45)}*Years!S{yr},0)');put(52,load);put(53,f'IF({local(c,52)}=0,0,{local(c,74)}/{local(c,52)})');put(54,f'SUM({local(c,47)}:{local(c,51)})');put(55,f'Years!T{yr}');put(71,f'{S("AN")}*{af}');put(72,f'{S("AP")}*{af}')
+        if demand.active(p):
+            totals=5+(n-1)*(len(p['demand_plan']['categories'])+1)+len(p['demand_plan']['categories'])
+            for old in (39,40,41,43,44,45,48,49,78,79,80,81,82,83):
+                ws.cell(at(old),2).value=None
+                ws.cell(at(old),n+4).value=None
+            ws.cell(at(47),2).value='Sales · all categories'
+            put(47,f'IF({R["revenue_mode"]}="Retail and export",{local(c,74)}*Demand!J{totals}*Years!X{yr},0)')
+            put(51,f'IF({R["revenue_mode"]}="Retail and export",Demand!K{totals},0)')
         component_om='+'.join(f'{assets[k]}*{comp}!F{i}/100' for i,k in enumerate(KEYS,7))
         item_om=f'{R["watchmen"]}*{R["watchman_salary"]}+{R["technicians"]}*{R["technician_salary"]}+{R["linemen"]}*{R["lineman_salary"]}+IF({size_refs["pv"]}<{R["monitoring_threshold"]},{R["monitoring_fixed"]},{size_refs["pv"]}*{R["monitoring_per_kw"]})+{local("D",26)}*{R["repairs_pct"]}/100+SUM({local(c,47)}:{local(c,49)})*{R["billing_pct"]}/100'
         old_keys=[k for k in KEYS if system_config.selected(p,k,'bau_components')] if baseline and existing_assets.independent(p) else [k for k in KEYS if system_config.selected(p,k,'bau_components')] if not baseline and existing_assets.enabled(p) else []
@@ -604,6 +627,7 @@ def export_workbook(template,result):
     if estimate>1048576:raise ValueError('The formula workbook exceeds Excel’s 1,048,576 combined-row limit. Use Download dispatch Excel (.xlsx): that dedicated export splits dispatch by economic year. For the full formula workbook, export fewer scenarios or years; the complete JSON export remains available.')
     result=currency_inputs.report_result(result)
     base=system_config.apply(copy.deepcopy(result['project']));base['settings']={**sizing_search.DEFAULTS,**existing_assets.DEFAULTS,**base['settings']};p=base;w=openpyxl.load_workbook(template);fill_inputs(w,p);R=refs();energy=w['Energy'];bp=w['Business Plan'];bq=w['BoQ'];w.calculation=CalcProperties(calcId=191029,fullCalcOnLoad=True,forceFullCalc=True)
+    category_refs=demand.write_study(w,p,header)
     audit=None;investment_sheet=None;ipos=1
     if any(investment.preliminary({**base,**run.get('inputs',{})}) for run in result['results']):
         if 'Investment' in w.sheetnames:del w['Investment']
@@ -670,7 +694,11 @@ def export_workbook(template,result):
         sums=lambda col:'+'.join(f'SUM({col}{a}:{col}{b})*{R["step"]}*I{a}' for a,b in ranges.values())
         total_test=f'IF({R["limit_unserved"]},({sums("AD")})<=({sums("J")})*{R["max_unserved_pct"]}/100+1E-6,TRUE)'
         priority_test=f'IF(AND({R["limit_priority_unserved"]},{R["priority_mode"]}<>"None"),({sums("AG")})<=({sums("F")})*(1+{R["load_margin"]}/100)*{R["priority_unserved_pct"]}/100+1E-6,TRUE)'
-        energy.cell(top+11,1,'Service target check');energy.cell(top+11,2,f'=IF(AND(NOT({R["limit_unserved"]}),OR(NOT({R["limit_priority_unserved"]}),{R["priority_mode"]}="None")),"No service maxima",IF(AND({total_test},{priority_test}),"Within service targets","EXCEEDS SERVICE TARGET"))')
+        if p['settings'].get('growth_enabled'):
+            da,db=ranges[min(5,len(ranges))]
+            total_test=f'AND({total_test},IF({R["limit_unserved"]},SUM(AD{da}:AD{db})<=SUM(J{da}:J{db})*{R["max_unserved_pct"]}/100+1E-6,TRUE))'
+            priority_test=f'AND({priority_test},IF(AND({R["limit_priority_unserved"]},{R["priority_mode"]}<>"None"),SUM(AG{da}:AG{db})<=SUM(F{da}:F{db})*(1+{R["load_margin"]}/100)*{R["priority_unserved_pct"]}/100+1E-6,TRUE))'
+        energy.cell(top+11,1,'Energy limits only' if p['settings'].get('service_enabled') else 'Service target check');energy.cell(top+11,2,f'=IF(AND(NOT({R["limit_unserved"]}),OR(NOT({R["limit_priority_unserved"]}),{R["priority_mode"]}="None")),"No service maxima",IF(AND({total_test},{priority_test}),"Within service targets","EXCEEDS SERVICE TARGET"))')
         if p['settings'].get('reserve_design_enforced',False):
             energy.cell(top+12,1,'Percentile design power and available reserve at blackout onset are checked by the site. Rerun after changing sizes or operating rules.');energy.merge_cells(start_row=top+12,start_column=1,end_row=top+12,end_column=13);energy.cell(top+12,1).alignment=Alignment(wrap_text=True)
         bau_npv=None
@@ -695,6 +723,16 @@ def export_workbook(template,result):
             r=ar+y['year'];yr=6+y['year'];a,b=ranges[y['year']];af=f'I{a}';dt=R['step'];energy.cell(r,1,y['year'])
             for c,col in [(2,'J'),(3,'AE'),(4,'AD'),(8,'AK'),(9,'AL'),(10,'AM'),(11,'L'),(12,'AA'),(13,'AC')]:energy.cell(r,c,f'=SUM({col}{a}:{col}{b})*{dt}*{af}')
             for c,col in [(5,'C'),(6,'D'),(7,'E')]:energy.cell(r,c,f'=Years!{col}{yr}')
+        if category_refs:
+            for j,title in enumerate(['Users','New users','PV factor','Demand hours','Served hours','Hours missed vs target'],5):
+                energy.cell(ar,j).value=title
+            for n,(links,annual) in enumerate(zip(category_refs,run['result']['annual']),1):
+                values=[f'=Demand!C{links["row"]}',f'=Demand!I{links["row"]}',f'=Years!Y{6+n}',annual.get('demand_hours'),annual.get('service_hours'),annual.get('service',{}).get('shortfall_h')]
+                for j,v in enumerate(values,5):energy.cell(ar+n,j).value=v
+        if run['result'].get('service'):
+            check=run['result']['service']
+            energy.cell(top+9,5,'Service hours at simulation')
+            energy.cell(top+9,7,f'{check["failed"]} of {check["periods"]} periods missed. Rerun after edits.')
         chartrow=ar+len(p['years'])+3
         header(energy,chartrow,['Interval','Load','PV','Battery','Grid','Diesel','Unserved','SOC'])
         for i in range(48):
@@ -712,6 +750,7 @@ def export_workbook(template,result):
                 for row in ws.iter_rows(min_row=lo,max_row=hi):
                     for x in row:
                         if x.data_type=='f':x.value=fix(x.value)
+        cash_flow_report.add_cash_flow(w,{**run,'inputs':p},links=result_maps[-1],index=si+1,fix=fix,category_refs=category_refs)
     if epos>1048576:raise ValueError('Combined dispatch exceeds the Excel row limit. Export fewer scenarios per workbook.')
     for ws in [energy,bp,bq]:
         for row in ws:

@@ -9,9 +9,10 @@ async function ready(){
  if(!runtime)runtime=(async()=>{
   postMessage({type:'progress',id:activeRequest,progress:{kind:'engine_start',phase:'Loading calculation tools',message:'Loading the shared calculation engine for this browser…'}});
   const p=await loadPyodide({stdout:engineLine,stderr:engineLine});
-  for(const name of ['engine-libs.zip','Engreen_Master.xlsx','model.py','currency_inputs.py','currency_options.json','system_config.py','system_options.json','diesel_options.json','service_options.json','investment_options.json','investment.py','search_options.json','sizing_search.py','pareto.py','irr.py','reference_master.py','existing_assets.py','existing_options.json','progress.py','project_io.py','reports.py','dispatch_report.py','bridge.py','schema.json']){
+  const files=['engine-libs.zip','Engreen_Master.xlsx','model.py','demand.py','cash_flow_report.py','service_levels.py','currency_inputs.py','currency_options.json','system_config.py','system_options.json','diesel_options.json','service_options.json','investment_options.json','investment.py','search_options.json','sizing_search.py','pareto.py','irr.py','reference_master.py','existing_assets.py','existing_options.json','progress.py','project_io.py','reports.py','dispatch_report.py','bridge.py','schema.json'];
+  await Promise.all(files.map(async name=>{
    const r=await fetch('/'+name,{cache:'no-store'});if(!r.ok)throw new Error('Required model file is unavailable: '+name);p.FS.writeFile(name,new Uint8Array(await r.arrayBuffer()));
-  }
+  }));
   await p.runPythonAsync('import zipfile\nzipfile.ZipFile("engine-libs.zip").extractall(".")\nimport bridge');return p;
  })().catch(e=>{runtime=null;throw e;});return runtime;
 }

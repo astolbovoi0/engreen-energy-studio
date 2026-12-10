@@ -6,7 +6,12 @@ import model,project_io,reports,dispatch_report,currency_inputs
 
 def handle(action,request):
     a=json.loads(request)
-    if action=='run':return json.dumps(model.run(a['project'],a.get('overrides')),allow_nan=False)
+    if action=='run':return json.dumps(model.run(a['project'],a.get('overrides'),dispatch_limit=a.get('dispatch_limit')),allow_nan=False)
+    if action=='dispatch_year':
+        return json.dumps(model.dispatch_year(a['result'],a.get('scenario'),a.get('year')),allow_nan=False)
+    if action=='demand_preview':
+        import demand
+        return json.dumps(demand.preview('input.bin'),allow_nan=False)
     if action=='validate':
         groups,cases=model.validate(copy.deepcopy(a))
         for case in cases:model.validate(model.scenario_project(a,case))
@@ -25,9 +30,23 @@ def handle(action,request):
     if action=='repeat':return json.dumps(project_io.repeat_profile(a['project'],a['profile'],a['mode'],a.get('start'),a.get('days'),a['columns'],a.get('annualize',False)),default=str)
     if action=='restore_pattern':return json.dumps(project_io.restore_pattern(a['project'],a['profile']),default=str)
     if action=='export':
+        if a.get('dispatch_window'):
+            raise ValueError('This large run stores one dispatch year at a time. Export the cash flow or select a dispatch year for Excel.')
         data=reports.export_workbook('Engreen_Master.xlsx',a);return json.dumps({'xlsx':base64.b64encode(data).decode()})
+    if action=='cash_flow_export':
+        import cash_flow_report
+        data=cash_flow_report.export_cash_flow(a['run'])
+        return json.dumps({'xlsx':base64.b64encode(data).decode()})
     if action=='dispatch_export':
-        data=dispatch_report.export_dispatch(currency_inputs.report_result(a['result']),a.get('scenario'),log=print)
+        run=a['result'];scenario=a.get('scenario')
+        if run.get('dispatch_window'):
+            page=model.dispatch_year(run,scenario,a.get('year'))
+            settings=next(row['inputs']['settings'] for row in run['results'] if row['name']==scenario)
+            # The report needs only the resolved settings and this year's rows.
+            run={'project':{'settings':settings},'results':[{'name':scenario,'result':page}]}
+        data=dispatch_report.export_dispatch(currency_inputs.report_result(run),scenario,log=print)
+        if a['result'].get('dispatch_window'):
+            data['filename']=data['filename'].removesuffix('.xlsx')+f"_year_{a['year']}.xlsx"
         data['xlsx']=base64.b64encode(data['xlsx']).decode()
         return json.dumps(data)
     if action=='template':

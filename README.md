@@ -65,6 +65,20 @@ Se hai già il profilo in Excel, importalo direttamente: il file fornisce date e
 
 Tutti i profili di uno stesso progetto usano la medesima durata dell'intervallo. Correggere una data o modificare il passo dichiarato non ricampiona automaticamente i dati. Nei grafici molto estesi la visualizzazione conserva gli estremi delle finestre temporali; calcoli ed esportazioni mantengono tutti gli intervalli.
 
+## Crescita della minigrid e utenti collegati
+
+In **Demand & users → Annual assumptions → Demand and users**, attiva **Model demand growth through year 5**. L’impianto è completo dall’inizio. Scegli un profilo per ciascun anno, oppure duplicane uno applicando una crescita percentuale. Dal sesto anno si ripetono il quinto profilo, le utenze attive e la ripartizione dei consumi. Per studi più brevi vale l’ultimo anno disponibile.
+
+La riserva e le stime iniziali di taglia usano il profilo a regime. I limiti di energia non servita vengono controllati sia nell’anno di dimensionamento sia sull’intero orizzonte. La simulazione considera la domanda effettiva di ciascun anno, i prezzi annuali e la perdita di produzione FV composta a partire dal secondo anno. Gli obiettivi economici restano riferiti alla vita intera dell’impianto.
+
+- In **Demand categories** puoi incollare tabelle oppure importare il foglio **Output for BusPlan**. L’anteprima legge gli anni in H41:L42, i kWh annui in H44:L69 e gli utenti attivi in H72:L97. Verifica i totali con le righe 70 e 98 e confronta l’ultimo conteggio con U33, se numerico. Per file con formule occorre una copia ricalcolata e salvata in Excel.
+- Il profilo cronologico è il totale della comunità. I kWh di categoria determinano le quote con cui ripartire i kWh effettivamente erogati. Questa ripartizione è una stima se le interruzioni colpiscono le categorie in modo diverso. Le giornate tipo e i consumi annui da soli non definiscono il calendario.
+- La quota di allaccio si applica agli incrementi netti positivi. Inserisci gli utenti già collegati all’apertura per evitare di fatturare di nuovo gli allacci esistenti. I conteggi da soli non rivelano disconnessioni e subentri nello stesso periodo.
+- In **Prices and revenues** il moltiplicatore di vendita agisce sulla tariffa base di ciascun anno indipendentemente da inflazione, acquisti di rete e costi di allaccio. Per mantenere una maggiorazione del 20% usa 1,20 in ogni anno interessato.
+- In **Operating rules** imposta le ore minime interamente servite o la percentuale delle ore di domanda in ciascun giorno, settimana, mese o anno. I periodi parziali riproporzionano il minimo fisso alla durata osservata. I periodi senza domanda sono esclusi. Il vincolo si applica a ogni periodo osservato, anche durante l’avvio del generatore.
+- **Warnings** confronta gli ordini di dispatch alternativi fattibili esaminati a parità di taglie e calendario. Puoi mantenere la strategia o salvare il caso corrente e simulare l’alternativa per l’intero orizzonte, con il BAU invariato.
+- Imposta il WACC annuo in **Financial assumptions**. Il PBP attualizzato è il primo fine anno con flusso finanziario cumulato attualizzato rispetto al BAU pari o superiore a zero, quando esiste un esborso incrementale iniziale. Il VAN economico comprende anche il valore assegnato all’energia non servita.
+
 ## Costi e ricavi in valute diverse
 
 Puoi inserire, per esempio, il costo del FV in **EUR**, i ricavi in **valuta locale** e scegliere una valuta per presentare i risultati.
@@ -89,10 +103,11 @@ Per conservare una copia trasferibile o continuare su un altro dispositivo, usa 
 | --- | --- |
 | **Download project** | Progetto JSON con input, eventuali risultati e stato del lavoro. |
 | **Download run JSON** | Dati della simulazione o ottimizzazione salvata. |
+| **Export cash flows to Excel** | Flussi di cassa, ipotesi e dettagli annuali dello scenario. Solo operazioni aritmetiche, riferimenti, SUM, MAX e IF. Per variazioni che cambiano il dispatch occorre ripetere la simulazione. |
 | **Export Excel report** | Report completo con input, risultati energetici e finanziari, formule e BoQ quando previsto dal metodo di costo. |
 | **Download dispatch Excel (.xlsx)** | Tutti gli intervalli del caso selezionato, organizzati per anno economico, con colonne numeriche, unità, filtri, impostazioni di stampa e guida ai campi. |
 
-Il report completo con formule è soggetto al limite di righe di un foglio Excel. Per studi con molti anni o scenari, l'esportazione dedicata del dispatch suddivide i dati tra più fogli.
+Oltre 100.000 intervalli stimati complessivi fra anni, scenari, varianti e BAU, il sito simula tutto e carica il dettaglio orario di un anno alla volta. In questa modalità puoi scaricare i flussi di cassa dell’intero orizzonte e il dispatch dell’anno selezionato. Il report completo con tutte le formule di dispatch è disponibile per gli studi più piccoli.
 
 ## Assunzioni e limiti del modello
 

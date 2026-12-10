@@ -117,6 +117,25 @@ def eligible(result):
     return result.get('irr_status') == 'OK_UNIQUE' and finite(result.get('irr'))
 
 
+def discounted_payback(flows, years):
+    """First year-end that recovers the cash outlay. Discount each year once."""
+    result = dict(discounted_pbp=None, discounted_pbp_status='NOT_REACHED',
+                  discounted_pbp_reversal_year=None)
+    balance = flows[0]
+    if balance >= 0:
+        result['discounted_pbp_status'] = 'NO_INCREMENTAL_INVESTMENT'
+        return result
+    for amount, row in zip(flows[1:], years):
+        balance += amount * row['factor']
+        if result['discounted_pbp'] is None:
+            if balance >= 0:
+                result.update(discounted_pbp=row['year'], discounted_pbp_status='RECOVERED')
+        elif balance < 0:
+            result['discounted_pbp_reversal_year'] = row['year']
+            break
+    return result
+
+
 def incremental_returns(financial, baseline=None):
     """IRR of undiscounted project-minus-BAU flows, reconciled to incremental NPV.
 
@@ -129,7 +148,8 @@ def incremental_returns(financial, baseline=None):
             irr_scope='economic_including_ens',financial_irr=None,
             financial_irr_status='NO_BAU_REFERENCE',financial_irr_roots=[],
             incremental_cash_flows=[],financial_incremental_cash_flows=[],
-            npv_cash_flow_reconciliation=None)
+            npv_cash_flow_reconciliation=None,discounted_pbp=None,
+            discounted_pbp_status='NO_BAU_REFERENCE',discounted_pbp_reversal_year=None)
     project_rows, reference_rows = financial['years'], baseline['years']
     if len(project_rows) != len(reference_rows) or any(
         project['year'] != reference['year'] or not math.isclose(project['factor'],reference['factor'],rel_tol=1e-12,abs_tol=1e-12)
@@ -150,4 +170,5 @@ def incremental_returns(financial, baseline=None):
         irr_basis='Versus BAU',irr_scope='economic_including_ens',
         financial_irr=cash_only['value'],financial_irr_status=cash_only['status'],financial_irr_roots=cash_only['roots'],
         incremental_cash_flows=economic_flows,financial_incremental_cash_flows=financial_flows,
-        npv_cash_flow_reconciliation=reconciled-expected)
+        npv_cash_flow_reconciliation=reconciled-expected,
+        **discounted_payback(financial_flows,project_rows))

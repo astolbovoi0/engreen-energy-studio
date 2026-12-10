@@ -1,0 +1,49 @@
+.cash-statement .cs-head,.cash-statement .cs-controls {
+  display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:12px;
+}
+.cash-statement .cs-head h2 { margin:0 }
+.cash-statement .cs-head p,.cash-statement .cs-note {
+  color:var(--muted); font-size:14px; margin:.4em 0 0;
+}
+.cash-statement .cs-summary {
+  display:flex; gap:16px 48px; flex-wrap:wrap; margin:20px 0 12px;
+  padding:14px 18px; background:#edf8f6; border-radius:8px;
+}
+.cash-statement .cs-summary span {display:block; font-size:14px; color:#335c5a}
+.cash-statement .cs-summary strong {font:700 18px/1.5 Manrope,sans-serif; color:var(--navy)}
+.cash-statement .cs-controls {margin:10px 0}
+.cash-statement .cs-controls > div {display:flex; margin-left:auto; gap:8px}
+.cash-statement .cs-controls button {font-size:14px; padding:7px 11px}
+.cash-statement .cs-table {
+  max-height:68vh; max-height:68dvh; scrollbar-color:#859bad #f1f4f7;
+}
+.cash-statement .cs-table:focus-visible {outline:2px solid var(--teal); outline-offset:3px}
+.cash-statement .cs-table table {
+  border-collapse:separate; border-spacing:0; font-size:13px; line-height:1.35; font-variant-numeric:tabular-nums;
+}
+.cash-statement .cs-table td,.cash-statement .cs-table th {
+  padding:6px 10px; border-right:1px solid #e2e8ee; min-width:110px;
+}
+.cash-statement .cs-table th:first-child {
+  position:sticky; left:0; z-index:1; min-width:272px; max-width:350px;
+  white-space:normal; overflow-wrap:anywhere; background:white; font-weight:500;
+}
+.cash-statement .cs-table th small {display:inline; margin-left:8px; font-size:11px; color:var(--muted)}
+.cash-statement .cs-table .cs-band th {
+  position:sticky; top:0; background:#20497d; color:white;
+  border-right-color:#345c8f; padding-top:8px; padding-bottom:8px; font-size:14px; z-index:2;
+}
+.cash-statement .cs-table .cs-band th:first-child {z-index:3; font-weight:700}
+.cash-statement .cs-table .cs-band small {display:block; margin-left:0; font-size:12px; color:#e1edfd}
+.cash-statement .cs-table .cs-total > * {
+  font-weight:700; background:#eff4fa; border-top:1px solid #96afc6;
+}
+.cash-statement .cs-table .cs-negative {color:#ae2922}
+.cash-statement .cs-table tr:not(.cs-band):hover > * {background:#e7f6f2}
+.cash-statement .cs-note {margin-top:14px}
+@media (max-width:750px) {
+  .cash-statement .cs-table th:first-child {min-width:125px; max-width:38vw}
+  .cash-statement .cs-table th:first-child small {display:block; margin-left:0}
+  .cash-statement .cs-table td,.cash-statement .cs-table th {min-width:95px; padding:5px 7px}
+  .cash-statement .cs-head button {width:100%}
+}

@@ -65,6 +65,8 @@ def read_workbook(path):
     if 'retain_bau_sizes' not in seen_settings:p['settings']['retain_bau_sizes']=p['settings'].get('retain_bau_pv',False) is True
     p['bau_initial_capex']=w['BAU']['B15'].value
     p['years']=[dict(zip(YEAR_KEYS,[c.value for c in row])) for row in w['Years'].iter_rows(min_row=7,max_col=len(YEAR_KEYS)) if row[0].value is not None]
+    import demand
+    demand.read_study(w,p)
     p['scenarios']=[dict(zip(CASE_FIELDS,[c.value for c in row])) for row in w['Scenarios'].iter_rows(min_row=7,max_col=len(CASE_FIELDS)) if row[0].value is not None]
     if 'Scenario changes' in w.sheetnames:
         for row in w['Scenario changes'].iter_rows(min_row=2,max_col=3,values_only=True):
