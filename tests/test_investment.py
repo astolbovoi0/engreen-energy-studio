@@ -15,7 +15,7 @@ class InvestmentTests(unittest.TestCase):
     def test_preliminary_has_real_financials_without_boq_prices(self):
         p=preliminary();original=copy.deepcopy(p);r=model.run(p,log=lambda _:None)['results'][0]['result']
         self.assertEqual(p,original);self.assertEqual(r['boq']['gross'],2550);self.assertEqual(r['boq']['grants'],382.5);self.assertEqual(r['boq']['equity'],2157.5)
-        self.assertIsInstance(r['financial']['npv'],float);self.assertGreater(r['financial']['lcoe_gross'],0)
+        self.assertIsInstance(r['financial']['npv'],float);self.assertIsNone(r['financial']['lcoe_gross']) # fixture produces no PV
         self.assertEqual(r['boq']['method'],'Preliminary component costs');self.assertEqual(r['boq']['quantities'],{})
     def test_missing_cost_rejected_but_explicit_zero_allowed(self):
         p=preliminary();p['settings']['capex_pv']=None
@@ -55,11 +55,12 @@ class InvestmentTests(unittest.TestCase):
         p=preliminary();p['scenarios'][0]['changes']=[{'target':'settings.investment_mode','value':'Detailed BoQ'}]
         with self.assertRaisesRegex(ValueError,'unsupported scenario variable'):model.run(p,log=lambda _:None)
     def test_export_omits_boq_and_native_financial_kpi_recalculate(self):
-        p=preliminary();p['boq_rates']['21']=1234 # retained detail for a later study
+        p=preliminary();p['profiles'][0]['pv_capacity_factor']=.8;p['boq_rates']['21']=1234 # retained detail for a later study
         result=model.run(p,log=lambda _:None);raw=reports.export_workbook(ROOT/'public/Engreen_Master.xlsx',result);w=openpyxl.load_workbook(io.BytesIO(raw))
         self.assertNotIn('BoQ',w.sheetnames);self.assertIn('Investment',w.sheetnames);self.assertEqual(w['BoQ rates'].sheet_state,'hidden')
         calc=ExcelValues(w);r=result['results'][0]['result']
-        for cell,key in [('H6','npv'),('H24','lcoe_gross'),('H25','lcoe_net')]:self.assertAlmostEqual(calc.value('Business Plan',cell),r['financial'][key],places=7,msg=key)
+        for cell,key in [('H6','npv'),('H24','lcoe_gross')]:self.assertAlmostEqual(calc.value('Business Plan',cell),r['financial'][key],places=7,msg=key)
+        self.assertIsNone(w['Business Plan']['H25'].value)
         self.assertAlmostEqual(calc.value('Investment','E12'),r['boq']['gross']);self.assertAlmostEqual(calc.value('Investment','E15'),r['boq']['equity'])
         restored=project_io.read_workbook(io.BytesIO(raw));self.assertEqual(restored['settings']['investment_mode'],'Preliminary component costs');self.assertEqual(restored['boq_rates']['21'],1234)
         # Native selected capacities and unit-cost inputs both remain editable.
@@ -67,7 +68,7 @@ class InvestmentTests(unittest.TestCase):
         size_row=json.loads(w['Methodology']['B40'].value)[0]['size_row'];w['Energy'].cell(size_row,3,7)
         p['settings']['capex_pv']=200;p['components']['pv']['fixed']=7;expected=model.run(p,log=lambda _:None)['results'][0]['result']
         calc=ExcelValues(w)
-        for cell,key in [('H6','npv'),('H24','lcoe_gross'),('H25','lcoe_net')]:self.assertAlmostEqual(calc.value('Business Plan',cell),expected['financial'][key],places=7,msg=key)
+        for cell,key in [('H6','npv'),('H24','lcoe_gross')]:self.assertAlmostEqual(calc.value('Business Plan',cell),expected['financial'][key],places=7,msg=key)
     def test_preliminary_scenarios_and_bau_export_with_their_own_inputs(self):
         p=preliminary();p['settings']['use_bau']=True;p['configuration']['bau_components']['diesel']=True;p['bau_components']['diesel']['fixed']=15
         p['scenarios'].append({**copy.deepcopy(p['scenarios'][0]),'name':'Quote two','changes':[{'target':'settings.capex_diesel','value':50}]})

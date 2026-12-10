@@ -1,4 +1,5 @@
 'use client';
+import InfoPopover from './InfoPopover';
 import {useState} from 'react';
 import {fieldId} from './workflow';
 import {forecastCounts} from './grand-total-entry';
@@ -52,17 +53,29 @@ export function ServiceOptions({project:p,change,busy}:Props){
   const checkbox=(key:string,name:string,defaultValue=false)=><label className="toggle"><input type="checkbox" disabled={busy} checked={s[key]??defaultValue} onChange={e=>update({[key]:e.target.checked})}/>{name}</label>;
   const scope=s.service_scope||'Total',period=s.service_period||'Weekly',unit=s.service_unit||'Hours';
   const limit=unit==='Percent'?100:({Daily:24,Weekly:168,Monthly:744,Annual:8784} as D)[period];
-  const choice=(key:string,label:string,selected:string,values:string[])=><div className="field"><label htmlFor={fieldId('settings.'+key)}>{label}</label><select id={fieldId('settings.'+key)} value={selected} disabled={busy} onChange={e=>update({[key]:e.target.value,...(['service_unit','service_period'].includes(key)?{service_min:null}:{})})}>{values.map(v=><option key={v}>{v}</option>)}</select></div>;
+  const choice=(key:string,label:string,selected:string,values:string[])=><div className="field"><label htmlFor={fieldId('settings.'+key)}>{label}</label><select id={fieldId('settings.'+key)} value={selected} disabled={busy} onChange={e=>update({[key]:e.target.value,...(key==='service_unit'||(key==='service_period'&&unit==='Hours')?{service_min:null}:{})})}>{values.map(v=><option key={v}>{v}</option>)}</select></div>;
   const amount=(key:string,label:string,max:number,initial?:number)=><div className="field"><label htmlFor={fieldId('settings.'+key)}>{label}</label><input type="number" disabled={busy} id={fieldId('settings.'+key)} min="0" max={max} step="any" value={s[key]===undefined?initial??'':s[key]??''} onChange={e=>update({[key]:e.target.value===''?null:Number(e.target.value)})}/></div>;
   return <section className="card"><h2>Service and operating life</h2>
-    {checkbox('service_enabled','Require a minimum number of fully served hours')}
+    <div className="heading-with-info"><label className="toggle"><input type="checkbox" disabled={busy} checked={!!s.service_enabled} onChange={e=>update({service_enabled:e.target.checked,service_aggregation:s.service_aggregation||'Average',service_period:s.service_period||'Weekly',service_unit:s.service_unit||'Percent',service_min:s.service_min??(s.service_unit==='Hours'?null:90)})}/>Set a minimum service level</label>
+      <InfoPopover title="How service coverage is checked"><p>Average coverage = 100 × fully served demand hours ÷ hours with demand. A partial supply earns no time credit for the affected minutes. Times with zero demand are excluded.</p><p>With a 90% target, a week at 89% is flagged. The study still passes if overall coverage is 95%. A result exactly at the target passes. Longer periods with demand have more weight. Choose Each period to require every week to pass.</p><p>For a fixed hours target the model compares total served hours with the sum of the required hours. Partial periods are prorated. Separate energy-not-served limits still apply if selected.</p></InfoPopover>
+    </div>
     {s.service_enabled&&<><div className="formgrid">
-      {choice('service_period','Check each period',period,['Daily','Weekly','Monthly','Annual'])}
+      {choice('service_aggregation','Apply the target to',s.service_aggregation||'Each period',['Average','Each period'])}
+      {choice('service_period','Reporting period',period,['Daily','Weekly','Monthly','Annual'])}
       {choice('service_unit','Target in',unit,['Hours','Percent'])}
       {amount('service_min',unit==='Hours'?'Minimum hours per period':'Minimum % of demand hours',limit)}
       {(s.priority_mode!=='None'||scope==='Priority')&&choice('service_scope','Demand to serve',scope,['Total','Priority'])}
-      </div><p>Only time with demand counts. Each minute of unmet demand reduces service time, including generator startup. A 15-minute interval counts as 0.25 hours when fully supplied. Partial calendar periods prorate a fixed hours target. Each period must pass independently.</p></>}
-    {gateEnabled(p,'pv')&&<><h3>PV production over time</h3>{amount('pv_degradation_pct','Annual PV degradation (%)',100,0)}<p>Year 1 uses the supplied production. {s.estimate_energy&&s.life>6?<>Annual degradation compounds through year {s.life}. Energy totals between years 5 and {s.life} are estimated by linear interpolation.</>:'The remaining output declines by this percentage each year across the full project lifetime, including after demand stabilises.'}</p></>}
+      </div>
+      <p>{s.service_aggregation==='Average'?'The overall target determines compliance. Individual shortfalls appear under Warnings.':'Each period must pass independently.'} {s.study==='Optimize'?'Sizing checks the reference year. The final simulation checks the study as a whole.':''}</p>
+      {s.estimate_energy&&s.service_aggregation==='Average'&&s.life>6&&<p>Estimated years use interpolated service hours. Period warnings cover simulated years only. Simulate all years to verify actual hours.</p>}
+      {s.limit_unserved&&Number(s.max_unserved_pct)===0&&<div className="warning" role="alert">A separate zero limit on total unserved energy requires all demand to be met, even with a lower service target. <button disabled={busy} onClick={()=>update({limit_unserved:false})}>Remove total energy limit</button></div>}
+    </>}
+    {gateEnabled(p,'diesel')&&<>
+      <div className="heading-with-info"><h3>Diesel start threshold</h3><InfoPopover title="Minimum load for diesel start"><p>Minimum request in kW = installed generator kW × threshold ÷ 100. At 30%, a 100 kW generator can start at 30 kW. This is a start condition only. It does not stop a generator already running.</p><p>During outages the threshold uses the remaining demand after PV. With grid available it uses demand at the generator’s position in the dispatch order. Other sources can still cover demand. Any remaining shortfall is recorded as unserved energy.</p></InfoPopover></div>
+      <div className="formgrid">{amount('diesel_min_start_pct','Minimum load to start (% of rated kW)',100,0)}</div>
+      <p>{Number(s.diesel_min_start_pct)>0?(s.study!=='Optimize'||!p.components.diesel.optimize)&&p.components.diesel.fixed!=null&&!s.retain_bau_sizes?'Minimum start request at your fixed size · '+fmt(Number(p.components.diesel.fixed)*Number(s.diesel_min_start_pct)/100)+' kW.':'The threshold scales with the installed generator capacity.':'0% leaves the existing start policy unchanged.'}</p>
+    </>}
+    {gateEnabled(p,'pv')&&<><h3>PV production over time</h3>{amount('pv_degradation_pct','Annual PV degradation (%)',100,0)}<p>Year 1 uses the supplied production. {s.estimate_energy&&s.life>6?<>Annual degradation compounds through year {s.life}. The annual PV loss between years 5 and {s.life} is interpolated linearly.</>:'The remaining output declines by this percentage each year across the full project lifetime, including after demand stabilises.'}</p></>}
     {gateEnabled(p,'diesel')||gateEnabled(p,'battery')?<><h3>Dispatch review</h3>{checkbox('compare_dispatch','Compare feasible dispatch orders after the run',true)}<p>Review differences at the same sizes and with the same outages under Warnings. Your strategy stays in place until you choose to recalculate.</p></>:null}
   </section>
 }

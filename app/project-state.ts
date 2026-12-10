@@ -145,7 +145,7 @@ function resolveScenario(project:D,scenario:D):D {
     else if(['settings','components','bau_components','boq_rates'].includes(parts[0])){
       let target=next;
       for(const key of parts.slice(0,-1)){if(!object(target[key]))throw new Error('The selected scenario contains an unsupported input.');target=target[key];}
-      if(!Object.hasOwn(target,parts.at(-1)!)&&!(parts[0]==='settings'&&['service_enabled','service_min','service_scope','service_period','service_unit','pv_degradation_pct','compare_dispatch','growth_enabled','estimate_energy','dispatch_change_year','later_dispatch_order','later_outage_dispatch_order'].includes(parts[1])))throw new Error('The selected scenario contains an unsupported input.');
+      if(!Object.hasOwn(target,parts.at(-1)!)&&!(parts[0]==='settings'&&['service_aggregation','diesel_min_start_pct','pv_loss_allocation','service_enabled','service_min','service_scope','service_period','service_unit','pv_degradation_pct','compare_dispatch','growth_enabled','estimate_energy','dispatch_change_year','later_dispatch_order','later_outage_dispatch_order'].includes(parts[1])))throw new Error('The selected scenario contains an unsupported input.');
       target[parts.at(-1)!]=copy(change.value);
     }else throw new Error('The selected scenario contains an unsupported input.');
   }

@@ -17,7 +17,7 @@ DEFAULT_OBJECTIVES=['Max NPV','Max load served']
 OBJECTIVES={
     'Max NPV':dict(key='npv_vs_bau',label='NPV versus BAU',direction='max',unit='currency'),
     'Max IRR':dict(key='irr_vs_bau_pct',label='IRR versus BAU · including unserved-energy value',direction='max',unit='%'),
-    'Min LCOE':dict(key='lcoe_net',label='LCOE · net investment',direction='min',unit='currency/kWh'),
+    'Min LCOE':dict(key='lcoe_net',label='LCOE · PV + BESS',direction='min',unit='currency/kWh'),
     'Max load served':dict(key='served_pct',label='Load served · economic horizon',direction='max',unit='%'),
     'Min CO2':dict(key='emissions_kg',label='Operational CO2 · economic horizon',direction='min',unit='kg CO2'),
 }
@@ -306,7 +306,7 @@ def search(p,case,keys,base,cost,budget_ok,evaluate,log,seeds,progress,plan,comp
     if not memo:raise ValueError('No evaluated Pareto design has a valid non-negative net investment. Check grants, community contribution and size limits.')
     if not current_front:
         details=[]
-        if 'Min LCOE' in s['pareto_objectives']:details.append('LCOE requires positive served energy.')
+        if 'Min LCOE' in s['pareto_objectives']:details.append('LCOE requires positive PV generation after curtailment.')
         if 'Max IRR' in s['pareto_objectives']:details.append('IRR requires a negative initial incremental investment and one unambiguous real return; undefined or multiple roots are excluded.')
         status='No evaluated design has defined values for every selected objective. '+' '.join(details)
     elif current_front[0]['feasible']:status='Feasible Pareto trade-offs'

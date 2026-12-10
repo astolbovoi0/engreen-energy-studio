@@ -59,11 +59,12 @@ export default function DispatchSetup({project:p,busy,change}:Props){
  return <>
   {life>6&&<section className="card dispatch-setup">
    <h2>Simulation years</h2>
-   <label className="toggle"><input id={fieldId('settings.estimate_energy')} type="checkbox" disabled={busy||(!s.estimate_energy&&!!blocks.length)} checked={!!s.estimate_energy} onChange={e=>set({...s,estimate_energy:e.target.checked})}/>Estimate years 6–{life-1} from years 5 and {life}</label>
-   {s.estimate_energy?<><p>Simulate years 1–5 and {life} with the selected PV degradation. Interpolate annual energy flows in between. Prices, operating costs and cash flows are calculated for each year. Interval data exist only for simulated years.</p>
+   <label className="toggle"><input id={fieldId('settings.estimate_energy')} type="checkbox" disabled={busy||(!s.estimate_energy&&!!blocks.length)} checked={!!s.estimate_energy} onChange={e=>set({...s,estimate_energy:e.target.checked,pv_loss_allocation:'Year 5 shares'})}/>Estimate years 6–{life-1} from years 5 and {life}</label>
+   {s.estimate_energy?<><p>Simulate years 1–5 and {life} with the selected PV degradation. {s.pv_loss_allocation==='Year 5 shares'?'Interpolate PV output. The change in energy needed from the grid and diesel is split in proportion to their year 5 contributions. Storage, exports and curtailment are accounted for separately.':'Interpolate each flow from the simulated years.'} Prices, operating costs and cash flows are calculated for each year. Interval data exist only for simulated years.</p>
      {s.annual_state_mode!=='Repeat initial state'&&(battery||diesel)&&<p>The final year starts from the battery and generator state at the end of year 5.</p>}
      {s.growth_enabled&&Number(s.post_growth_pct)>0&&<p>Year {life} includes compounded demand growth. Between the two simulated years, the energy totals follow a straight line.</p>}
-    </>:<p>Every year is simulated in full. Estimation reduces the work to six years of interval calculations per design.</p>}
+    </>:<p>Every year is simulated in full. Estimation limits the final dispatch to six simulated years.</p>}
+   {s.estimate_energy&&s.pv_loss_allocation!=='Year 5 shares'&&<button disabled={busy} onClick={()=>set({...s,pv_loss_allocation:'Year 5 shares'})}>Use year 5 grid and diesel shares</button>}
    {!s.estimate_energy&&blocks.map(reason=><p key={reason}>{reason}</p>)}
   </section>}
   {(battery||diesel||later)&&<section className="card dispatch-setup">

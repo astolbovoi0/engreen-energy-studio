@@ -52,6 +52,12 @@ def save_input_metadata(w,p):
     sheet.freeze_panes='C5'
 
 def fill_inputs(w,p):
+    method=w['Methodology']
+    method['A23']='LCOE · PV + BESS'
+    method['B23']='[New PV, BESS and PCS CAPEX + SUM((direct O&M + replacements − residual) × DF)] / SUM((PV generation − curtailment) × DF).'
+    method['C23']='Gross costs before grants. Retained assets contribute future costs only. Includes exports and PV to storage once. Excludes grid and diesel costs.'
+    method['D23']='lcoe.calculate'
+    method.row_dimensions[23].height=65
     # Store multiple goals as editable rows, not as an ambiguous scalar setting.
     if 'Objective selection' in w.sheetnames:del w['Objective selection']
     goals=p['settings'].get('pareto_objectives')
@@ -69,6 +75,8 @@ def fill_inputs(w,p):
         allowed.showErrorMessage=True;allowed.error='Choose a listed objective, with no duplicates.';objective_sheet.add_data_validation(allowed);allowed.add('B5:B7')
         for column,width in [('A',14),('B',32),('C',24),('D',24)]:objective_sheet.column_dimensions[column].width=width
         objective_sheet.freeze_panes='B5'
+        objective_sheet['A9']='Min LCOE applies only to PV and battery storage. See Methodology, row 23.'
+        objective_sheet.merge_cells('A9:D9')
     if 'System setup' in w.sheetnames:del w['System setup']
     if p.get('configuration'):
         setup=w.create_sheet('System setup',0);setup.cell(1,1,'Engreen | Included components and optional study details')
@@ -138,6 +146,9 @@ def scenario_input_refs(ws,p,name):
         ref=f"'Scenario inputs'!$C${row}";mapping[(sheet,address)]=ref;row+=1;return ref
     R['pv_degradation_pct']=add('Operating life','B2','Annual PV degradation',p['settings'].get('pv_degradation_pct',0),'%')
     R['post_growth_pct']=add('Operating life',f'B{demand.GROWTH_ROW}','Annual demand growth after year 5',p['settings'].get('post_growth_pct',0),'%')
+    R['diesel_min_start_pct']=add('Operating life',f'B{demand.DIESEL_START_ROW}','Minimum diesel start load',p['settings'].get('diesel_min_start_pct',0),'%')
+    for key,label,default in [('service_aggregation','Service rule','Each period'),('pv_loss_allocation','Annual PV loss allocation','End points')]:
+        add('Operating life',f'B{2+demand.OPTIONS.index(key)}',label,p['settings'].get(key,default),'Rerun after edits')
     for sheet,fields in schema()['groups'].items():
         for i,f in enumerate(fields,7):R[f[0]]=add(sheet,f'B{i}',f[2],setting_value(p,f[0]),f[3])
     previous=None;previous_demand=None
@@ -267,7 +278,7 @@ def write_preliminary_investment(ws,start,p,size_refs,R,baseline=False):
         logical[{'pv':21,'battery':24,'power':30,'diesel':28,'grid':46,'other':17}[key]]=ref('E',n)
     for n,label,formula in [(12,'Gross initial CAPEX',f'SUM(E{at(5)}:E{at(10)})'),(13,'Component and other-cost grants',f'SUM(G{at(5)}:G{at(10)})'),(14,'Community contribution','0' if baseline else R['community_contribution']),(15,'BAU upfront CAPEX' if baseline else 'Net project initial investment','BAU!B15' if baseline else f'E{at(12)}-E{at(13)}-E{at(14)}')]:
         ws.cell(at(n),1,label);ws.cell(at(n),5,'='+formula)
-    ws.cell(at(17),1,'NPV and LCOE use this investment basis. Change cost method, component membership or structure on the site and rerun; selected sizes and unit costs recalculate natively in Excel.')
+    ws.cell(at(17),1,'NPV covers all investment. PV + BESS LCOE uses gross PV, battery and PCS costs. Rerun the site after changing system structure.')
     ws.merge_cells(start_row=at(17),start_column=1,end_row=at(18),end_column=8);ws.cell(at(17),1).alignment=Alignment(wrap_text=True)
     for col,width in [('A',39),('B',20),('C',16),('D',23),('E',24),('F',14),('G',23),('H',24)]:ws.column_dimensions[col].width=width
     for row in ws.iter_rows(min_row=start,max_row=at(18),min_col=3,max_col=8):
@@ -277,6 +288,46 @@ def write_preliminary_investment(ws,start,p,size_refs,R,baseline=False):
 
 
 
+def service_periods_sheet(book,run):
+    """List observed periods below target. Estimated years have no period calendar."""
+    ws=book['Service periods'] if 'Service periods' in book.sheetnames else None
+    row=ws.max_row if ws is not None else 3
+    for side,label in [('result','Project'),('bau','BAU')]:
+        source=run.get(side) or {}
+        for annual in source.get('annual',[]):
+            check=annual.get('service') or {}
+            for period in check.get('violations',[]):
+                if ws is None:
+                    ws=book.create_sheet('Service periods')
+                    ws.merge_cells('A1:M1')
+                    ws['A1']='Periods below the target at simulation time  ·  Simulated years only. Recalculate in Engreen after changing inputs.'
+                    ws['A1'].font=Font(bold=True,color='FFFFFF')
+                    ws['A1'].fill=PatternFill('solid',fgColor='163B58')
+                    ws.merge_cells('A2:M2')
+                    ws['A2']='Average pools served and required hours across the study. A single missed period is binding only under Each period.'
+                    header(ws,3,['Scenario','Case','Year','Period','Partial','Scope','Service rule','Demand h','Served h','Required h','Gap h','Service %','Study service test'])
+                    for i,width in enumerate([30,13,9,18,11,12,18,14,14,14,14,14,22],1):
+                        ws.column_dimensions[L(i)].width=width
+                    ws.sheet_view.showGridLines=False
+                    ws.freeze_panes='E4'
+                    ws.print_title_rows='1:3'
+                    ws.sheet_properties.pageSetUpPr.fitToPage=True
+                    ws.page_setup.orientation='landscape'
+                    ws.page_setup.fitToWidth=1
+                    ws.page_setup.fitToHeight=0
+                row+=1
+                status='Reference' if side=='bau' else 'Below target' if source['service']['shortfall_h']>0 else 'Met'
+                ws.append([str(run['name']),label,period['year'],period['period'],'Yes' if period['partial'] else 'No',
+                           check['scope'],check.get('aggregation','Each period'),period['demand_h'],period['served_h'],
+                           period['required_h'],f'=MAX(0,J{row}-I{row})',f'=I{row}/H{row}',status])
+                ws.cell(row,1).data_type='s'
+                for c in range(8,12):ws.cell(row,c).number_format='#,##0.00'
+                ws.cell(row,12).number_format='0.00%'
+    if ws is not None:
+        ws.auto_filter.ref=f'A3:M{row}'
+        ws.print_area=f'A1:M{row}'
+
+
 def dispatch_formulas(ws,start,rows,p,size_refs,R,baseline=False,retained_refs=None):
     """Two sequential phases per input row; all original summary columns retained.
 
@@ -284,6 +335,8 @@ def dispatch_formulas(ws,start,rows,p,size_refs,R,baseline=False,retained_refs=N
     recalculate native Excel formulas, including the demand-triggered start.
     """
     dt=R['step'];eff=f'SQRT({R["rte"]})';e=size_refs['battery'];power=size_refs['power'];dg=size_refs['diesel'];grid=size_refs['grid'];pvsize=size_refs['pv']
+    start_pct=R.get('diesel_min_start_pct',f"'Operating life'!$B${demand.DIESEL_START_ROW}" if 'Operating life' in ws.parent.sheetnames else str(p['settings'].get('diesel_min_start_pct',0)))
+    min_start=f'{dg}*{start_pct}/100'
     counts=Counter(str(x['profile']) for x in p['profiles'])
     if baseline and p['settings'].get('bau_outage_dispatch_order'):
         R={**R,'outage_dispatch_order':'"'+p['settings']['bau_outage_dispatch_order']+'"'}
@@ -316,7 +369,7 @@ def dispatch_formulas(ws,start,rows,p,size_refs,R,baseline=False,retained_refs=N
         available_pv=f'IF(OR(E{r}=1,{R["existing_pv_blackout_bau"]}),{pvsize},0)' if baseline else f'({pvsize}-IF(OR(E{r}=1,{R["existing_pv_blackout_project"]}),0,{old}))'
         f={10:f'C{r}{growth}*(1+{R["load_margin"]}/100)',11:f'J{r}*(1+{R["distribution_loss"]})',12:f'{available_pv}*D{r}',13:f'IF({restart},{initial},AF{previous})' if previous else initial,
            21:f'IF(E{r}=1,0,'+(f'IF({restart},1,U{previous}+1))' if previous else '1)'),
-           45:f'IF(AND(E{r}=0,{dg}>0,{prevready}=0,{prevtimer}<=1E-12),IF(OR({R["diesel_start_trigger"]}="At outage start",{deficit}>{power}+1E-12,{deficit}*{dt}>MAX(0,M{r}-{reserve})*{eff}+1E-12),1,0),0)',
+           45:f'IF(AND(E{r}=0,{dg}>0,{prevready}=0,{prevtimer}<=1E-12,{deficit}+1E-12>={min_start}),IF(OR({R["diesel_start_trigger"]}="At outage start",{deficit}>{power}+1E-12,{deficit}*{dt}>MAX(0,M{r}-{reserve})*{eff}+1E-12),1,0),0)',
            46:f'IF(E{r}=1,0,IF({prevtimer}>1E-12,{prevtimer},AS{r}*{R["startup_hours"]}))',
            47:f'IF(AND(E{r}=0,{dg}>0),MIN({dt},AT{r}),0)',
            48:f'IF(AND(E{r}=0,{dg}>0,OR({prevready}=1,{prevtimer}>1E-12,AS{r}=1)),MAX(0,{dt}-AU{r}),0)',
@@ -344,7 +397,10 @@ def dispatch_formulas(ws,start,rows,p,size_refs,R,baseline=False,retained_refs=N
                 q[10]=f'MIN({ref(9)},IF({battery_first},{dg},{batt_second}))'
                 q[12]='0';q[13]='0';q[14]=f'IF({battery_first},{ref(8)},{ref(10)})';q[15]=f'IF({battery_first},{ref(10)},{ref(8)})'
             else:
-                limits={'battery':f'IF({R["use_battery_grid"]},{ref(7)},0)','grid':grid,'diesel':f'IF({R["diesel_mode"]}="Dispatchable",{dg},0)'}
+                # Only earlier sources count against a grid-connected start.
+                diesel_request=(residual,ref(9),ref(11))[order.index('diesel')]
+                diesel_limit=f'IF(AND({R["diesel_mode"]}="Dispatchable",OR({prevready}=1,{diesel_request}+1E-12>={min_start})),{dg},0)'
+                limits={'battery':f'IF({R["use_battery_grid"]},{ref(7)},0)','grid':grid,'diesel':diesel_limit}
                 q[8]=f'MIN({residual},IF(E{r}=1,{limits[order[0]]},{ref(7)}))'
                 q[10]=f'IF(E{r}=1,MIN({ref(9)},{limits[order[1]]}),0)'
                 q[12]=f'IF(E{r}=1,MIN({ref(11)},{limits[order[2]]}),0)'
@@ -391,6 +447,13 @@ def business_plan(ws,start,p,size_refs,R,br,yranges,baseline=False,bau_npv=None,
     grant='+'.join(f'{assets[k]}*Components!G{i}/100' for i,k in enumerate(KEYS,7))+f'+({local("D",26)}-SUM({local("O",7)}:{local("O",11)}))*{R["grant_other"]}/100'
     ws.cell(at(27),2,'Grant');ws.cell(at(27),4,'=0' if baseline else '='+grant);ws.cell(at(28),2,'Community contribution');ws.cell(at(28),4,'=0' if baseline else '='+R['community_contribution']);ws.cell(at(29),2,'Total funding');ws.cell(at(29),4,f'=SUM({local("D",27)}:{local("D",28)})');ws.cell(at(31),2,'Net investment');ws.cell(at(31),4,f'={local("D",26)}-{local("D",29)}')
     labels={35:'Year',36:'Initial CAPEX',37:'Discount factor',39:'Household tariff',40:'Business tariff',41:'Anchor tariff',43:'New household connections',44:'New business connections',45:'New anchor connections',47:'Household energy sales',48:'Business energy sales',49:'Anchor energy sales',50:'Export revenue',51:'Connection fees',52:'Demand, kWh',53:'Service level',54:'Total revenues',55:'Capacity charge',56:'Operating expenditure',57:'EBITDA',58:'Unserved energy cost',61:'Replacements',62:'Residual value',66:'Cash flow, net investment',67:'Cash flow, full CAPEX',68:'Cumulative cash flow, net',69:'Cumulative cash flow, gross',71:'Grid purchases',72:'Diesel fuel',73:'O&M',74:'Served energy, kWh',75:'Discounted served energy',76:'Discounted technical costs',77:'Discounted cash flow',78:'Households',79:'Businesses',80:'Anchor loads',81:'Household energy share',82:'Business energy share',83:'Anchor energy share'}
+    # The PV system has its own asset basis, independent of funding and of
+    # the aggregate cost of supplying customers from all sources.
+    labels.update({87:'PV + BESS · new CAPEX',88:'PV generated, kWh',89:'PV curtailed, kWh',
+                   90:'PV + BESS · direct O&M',91:'PV + BESS · replacements',
+                   92:'PV + BESS · residual',93:'Discounted PV + BESS cost',94:'Discounted useful PV, kWh'})
+    ws.cell(at(87),4,'=0' if baseline else f'=SUM({local("O",7)}:{local("O",9)})')
+    ws.cell(at(93),4,'='+local('D',87))
     for r,v in labels.items():ws.cell(at(r),2,v)
     ws.cell(at(35),4,0);ws.cell(at(36),4,'='+local('D',26));ws.cell(at(37),4,1);ws.cell(at(66),4,'=-'+local('D',31));ws.cell(at(67),4,'=-'+local('D',26));ws.cell(at(68),4,'='+local('D',66));ws.cell(at(69),4,'='+local('D',67))
     for y in p['years']:
@@ -424,13 +487,33 @@ def business_plan(ws,start,p,size_refs,R,br,yranges,baseline=False,bau_npv=None,
                 extra['om'].append(f'({R["bau_om_"+key]})*({fraction})');extra['replacement'].append(f'IF(BAU!H{i}={n},{R["bau_replacement_"+key]}*({fraction}),0)');extra['residual'].append(f'({R["bau_residual_"+key]})*({fraction})')
             else:
                 asset=(existing_refs or {})[key];extra['om'].append(f'({asset})*BAU!F{i}/100*({fraction})');extra['replacement'].append(f'IF(BAU!H{i}={n},({asset})*BAU!I{i}/100*({fraction}),0)');extra['residual'].append(f'({asset})*BAU!J{i}/100*({fraction})')
+        solar_keys=KEYS[:3]
+        def carried(kind):
+            return '+'.join(x for k,x in zip(old_keys,extra[kind]) if k in solar_keys) or '0'
+        explicit=baseline and existing_assets.independent(p)
+        solar_om='+'.join(f'{assets[k]}*{comp}!F{i}/100' for i,k in enumerate(solar_keys,7))
+        monitoring=f'IF({size_refs["pv"]}<{R["monitoring_threshold"]},{R["monitoring_fixed"]},{size_refs["pv"]}*{R["monitoring_per_kw"]})'
+        repairs=f'SUM({local("O",7)}:{local("O",9)})*{R["repairs_pct"]}/100'
+        solar_base='0' if explicit else f'IF({R["om_mode"]}="Component percentages",{solar_om},{monitoring}+{repairs})'
+        solar_renew='0' if explicit else '+'.join(f'IF({comp}!H{i}={n},{assets[k]}*{comp}!I{i}/100,0)' for i,k in enumerate(solar_keys,7))
+        solar_salvage='0' if explicit else '+'.join(f'{assets[k]}*{comp}!J{i}/100' for i,k in enumerate(solar_keys,7))
+        put(88,f'{S("L")}*{dt}*{af}')
+        put(89,f'{S("Q")}*{dt}*{af}')
+        put(90,f'({solar_base}+{carried("om")})*Years!U{yr}')
+        put(91,f'({solar_renew}+{carried("replacement")})*Years!V{yr}')
+        put(92,solar_salvage+'+'+carried('residual') if n==s['life'] else '0')
+        put(93,f'({local(c,90)}+{local(c,91)}-{local(c,92)})*{local(c,37)}')
+        put(94,f'({local(c,88)}-{local(c,89)})*{local(c,37)}')
         old_om='+'.join(extra['om']) or '0'
         base_om='0' if baseline and existing_assets.independent(p) else f'IF({R["om_mode"]}="Component percentages",({component_om}),({item_om}))'
         put(73,f'({base_om}+{old_om})*Years!U{yr}');put(56,f'SUM({local(c,71)}:{local(c,73)})');put(57,f'{local(c,54)}+{local(c,55)}-{local(c,56)}');put(58,f'{S("AQ")}*{af}')
         old_rep='+'.join(extra['replacement']) or '0';old_res='+'.join(extra['residual']) or '0'
         put(61,f'({old_rep}+'+'('+'+'.join(f'IF({comp}!H{i}={n},{assets[k]}*{comp}!I{i}/100,0)' for i,k in enumerate(KEYS,7))+f'))*Years!V{yr}');put(62,old_res+'+'+'+'.join(f'{assets[k]}*{comp}!J{i}/100' for i,k in enumerate(KEYS,7)) if n==s['life'] else '0');put(66,f'{local(c,57)}-{local(c,58)}-{local(c,61)}+{local(c,62)}');put(67,local(c,66));put(68,f'{local(prev,68)}+{local(c,66)}');put(69,f'{local(prev,69)}+{local(c,67)}');put(74,served);put(75,f'{local(c,74)}*{local(c,37)}');put(76,f'({local(c,56)}+{local(c,61)}-{local(c,62)})*{local(c,37)}');put(77,f'{local(c,66)}*{local(c,37)}')
     last=L(s['life']+4)
-    kpis={4:('Absolute IRR full CAPEX (detail)',f'IFERROR(IRR({local("D",67)}:{local(last,67)}),"n.a.")'),5:('Absolute IRR net investment (detail)',f'IFERROR(IRR({local("D",66)}:{local(last,66)}),"n.a.")'),6:('Absolute NPV',f'-{local("D",31)}+SUM({local("E",77)}:{local(last,77)})'),8:('Cost per design connection',f'IF({R["connections"]}=0,"n.a.",{local("D",31)}/{R["connections"]})'),24:('LCOE full CAPEX',f'IF(SUM({local("E",75)}:{local(last,75)})=0,"n.a.",({local("D",26)}+SUM({local("E",76)}:{local(last,76)}))/SUM({local("E",75)}:{local(last,75)}))'),25:('LCOE net investment',f'IF(SUM({local("E",75)}:{local(last,75)})=0,"n.a.",({local("D",31)}+SUM({local("E",76)}:{local(last,76)}))/SUM({local("E",75)}:{local(last,75)}))')}
+    kpis={4:('Absolute IRR full CAPEX (detail)',f'IFERROR(IRR({local("D",67)}:{local(last,67)}),"n.a.")'),5:('Absolute IRR net investment (detail)',f'IFERROR(IRR({local("D",66)}:{local(last,66)}),"n.a.")'),6:('Absolute NPV',f'-{local("D",31)}+SUM({local("E",77)}:{local(last,77)})'),8:('Cost per design connection',f'IF({R["connections"]}=0,"n.a.",{local("D",31)}/{R["connections"]})')}
+    solar_output=f'SUM({local("E",94)}:{local(last,94)})'
+    solar_cost=f'SUM({local("D",93)}:{local(last,93)})'
+    kpis[24]=('LCOE · PV + BESS',f'IF({solar_output}<=1E-9,"n.a.",{solar_cost}/{solar_output})')
     # Keep H6 (absolute financial detail) and H7 (incremental benefit) stable for
     # linked workbooks. A missing BAU must never turn H7 into an absolute NPV.
     if not baseline:kpis[7]=('NPV versus BAU',local('H',6)+f'-{bau_npv}' if bau_npv else '""')
@@ -441,7 +524,7 @@ def business_plan(ws,start,p,size_refs,R,br,yranges,baseline=False,bau_npv=None,
         ws.cell(at(9),6,'Includes monetized unserved energy; this is not solely cash savings.' if bau_npv else 'BAU reference missing. Configure and simulate BAU on the site to calculate the investment benefit.')
         ws.merge_cells(start_row=at(9),start_column=6,end_row=at(11),end_column=8);ws.cell(at(9),6).alignment=Alignment(wrap_text=True,vertical='top')
     ws.cell(at(85),2,'NPV versus BAU = absolute project NPV minus absolute BAU NPV. Both include year-zero net investment and discounted annual economic flows, including monetized unserved energy.')
-    ws.cell(at(86),2,'LCOE = [initial investment + Σ (OPEX + replacements − residual) × discount factor] / Σ served kWh × discount factor. Excludes export revenue and unserved-energy valuation.')
+    ws.cell(at(86),2,'PV + BESS LCOE divides discounted direct costs by PV generation after curtailment. Charge counts once. Existing assets contribute future costs only.')
     for r in [3,13,26,31,35,54,57,66,67,74]:
         for x in ws[at(r)][:s['life']+5]:x.fill=PatternFill('solid',fgColor=BLUE);x.font=Font(bold=True,color='000000')
     chart=LineChart();chart.title='Cumulative cash flow';chart.add_data(Reference(ws,min_col=4,max_col=s['life']+4,min_row=at(68),max_row=at(69)),from_rows=True);chart.set_categories(Reference(ws,min_col=4,max_col=s['life']+4,min_row=at(35),max_row=at(35)));chart.width=23;chart.height=10;ws.add_chart(chart,f'J{at(13)}')
@@ -464,11 +547,14 @@ def write_search_comparison(w,result,maps):
             metrics=[]
             for key,label in [('pv','PV kWp'),('battery','BESS kWh'),('power','PCS kW'),('diesel','Diesel kW'),('grid','Grid limit kW')]:
                 for refkey,prefix in [('total_size_refs',''),('new_size_refs','New capacity - '),('retained_size_refs','Reference retained - ')]:metrics.append((prefix+label,am[refkey][key],bm[refkey][key]))
-            for key,label in [('boq_gross','Gross investment'),('grants','Grants'),('net_investment','Net initial investment'),('objective_npv','NPV - Versus BAU'),('lcoe_gross','LCOE full CAPEX'),('lcoe_net','LCOE net investment')]:metrics.append((label,am[key],bm[key]))
+            for key,label in [('boq_gross','Gross investment'),('grants','Grants'),('net_investment','Net initial investment'),('objective_npv','NPV - Versus BAU'),('lcoe_gross','LCOE · PV + BESS')]:metrics.append((label,am[key],bm[key]))
             metrics += [('Load served %',f'100*{total(am,"C")}/{total(am,"B")}',f'100*{total(bm,"C")}/{total(bm,"B")}'),('Unserved kWh - horizon',total(am,'D'),total(bm,'D')),('Grid purchases kWh - horizon',total(am,'L'),total(bm,'L')),('Diesel generation kWh - horizon',total(am,'M'),total(bm,'M'))]
             for label,x,y in metrics:
                 ws.cell(row,1,label);ws.cell(row,2,'='+x);ws.cell(row,3,'='+y)
-                ws.cell(row,4,f'=IF(OR(B{row}="",C{row}=""),"",C{row}-B{row})' if label=='NPV - Versus BAU' else f'=C{row}-B{row}');row+=1
+                delta=f'=C{row}-B{row}'
+                if label=='NPV - Versus BAU':delta=f'=IF(OR(B{row}="",C{row}=""),"",C{row}-B{row})'
+                if label.startswith('LCOE'):delta=f'=IF(OR(B{row}="n.a.",C{row}="n.a."),"n.a.",C{row}-B{row})'
+                ws.cell(row,4,delta);row+=1
             if not (a.get('bau') and b.get('bau')):
                 ws.cell(row,1,'NPV comparison unavailable: configure and simulate BAU for both solutions.');ws.merge_cells(start_row=row,start_column=1,end_row=row,end_column=4);ws.cell(row,1).alignment=Alignment(wrap_text=True);ws.row_dimensions[row].height=30;row+=1
             ws.cell(row,1,'Service target check');ws.cell(row,2,'='+am['service_check']);ws.cell(row,3,'='+bm['service_check']);row+=1
@@ -523,8 +609,10 @@ def write_pareto_frontiers(w,result,maps):
             'Objective values are saved search results. Editing capacities does not recompute this frontier; change inputs and rerun optimization on the site.',
             'Initial representative: '+str(pareto.get('representative_id') or 'None')+'. '+str(pareto.get('representative_rule') or ''),
             'Displayed solution follows the selected capacities in Energy. Selecting a different frontier design on the site reruns dispatch and finances with all its capacities together.',
-            'NPV is versus simulated BAU and includes monetized unserved energy. LCOE uses net investment. Service is a share of total horizon demand. CO2 is cumulative operating emissions, without embodied emissions.',
+            'NPV is versus simulated BAU and includes monetized unserved energy. LCOE uses direct PV + BESS costs before support and useful PV generation. Service is a share of total horizon demand. CO2 is cumulative operating emissions, without embodied emissions.',
         ]
+        if pareto.get('sizing_year'):
+            notes[3]=f"Search uses year {pareto['sizing_year']} projected over {horizon} years. Final results simulate the selected sizes with the project’s annual assumptions. Rerun to update the frontier."
         for row,note in enumerate(notes,1):
             ws.cell(row,1,note);ws.cell(row,1).data_type='s';ws.merge_cells(start_row=row,start_column=1,end_row=row,end_column=8);ws.cell(row,1).alignment=Alignment(wrap_text=True,vertical='top');ws.row_dimensions[row].height=32 if row>1 else 28
         ws['A1'].font=Font(name='Calibri',size=15,bold=True,color='172F49')
@@ -754,7 +842,9 @@ def export_workbook(template,result):
         if run['result'].get('service'):
             check=run['result']['service']
             energy.cell(top+9,5,'Service hours at simulation')
-            energy.cell(top+9,7,f'{check["failed"]} of {check["periods"]} periods missed. Rerun after edits.')
+            verdict='Below target' if check['shortfall_h']>0 else 'Met'
+            energy.cell(top+9,7,f'{check.get("aggregation","Each period")} · {verdict} · {check["failed"]} of {check["periods"]} periods below target. Rerun after edits.')
+            service_periods_sheet(w,run)
         chartrow=ar+len(p['years'])+3
         header(energy,chartrow,['Interval','Load','PV','Battery','Grid','Diesel','Unserved','SOC'])
         for i in range(48):
@@ -762,7 +852,7 @@ def export_workbook(template,result):
             for c,col in [(2,'J'),(3,'L'),(4,'AB'),(5,'AA'),(6,'AC'),(7,'AD'),(8,'AF')]:energy.cell(r,c,f'=IF(A{r}>{len(run["result"]["dispatch"])},NA(),INDEX({col}{first}:{col}{first+len(run["result"]["dispatch"])-1},A{r}))')
         chart=LineChart();chart.title='Dispatch · '+run['name'];chart.y_axis.title='kW';chart.add_data(Reference(energy,min_col=2,max_col=7,min_row=chartrow,max_row=chartrow+48),titles_from_data=True);chart.set_categories(Reference(energy,min_col=1,min_row=chartrow+1,max_row=chartrow+48));chart.width=24;chart.height=11;energy.add_chart(chart,f'O{top+1}')
         soc=LineChart();soc.title='Stored battery energy';soc.y_axis.title='kWh';soc.add_data(Reference(energy,min_col=8,max_col=8,min_row=chartrow,max_row=chartrow+48),titles_from_data=True);soc.set_categories(Reference(energy,min_col=1,min_row=chartrow+1,max_row=chartrow+48));soc.width=24;soc.height=8;energy.add_chart(soc,f'O{top+24}')
-        result_maps.append(dict(name=run['name'],size_row=top+2,total_size_refs=total_refs,new_size_refs=new_refs,retained_size_refs=kept_refs,dispatch_ranges=ranges,absolute_npv=npvref,bau_absolute_npv=bau_npv,objective_npv=f"'Business Plan'!H{project_bp_start+6}",net_investment=f"'Business Plan'!D{project_bp_start+30}",grants=f"'Business Plan'!D{project_bp_start+26}",lcoe_gross=f"'Business Plan'!H{project_bp_start+23}",lcoe_net=f"'Business Plan'!H{project_bp_start+24}",boq_gross=br['gross'],assets=br['assets'],reserve_ref=R['reserve'],dod_ref=R['dod'],annual_first=ar+1,annual_last=ar+len(p['years']),budget_check=f'Energy!B{top+10}',service_check=f'Energy!B{top+11}'))
+        result_maps.append(dict(name=run['name'],size_row=top+2,total_size_refs=total_refs,new_size_refs=new_refs,retained_size_refs=kept_refs,dispatch_ranges=ranges,absolute_npv=npvref,bau_absolute_npv=bau_npv,objective_npv=f"'Business Plan'!H{project_bp_start+6}",net_investment=f"'Business Plan'!D{project_bp_start+30}",grants=f"'Business Plan'!D{project_bp_start+26}",lcoe_gross=f"'Business Plan'!H{project_bp_start+23}",boq_gross=br['gross'],assets=br['assets'],reserve_ref=R['reserve'],dod_ref=R['dod'],annual_first=ar+1,annual_last=ar+len(p['years']),budget_check=f'Energy!B{top+10}',service_check=f'Energy!B{top+11}'))
         if audit is not None:
             if investment_sheet is not None:
                 for row in investment_sheet.iter_rows(min_row=investment_start,max_row=max(investment_start,ipos-1)):
@@ -790,7 +880,7 @@ def export_workbook(template,result):
     # The metadata stores locations, not a second source for physical calculations.
     write_investment_returns(w,result,result_maps)
     w['Methodology']['A40']='Output map (for rerun and verification)';w['Methodology']['B40']=json.dumps(result_maps)
-    w['Methodology']['A45']='Calculation model revision';w['Methodology']['B45']='2026-11-30-discrete-budget-search'
+    w['Methodology']['A45']='Calculation model revision';w['Methodology']['B45']='2026-12-10-PV-BESS'
     w['Methodology']['A47']='Investment method';w['Methodology']['B47']=base['settings'].get('investment_mode','Detailed BoQ')
     w['Methodology']['A44']='Diesel startup and BESS controls'
     w['Methodology']['B44']='Exact sequential startup and service phases within each input row. Powers are interval averages. Total diesel includes BESS recharge; PV balance uses PV charge only. Startup and recharge details and both phase SOC balances are in Energy columns AS:CS. Power is constant inside each input interval. Priority-only startup disconnects non-priority demand; this remains unserved energy.'

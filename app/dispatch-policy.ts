@@ -49,7 +49,7 @@ export function badStart(s:D){
 export function estimateBlockers(p:D){
  const s=p.settings,issues:string[]=[],years=p.years||[],name=years[4]?.profile;
  if(s.life<=6)return issues;
- if(s.service_enabled)issues.push('The minimum service target needs a check in every period.');
+ if(s.service_enabled&&s.service_aggregation!=='Average')issues.push('The minimum service target needs a check in every period.');
  if(s.dispatch_change_year>5)issues.push('The scheduled change after year 5 would be smoothed over by interpolation.');
  if(!s.growth_enabled&&years.slice(5).some((y:D)=>y.profile!==name))issues.push('You assigned different profiles after year 5. Annual simulation keeps those profiles.');
  if(s.reserve_design_enforced&&hasProjectReserveComponents(p)&&s.system!=='Off-grid'){

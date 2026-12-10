@@ -117,7 +117,11 @@ class SizingSearchTests(unittest.TestCase):
         self.assertIn('Budget comparison',w.sheetnames);self.assertIn('Sizing search',w.sheetnames)
         ws=w['Budget comparison'];rows={ws.cell(n,1).value:n for n in range(1,ws.max_row+1)}
         for col,entry in [('B',r['results'][0]),('C',r['results'][1])]:
-            for label,value in [('PV kWp',entry['result']['sizes']['pv']),('Gross investment',entry['result']['boq']['gross']),('Net initial investment',entry['result']['boq']['equity']),('NPV - Versus BAU',entry['result']['npv']),('LCOE net investment',entry['result']['financial']['lcoe_net'])]:self.assertAlmostEqual(calc.value('Budget comparison',col+str(rows[label])),value,places=6,msg=label)
+            for label,value in [('PV kWp',entry['result']['sizes']['pv']),('Gross investment',entry['result']['boq']['gross']),('Net initial investment',entry['result']['boq']['equity']),('NPV - Versus BAU',entry['result']['npv']),('LCOE · PV + BESS',entry['result']['financial']['lcoe_gross'])]:
+                if value is None:
+                    self.assertEqual(calc.value('Budget comparison',col+str(rows[label])),'n.a.')
+                    continue
+                self.assertAlmostEqual(calc.value('Budget comparison',col+str(rows[label])),value,places=6,msg=label)
         maps=json.loads(w['Methodology']['B40'].value);self.assertEqual(len(maps),2);self.assertEqual(sum(len(m['dispatch_ranges']) for m in maps),2)
         restored=project_io.read_workbook(io.BytesIO(raw));self.assertEqual(restored['settings']['pv_size_step'],2);self.assertEqual(restored['settings']['search_method'],'Complete search');self.assertEqual(len(restored['scenarios']),1)
         run(restored)

@@ -6,8 +6,11 @@ const delta=(v:number)=>(v>0?'+':'')+fmt(v);
 export function ServiceSummary({result:r}:{result:D}){
   const s=r.service;
   if(!s)return null;
+  const average=s.aggregation==='Average';
   return <section className="card"><h2>{s.scope} load · {s.period.toLowerCase()} service</h2>
-    <p><strong>{s.periods-s.failed} of {s.periods} periods met the target</strong> of {s.minimum} {s.unit==='Hours'?'hours':'% of demand hours'}. {s.failed>0?'The design misses its service requirement.':''}</p>
+    <p><strong>{s.shortfall_h>0?'Service target missed':'Service target met'}</strong> · {average?'Overall average':'Each period'} · Target {fmt(s.minimum)} {s.unit==='Hours'?'hours per period':'% of hours with demand'}.</p>
+    {average&&<p>Overall service <b>{s.coverage_pct==null?'No demand':fmt(s.coverage_pct)+'%'}</b> · {fmt(s.served_h)} fully served hours out of {fmt(s.demand_h)} hours with demand. {s.failed>0&&s.shortfall_h<=0?'Individual periods below target are warnings. The overall requirement is met.':''}</p>}
+    <p>{s.periods-s.failed} of {s.periods} observed periods met the target. {s.estimated_years>0?s.estimated_years+' years use estimated annual hours and have no period breakdown.':''}</p>
     {s.failed>0&&<details><summary>See {s.failed} periods with a shortfall</summary><div className="tablewrap"><table><thead><tr>{['Year','Period','Demand h','Fully served h','Required h','Shortfall h','Coverage %'].map(x=><th key={x}>{x}</th>)}</tr></thead>
     <tbody>{s.violations.map((v:D,i:number)=><tr key={i}><th>{v.year}</th><td>{v.period}{v.partial?' · partial':''}</td>{['demand_h','served_h','required_h','shortfall_h','coverage_pct'].map(k=><td key={k}>{fmt(v[k])}</td>)}</tr>)}</tbody></table></div></details>}
   </section>
@@ -27,7 +30,7 @@ export function DemandResults({entry}:{entry:D}){
 export function warningCount(entry:D){
   const r=entry.result;
   const source=(entry.inputs?.sources||[]).filter((x:D)=>x.kind==='Annual demand forecast').at(-1);
-  return (r.dispatch_warnings?.length||0)+(r.service?.failed?1:0)+(r.discounted_pbp_reversal_year?1:0)+(source?.warnings?.length||0);
+  return (r.dispatch_warnings?.length||0)+(r.service?.failed||r.service?.shortfall_h>0?1:0)+(r.discounted_pbp_reversal_year?1:0)+(source?.warnings?.length||0);
 }
 export function StudyWarnings({entry,currency,busy,onKeep,onApply,sources}:{entry:D,currency:string,busy:boolean,onKeep:(id:string)=>void,onApply:(w:D)=>void,sources:D[]}){
   const [starts,pickStart]=useState<Record<string,number>>({});

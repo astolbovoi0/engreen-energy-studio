@@ -143,7 +143,11 @@ O&M: scegliere percentuali dei costi lordi dei componenti oppure voci ADV di per
 
 Valore residuo = costo lordo del componente × percentuale inserita, nell'ultimo anno, quindi attualizzato. Non viene stimato automaticamente dagli anni di vita residui e non usa il costo ridotto dal grant.
 
-LCOE lordo = [CAPEX lordo + somma((OPEX tecnico + sostituzioni − valore residuo) × DF)] / somma(energia effettivamente servita × DF). LCOE netto sostituisce solo l'investimento iniziale con quello netto. Ricavi e valorizzazione monetaria del non servito sono esclusi da LCOE. Il costo dell'energia non servita entra invece nell'NPV di progetto e BAU.
+LCOE FV + BESS = costi diretti attualizzati di FV, batteria e convertitore divisi per la produzione FV attualizzata al netto dei tagli. Si considerano investimento prima dei contributi, manutenzione e sostituzioni, detraendo il valore residuo. Esportazione e carica sono conteggiate alla produzione. La scarica non aggiunge produzione. Se il denominatore è nullo il risultato è indisponibile.
+
+L’analisi finanziaria Basic è disponibile. Advanced rimane bloccata. Il dimensionamento confronta i candidati sull’anno 5, o sull’ultimo anno per progetti più brevi. Le condizioni di quell’anno si ripetono per il confronto economico. La simulazione finale mantiene le taglie fisse e usa le ipotesi di ogni anno. Per un progetto di 20 anni in modalità rapida gli anni 6–19 sono stimati fra il 5 e il 20. Rete e diesel si ripartiscono la variazione del fabbisogno residuo in base alle quote di energia dell’anno 5 e nei limiti di capacità. Se entrambe sono nulle si usa il mix finale, quando disponibile.
+
+La riserva FlexZa e i vincoli ENS sono facoltativi e disattivati nei nuovi progetti. Per imporre ENS critica nulla abilita il limite sui soli carichi critici e imposta 0%. Il livello medio di servizio rapporta le ore interamente servite alle ore con domanda. I periodi sotto soglia rimangono fra gli avvisi. La soglia di avvio diesel in percentuale dei kW nominali si applica al solo avvio.
 
 Altre correzioni ADV: investimento al tempo zero fuori dalla funzione NPV; tasso esplicito coerente; costi ed energia scontati separatamente nell'LCOE; diesel dal dispatch e non da un 5% arbitrario; fatturazione sull'anno corrente; efficienza batteria applicata ai soli flussi della batteria.
 

@@ -19,7 +19,7 @@ export default function ReserveSetup({project, onChange, onCriticalLoads, busy =
   if (!hasProjectReserveComponents(project)) return null;
   const s = project.settings;
   const enforced = operatingValue(s, 'reserve_design_enforced') === true;
-  const required = criticalReserveRequirement(project);
+  const required = enforced||s.reserve!==0 ? criticalReserveRequirement(project) : null;
   const reserveValid = finite(s.reserve) && Number(s.reserve) >= 0;
   const deficit = required && reserveValid ? Math.max(0, required.reserve - Number(s.reserve)) : null;
   const sufficient = deficit !== null && deficit <= 1e-6;
@@ -37,6 +37,12 @@ export default function ReserveSetup({project, onChange, onCriticalLoads, busy =
     </div>;
   }
 
+  if(!enforced && s.reserve===0)return <section className="card reserve-setup" id={fieldId('settings.reserve_design_enforced')} tabIndex={-1}>
+    <h2>Diesel startup</h2>
+    <div className="formgrid">{amount('startup_hours','Diesel startup delay','minutes','Delay before the generator can supply demand. The optional battery reserve is independent of this delay.',60)}</div>
+    <label className="toggle"><input type="checkbox" disabled={busy} checked={false} onChange={()=>onChange({reserve_design_enforced:true,reserve:s.saved_flexza_reserve_kWh??0})}/>Enable the FLEXZA blackout reserve</label>
+    <p>No extra energy is held back for startup. The battery still respects its technical minimum state of charge.</p>
+  </section>;
   return <section className="card reserve-setup" aria-labelledby="reserve-setup-title">
     <div className="heading-with-info"><h2 id="reserve-setup-title">Battery reserve during diesel startup</h2><InfoPopover title="How the reserve is calculated">
       <p>Design critical power = PERCENTILE.INC(critical-load interval powers, coverage % ÷ 100). Required BESS output power = design critical power + extra conservative power. Minimum stored reserve (kWh) = required power × diesel startup minutes ÷ 60 ÷ battery discharge efficiency. Both startup requirements are zero when the delay is zero.</p>
@@ -44,6 +50,7 @@ export default function ReserveSetup({project, onChange, onCriticalLoads, busy =
       <p>{s.growth_enabled?'Sizing uses the mature profile assigned to year '+Math.min(project.years.length,5)+'.':'Sizing includes each distinct profile assigned to an operating year once.'} Every interval counts, including times with zero critical demand or an available grid. Equal 15, 30 or 60 minute intervals have equal time weights. Divide input kWh by interval hours, then apply load margin and distribution losses. The peak is the largest interval average. Discharge efficiency is the square root of round-trip efficiency.</p>
       <p>This conservative sizing calculation assumes zero PV. Available PV can still supply demand in the dispatch. The selected reserve is stored energy above the technical minimum SOC; changing a requirement never increases your entered reserve automatically.</p>
     </InfoPopover></div>
+    <button type="button" disabled={busy} onClick={()=>onChange({reserve_design_enforced:false,saved_flexza_reserve_kWh:s.reserve??0,reserve:0})}>Turn off the FLEXZA reserve</button>
     <p>Enter the reserve you want to maintain and compare it with the energy needed while the diesel starts.</p>
     {s.growth_enabled&&<p className="reserve-setup-note">Sizing uses year {Math.min(project.years.length,5)} ({project.years[Math.min(project.years.length,5)-1]?.profile}). The simulation checks critical demand and available reserve in each operating year.</p>}
 

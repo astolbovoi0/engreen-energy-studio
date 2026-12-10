@@ -144,9 +144,11 @@ O&M is either gross component asset bases × annual percentages or the ADV itemi
 
 Residual value = gross asset base × residual percentage, received in the final economic year and discounted from that year. It is **not** automatically prorated from remaining useful life. The percentage is an explicit assumption, and refers to gross replacement value, not the grant-reduced cost.
 
-LCOE_full = [gross initial CAPEX + sum((technical OPEX + replacement − residual) × DF)] / sum(served end-user kWh × DF). LCOE_net replaces only initial CAPEX with net investment. Revenues and the monetary valuation of unserved energy are excluded from LCOE; actual unserved kWh reduce its denominator. Unserved-energy cost is included in NPV for both project and BAU.
+PV + BESS LCOE = discounted direct gross PV, battery and converter costs including maintenance and replacements less residual value, divided by discounted PV generation after curtailment. Exports and battery charging are counted once at generation. The indicator is unavailable when useful solar generation is zero.
 
-ADV corrections beyond BoQ: the initial investment occurs at year zero (not inside Excel NPV); one explicit discount path replaces inconsistent fixed rates; the LCOE discounts costs and served energy separately; diesel fuel comes from dispatch instead of an arbitrary percentage; billing is based on the current year. The dispatch is chronological and applies battery efficiency only to battery flows.
+Basic financial analysis is available. Advanced is locked for a later version. Sizing compares candidates using year 5 alone (or the last year of a shorter project). It repeats the reference year's operations and prices over the economic horizon. Final simulation keeps the chosen sizes and applies annual inputs. In fast mode, simulated years 5 and 20 anchor intermediate annual estimates on a 20-year study. The extra supply needed after PV losses, storage, exports and curtailment is split by year 5 grid and diesel energy shares, subject to capacity. When both shares are absent, the final year's mix is used if available.
+
+ADV corrections beyond BoQ: the initial investment occurs at year zero (not inside Excel NPV); one explicit discount path replaces inconsistent fixed rates; the PV + BESS LCOE discounts direct costs and useful PV production separately; diesel fuel comes from dispatch instead of an arbitrary percentage; billing is based on the current year. The dispatch is chronological and applies battery efficiency only to battery flows.
 
 ## Genetic algorithm
 
@@ -182,15 +184,15 @@ The results overview includes annual demand coverage and the source composition 
 
 ## Reserve inputs during diesel startup
 
-When the candidate project includes BESS and diesel, Operating rules groups the diesel delay in minutes, extra conservative power in kW and selected stored reserve in kWh. New projects start with a configurable five-minute delay and the conservative Excel reserve checks enabled. Imported projects keep their entered delay and reserve, including a ten-minute delay if supplied by their workbook. Older projects that did not enable the extra checks keep their rule until Apply Excel reserve checks is selected.
+With a battery and a diesel generator, enable the optional FLEXZA reserve under Operating rules. It starts off in new projects. The startup delay defaults to five minutes. Minimum load to start is a percentage of diesel rated power. Zero leaves the start command unchanged. A running generator may deliver less than the start threshold.
 
-The displayed minimum is (peak critical demand plus extra power) times the startup delay in hours, divided by discharge efficiency. The peak is measured at the model bus, including the configured load margin and distribution losses. The sizing check assumes zero PV; actual available PV still supplies load in dispatch. The chosen reserve is not increased automatically. The energy comparison is separate from the simulation checks on capacity, PCS power and reserve at blackout onset. Critical demand must be selected explicitly; a missing profile is not assumed to be zero.
+The minimum reserve equals the selected percentile of critical power plus extra power, multiplied by the startup delay in hours and divided by discharge efficiency. The percentile is measured at the system bus and includes zero-demand intervals. At 100% this selects the peak.
 
 The conservative candidate-design checks do not apply merely because BESS and diesel exist in BAU. BAU keeps its normal reserve, startup and SOC assumptions. Selecting candidate components with a zero size still subjects that design to the active reserve checks.
 
 ## Service maxima, currency and grants
 
-Total and priority unserved-energy limits have independent enable checkboxes. Disabling a limit retains its entered percentage, removes that feasibility restriction, and keeps shortages and their economic costs in the results. The selected objective still applies. Existing projects retain enabled limits. Choose the calculation currency in Project setup before entering monetary assumptions; annual price fields show their configured input currency and unit. Optional source-currency assignments and fixed rates are configured under Currencies and exchange rates. Existing currency codes and amounts are retained until explicitly edited. Grants by component are entered in Prices & funding using the existing component grant percentages. PV, BESS energy, PCS, diesel and distribution have separate gross BoQ bases; the grant on remaining costs applies to the remainder. The distribution grant is linked to distribution costs even off-grid. Grants and community funding reduce net initial investment, not gross CAPEX, O&M bases or budget consumption. The report retains these switches and percentages and includes a native Excel service-target check.
+Average service is fully served hours divided by hours with demand. Missed periods remain visible under Warnings. Estimated years use interpolated service hours. Select Each period for stricter checks with full simulation. Total and critical unserved-energy limits start off independently. Enable the critical limit at 0% to require full critical supply. Disabling a limit retains its entered percentage, removes that feasibility restriction, and keeps shortages and their economic costs in the results. The selected objective still applies. Existing projects retain enabled limits. Choose the calculation currency in Project setup before entering monetary assumptions; annual price fields show their configured input currency and unit. Optional source-currency assignments and fixed rates are configured under Currencies and exchange rates. Existing currency codes and amounts are retained until explicitly edited. Grants by component are entered in Prices & funding using the existing component grant percentages. PV, BESS energy, PCS, diesel and distribution have separate gross BoQ bases; the grant on remaining costs applies to the remainder. The distribution grant is linked to distribution costs even off-grid. Grants and community funding reduce net initial investment, not gross CAPEX, O&M bases or budget consumption. The report retains these switches and percentages and includes a native Excel service-target check.
 
 ## Preliminary financial analysis or detailed BoQ
 
@@ -222,9 +224,9 @@ Load calendar corrections are explicit: demand row order is retained, earlier da
 ## Multi-objective studies and comparison with BAU
 
 In Project setup, choose Optimize sizes, then Compare trade-offs. Select two or
-three distinct goals: maximize NPV versus BAU, minimize net-investment LCOE,
+three distinct goals among NPV or IRR versus BAU, minimum PV + BESS LCOE,
 maximize load served, or minimize operational CO2. Each goal has an information
-control with its formula, units and definitions. Max NPV requires an explicitly
+control with its formula, units and definitions. Max NPV and Max IRR require an explicitly
 configured and simulated BAU. Min CO2 requires emissions assessment and stated
 emission factors.
 

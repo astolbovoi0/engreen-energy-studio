@@ -55,7 +55,7 @@ test('selected zero-size equipment keeps the reserve control editable, but desel
 test('equipment only in BAU retains operating inputs without imposing candidate reserve design',()=>{
   for(const excluded of [['battery'],['diesel'],['battery','diesel']]){
     const p=freshProject(read('defaults.json'));
-    Object.assign(p.settings,{use_bau:true,priority_mode:'None',startup_load_scope:'All load',battery_running_scope:'All load',startup_hours:.25,reserve:3,reserve_extra_power_kW:5,initial_soc_mode:'Fixed percentage',initial_soc:50,annual_state_mode:'Repeat initial state'});
+    Object.assign(p.settings,{use_bau:true,priority_mode:'None',startup_load_scope:'All load',battery_running_scope:'All load',startup_hours:.25,reserve:3,reserve_design_enforced:true,reserve_extra_power_kW:5,initial_soc_mode:'Fixed percentage',initial_soc:50,annual_state_mode:'Repeat initial state'});
     p.configuration.components.battery=true;p.configuration.components.diesel=true;
     p.configuration.bau_components.battery=true;p.configuration.bau_components.diesel=true;
     for(const key of excluded)p.configuration.components[key]=false;

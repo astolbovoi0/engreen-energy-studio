@@ -52,6 +52,7 @@ class ParetoTests(unittest.TestCase):
                     metrics=dict(npv_vs_bau=result['financial']['npv']-entry['bau']['financial']['npv'],
                         lcoe_net=result['financial']['lcoe_net'],served_pct=result['served_pct'],
                         emissions_kg=sum(row['emissions'] for row in result['financial']['years']))
+                    if 'Min LCOE' in goals and metrics['lcoe_net'] is None:continue
                     expected.append((tuple(metrics[goal['key']] for goal in data['objectives']),result['feasible'],result['violation']))
                 self.assertEqual(vectors(entry),oracle(expected,[goal['direction'] for goal in data['objectives']]))
                 self.assertTrue(data['exact']);self.assertEqual(entry['search']['evaluations'],9)
@@ -119,7 +120,7 @@ class ParetoTests(unittest.TestCase):
         p['components']['pv']['max']=0
         result=model.run(p,log=lambda _:None)['results'][0];data=result['search']['pareto']
         self.assertEqual(data['points'],[]);self.assertIsNone(data['representative_id'])
-        self.assertIn('positive served energy',data['status']);self.assertIsNone(result['result']['financial']['lcoe_net'])
+        self.assertIn('positive PV generation after curtailment',data['status']);self.assertIsNone(result['result']['financial']['lcoe_net'])
         json.dumps(result,allow_nan=False)
 
     def test_empty_budget_front_still_computes_without_budget_alternative(self):

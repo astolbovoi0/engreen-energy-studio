@@ -10,9 +10,9 @@ export type ObjectivePatch = {objective: ObjectiveName | 'Multi-objective'; pare
 export const PARETO_OBJECTIVES: {name: ObjectiveName; label: string; detail: string}[] = [
   {name: 'Max NPV', label: 'Maximize NPV versus BAU', detail: 'Economic benefit over the reference system'},
   {name: 'Max IRR', label: 'Maximize IRR versus BAU', detail: 'Annual return on incremental economic flows, including unserved-energy value'},
-  {name: 'Min LCOE', label: 'Minimize net LCOE', detail: 'Discounted technical cost per served kWh'},
-  {name: 'Max load served', label: 'Maximize load served', detail: 'Share of demand supplied over the study'},
-  {name: 'Min CO2', label: 'Minimize operating CO₂', detail: 'Grid and diesel emissions over the study'},
+  {name: 'Min LCOE', label: 'Minimize PV + BESS LCOE', detail: 'Direct cost per useful solar kWh'},
+  {name: 'Max load served', label: 'Maximize load served', detail: 'Share of demand supplied in the sizing year'},
+  {name: 'Min CO2', label: 'Minimize operating CO₂', detail: 'Grid and diesel emissions in the sizing year'},
 ];
 
 export function ObjectiveFormula({name}: {name: ObjectiveName}) {
@@ -31,15 +31,15 @@ export function ObjectiveFormula({name}: {name: ObjectiveName}) {
     <p>A zero or positive initial incremental flow, no valid root, multiple roots or an ambiguous numerical root makes IRR unavailable for ranking. These cases are shown explicitly and are never treated as 0%. Service, reserve and budget constraints still apply.</p>
   </>;
   if (name === 'Min LCOE') return <>
-    <p><b>Minimize LCOE using net initial investment.</b></p>
-    <p className="po-formula">[I₀,net + Σₜ (OPEXₜ + replacementsₜ − residualₜ) × DFₜ] ÷ Σₜ (served kWhₜ × DFₜ)</p>
-    <p>I₀,net is gross CAPEX less grants and community contributions. OPEX covers grid purchases, diesel fuel and O&amp;M. DF is the cumulative annual discount factor. The unit is project currency per served kWh.</p>
-    <p>Revenue and unserved-energy valuation are excluded. A design serving no discounted energy has no defined LCOE and cannot be selected by this objective. The service constraints still apply.</p>
+    <p><b>Minimize the production cost of PV + BESS.</b></p>
+    <p className="po-formula">[PV + battery + PCS gross investment + Σₜ (direct O&amp;Mₜ + replacementsₜ − residualₜ) × DFₜ] ÷ Σₜ [(PV generationₜ − curtailmentₜ) × DFₜ]</p>
+    <p>DF is the cumulative discount factor. Only solar and storage costs are included. Energy used directly, exported or sent to storage is counted once, when produced. Battery discharge is never counted again.</p>
+    <p>Grid purchases, diesel, grants, distribution and sales are excluded. With zero usable PV output this objective is undefined.</p>
   </>;
   if (name === 'Max load served') return <>
     <p><b>Maximize the share of total demand served.</b></p>
     <p className="po-formula">100 × Σₜ served kWhₜ ÷ Σₜ demanded kWhₜ</p>
-    <p>The sums cover the full economic horizon with the configured annual treatment of the input profiles. The result is a percentage of energy demand, not the percentage of intervals without an outage.</p>
+    <p>Sizing uses the reference year. Final results cover the full economic horizon. The result is a percentage of energy demand, not the percentage of intervals without an outage.</p>
     <p>For a fixed demand this is equivalent to minimizing unserved kWh. Total-service, priority-service and battery-reserve constraints remain separate requirements.</p>
   </>;
   return <>

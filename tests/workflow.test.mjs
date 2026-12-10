@@ -7,7 +7,14 @@ const seed=read('../public/defaults.json'),spec=read('../public/schema.json');
 const page=fs.readFileSync(new URL('../app/page.tsx',import.meta.url),'utf8');
 const sections=vm.runInNewContext('('+page.split(/const formSections\s*:\s*D\s*=\s*/)[1].split('\n};')[0]+'\n})');
 let p=freshProject(seed);p.settings.investment_mode='Detailed BoQ';
-assert.equal(p.settings.reserve_design_enforced,true,'new projects apply the Excel reserve checks');
+assert.equal(p.settings.reserve_design_enforced,false,'the FLEXZA guarantee is opt-in');
+assert.equal(p.settings.reserve,0);
+assert.equal(p.settings.limit_unserved,false);
+assert.equal(p.settings.limit_priority_unserved,false);
+assert.equal(p.settings.max_unserved_pct,null);
+assert.equal(p.settings.priority_unserved_pct,0);
+assert.equal(p.settings.service_aggregation,'Average');
+assert.equal(p.settings.pv_loss_allocation,'Year 5 shares');
 assert.equal(p.settings.startup_hours,5/60,'new projects start with an editable five-minute diesel delay');
 assert.equal(seed.settings.startup_hours,1,'freshProject must not change the supplied seed startup delay');
 // Retain the original checks for legacy projects without explicit membership or reserve policy.

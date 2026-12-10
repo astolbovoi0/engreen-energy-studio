@@ -343,6 +343,16 @@ def _capital(ws, run, investment=None):
         line(35,['Billing as share of retail sales',s['billing_pct']/100])
         line(36,['Payroll, monitoring and repairs','=E25+C32+C34','=E25+D32+D34' if bau else None],total=True)
         ws['C33'].number_format=ws['C35'].number_format=RATE
+    line(38,['PV + BESS including PCS','Project','BAU' if bau else ''],True)
+    line(39,['New investment','=SUM(C3:C5)',0 if bau else None])
+    itemized=s['om_mode']!='Component percentages'
+    # An unallocated opening BAU investment cannot be attributed to solar.
+    line(40,['Direct O&M before retention','=C32+C39*C33' if itemized else '=SUM(G3:G5)',
+             ('=D32+SUM(C14:C16)*C33' if itemized and not explicit else '=SUM(E14:E16)') if bau else None])
+    line(41,['Retained O&M','=SUM(L14:L16)' if bau and existing_assets.enabled(p) else 0])
+    line(42,['Annual O&M before indexation','=C40+C41','=D40' if bau else None],total=True)
+    line(43,['Residual value','=SUM(L3:L5)+SUM(M14:M16)' if bau and existing_assets.enabled(p) else '=SUM(L3:L5)',
+             '=SUM(J14:J16)' if bau else None],total=True)
     ws.print_area=f'B1:M{ws.max_row}'
     return link
 
@@ -463,9 +473,11 @@ def _details(d, t, run, groups, side, assets, links, energy=None):
                 ('export','Grid exports','base_export_revenue','export_revenue','sell_price','export_factor','exports')]:
             quantity(key,label)
             def base_rate(n):
+                a=annual[n-1]
+                if key=='grid' and a.get('estimated') and year_five_shares(run):
+                    return f'=IF({R("grid",5)}>0,{R("grid_price",5)},{R("grid_price",d.life)})'
                 if s['prices']=='Constant':
                     return s[price]
-                a=annual[n-1]
                 if not a[key]:
                     return 0.
                 if source in a:
@@ -477,10 +489,38 @@ def _details(d, t, run, groups, side, assets, links, energy=None):
             row(key+'_applied',label+' · applied rate',lambda n:f'={R(key+"_price",n)}*{t.link(factor,n)}',money+'/kWh',fmt=PRICE)
             row(target,label+' · annual amount',lambda n:f'={R(key,n)}*{R(key+"_applied",n)}')
         quantity('diesel','Diesel generation')
+        if not energy:
+            supply_split(d, run, side, financial=True)
         row('litres','Fuel consumption',lambda n:f'={R("diesel",n)}/{t.link("diesel_yield",n)}','L')
         row('diesel_cost','Fuel expenditure',lambda n:f'={R("litres",n)}*{t.link("diesel_price",n)}')
         row('ens','Unserved energy valuation',lambda n:f'={R("unserved",n)}*{t.link("unserved_rate",n)}')
         _lifecycle(d,t,run,assets,side)
+    # The LCOE denominator stays at the PV production boundary. Storage
+    # discharge (including diesel-charged energy) must never be added again.
+    quantity('pv','PV generation',bp_row=88)
+    quantity('curtail','Curtailed PV',bp_row=89)
+    row('solar_kwh','PV generation after curtailment',lambda n:f'={R("pv",n)}-{R("curtail",n)}','kWh')
+    if links:
+        row('solar_capex','New PV, BESS and PCS investment',zero=bp(87))
+        for key,label,i in [('solar_om','Direct PV + BESS O&M',90),('solar_renew','PV + BESS replacements',91),
+                            ('solar_credit','PV + BESS residual',92)]:
+            row(key,label,lambda n:bp(i,n))
+    else:
+        solar_column='D' if baseline else 'C'
+        row('solar_capex','New PV, BESS and PCS investment',zero='='+assets(solar_column+'39'))
+        retained=not baseline and run.get('bau') and existing_assets.enabled(run['inputs'])
+        residual=assets(solar_column+'43')
+        row('solar_om','Direct PV + BESS O&M',lambda n:'='+assets(solar_column+'42')+'*'+t.link('om_factor',n))
+        labels=[]
+        for existing in [False,True]:
+            if (existing and (baseline or retained)) or (not existing and not baseline):
+                labels.extend(('Existing ' if existing else 'New ')+name+' replacement'
+                              for name in ('PV','BESS','PCS'))
+        def renew(n):
+            terms='+'.join(R(label,n) for label in labels)
+            return '=(' + terms + ')*'+t.link('replacement_factor',n)
+        row('solar_renew','PV + BESS replacements',renew)
+        row('solar_credit','PV + BESS residual',lambda n:'='+residual if n==d.life else 0)
     row('revenue','Total revenues including capacity',lambda n:
         f'={R("retail",n)}+{R("fees",n)}+{R("exports",n)}+{t.link("capacity_revenue",n)}',total=True)
     row('opex','Total OPEX',lambda n:f'={R("grid_cost",n)}+{R("diesel_cost",n)}+{R("om",n)}',total=True)
@@ -517,9 +557,18 @@ def _discounted_metrics(d,statement,run,side):
     row('energy_total','Total discounted energy','kWh',zero='='+total('pv_served'))
     row('npc_gross','NPC before support',money,zero=f'={ref("gross")}+{total("pv_cost")}')
     row('npc','NPC after support',money,zero=f'={ref("npc_gross")}-{ref("grant")}-{ref("contribution")}',total=True)
-    kwh=ref('energy_total')
-    for key,label in [('npc_gross','LCOE before support'),('npc','LCOE after support')]:
-        row('lcoe_'+key,label,money+'/kWh',zero=f'=IF({kwh}=0,"n.a.",{ref(key)}/{kwh})',fmt=PRICE,total=True)
+    row('solar_cost','Direct PV + BESS cost',money,
+        lambda n:f'={ref("solar_om",n)}+{ref("solar_renew",n)}-{ref("solar_credit",n)}',
+        zero='='+ref('solar_capex'))
+    row('disc_solar_cost','Discounted PV + BESS cost',money,
+        lambda n:f'={ref("solar_cost",n)}*{statement.link("discount",n)}',zero='='+ref('solar_capex'))
+    row('disc_solar_kwh','Discounted useful PV','kWh',
+        lambda n:f'={ref("solar_kwh",n)}*{statement.link("discount",n)}')
+    kwh=total('disc_solar_kwh')
+    row('solar_lcoe','LCOE · PV + BESS',money+'/kWh',
+        zero=f'=IF({kwh}<=1E-9,"n.a.",{total("disc_solar_cost")}/{kwh})',fmt=PRICE,total=True)
+    d.note('Gross PV, battery and PCS costs only. Annual PV generation after curtailment includes energy used for charging once. '
+           'Existing equipment contributes future costs and residual credits. Itemised O&M includes PV monitoring and attributable repairs only.')
 
 
 def _statement(cf, t, d, run, groups):
@@ -616,12 +665,56 @@ def first_year(run):
     return int(calendar) if calendar else None
 
 
-def energy_basis(schedule, annual):
+def year_five_shares(run):
+    return run['inputs']['settings'].get('pv_loss_allocation') == 'Year 5 shares'
+
+
+def supply_split(sheet, run, side, *, financial=False):
+    """Use the same anchor totals and fleet shares in the energy and finance exports."""
+    annual=run[side]['annual']
+    if not year_five_shares(run) or not any(a.get('estimated') for a in annual):
+        return
+    def key(name):
+        return (side,name) if financial else name
+    def ref(name,n):
+        return sheet.ref(key(name),n)
+    def total(n):
+        if annual[n-1].get('estimated'):
+            return sheet.interpolate(key('supply'),n)
+        return f'={ref("grid",n)}+{ref("diesel",n)}'
+    def fraction(n):
+        a=annual[n-1]
+        if not a.get('estimated'):
+            return f'=IF({ref("supply",n)}=0,0,{ref("grid",n)}/{ref("supply",n)})'
+        if a.get('allocation_limited'):
+            # Capacity and charging limits depend on simulated equipment and availability.
+            return a['grid']/(a['grid']+a['diesel'])
+        return f'=IF({ref("supply",5)}>0,{ref("grid_share",5)},{ref("grid_share",sheet.life)})'
+    sheet.row(key('supply'),'Grid + diesel supply','kWh',total)
+    sheet.row(key('grid_share'),'Grid share of supply','%',fraction,fmt=RATE,source=True)
+    if any(a.get('allocation_limited') for a in annual):
+        sheet.note('Blue grid shares in estimated years reflect available capacity and battery charging limits. '
+                   'Rerun the simulation after changing these constraints.')
+    def update(name,n,formula):
+        cell=sheet.ws[ref(name,n)]
+        cell.value=formula
+        cell.font=_font('101B29')
+    for n,a in enumerate(annual,1):
+        if not a.get('estimated'):
+            continue
+        update('grid',n,f'={ref("supply",n)}*{ref("grid_share",n)}')
+        update('diesel',n,f'=MAX(0,{ref("supply",n)}-{ref("grid",n)})')
+        if not financial:
+            update('diesel_to_load',n,f'=MAX(0,{ref("diesel",n)}-{ref("diesel_to_battery",n)})')
+
+
+def energy_basis(schedule, annual, shares=False):
     schedule.row('basis','Annual energy basis','',lambda n:
                  'Estimated' if annual[n-1].get('estimated') else 'Simulated',fmt='General',total=True)
     if any(a.get('estimated') for a in annual):
-        schedule.note(f'Estimated years use linear interpolation of annual energy between years 5 and {len(annual)}. '
-                      'Only simulated years have interval data. Prices and financial assumptions apply year by year.')
+        method=(f'PV is interpolated from year 5 to {len(annual)}. Grid and diesel split the remaining supply in year 5 proportions (final year if zero), within capacity. '
+                if shares else f'Estimated years use linear interpolation of annual energy between years 5 and {len(annual)}. ')
+        schedule.note(method+'Only simulated years have interval data. Prices and financial assumptions apply year by year.')
 
 
 def add_cash_flow(workbook,run,*,links=None,index=1,fix=lambda f:f,category_refs=None,energy=None,investment=None):
@@ -637,7 +730,7 @@ def add_cash_flow(workbook,run,*,links=None,index=1,fix=lambda f:f,category_refs
     groups=_categories(run)
     main.note('Scenario · '+str(run['name'])+'  |  '+str(s.get('name') or 'Engreen Energy Studio'))
     if any(a.get('estimated') for a in run['result']['annual']):
-        energy_basis(main,run['result']['annual'])
+        energy_basis(main,run['result']['annual'],year_five_shares(run))
     if links:
         if s.get('operation_year') and 'Operating life' in workbook.sheetnames:
             main.ws['D1']="='Operating life'!B3-1"

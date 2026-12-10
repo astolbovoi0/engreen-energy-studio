@@ -52,9 +52,9 @@ test('objective picker preserves the supported single goals and exposes validati
   assert.match(html, /3 selected/); assert.match(html, /type="checkbox" disabled=""/);
 });
 
-test('objective formulas distinguish net LCOE, horizon service, operating emissions and incremental economic benefit', () => {
+test('objective formulas distinguish PV and BESS LCOE, horizon service, operating emissions and incremental economic benefit', () => {
   let html = render(ObjectiveFormula, {name: 'Min LCOE'});
-  assert.match(html, /net initial investment/); assert.match(html, /Revenue and unserved-energy valuation are excluded/);
+  assert.match(html, /production cost of PV/); assert.match(html, /Grid purchases, diesel, grants, distribution and sales are excluded/);assert.match(html,/curtailment/);
   html = render(ObjectiveFormula, {name: 'Min CO2'});
   assert.match(html, /kg CO₂\/litre/); assert.match(html, /undiscounted kg CO₂/);
   html = render(ObjectiveFormula, {name: 'Max load served'});

@@ -46,7 +46,11 @@ export function freshProject(seed:D):D {
   const p=structuredClone(seed);p.settings={...searchDefaults,...existingDefaults,...p.settings,search_method:'Genetic algorithm',population:12,generations:6,mutation:.25,elite:2,tournament:3,ga_max_evaluations:60,ga_stall_generations:3,bau_cost_mode:'Independent amounts'};
   for(const k of ['step','rte','initial_soc','c_rate','buy_price','sell_price','unserved_cost','latitude','longitude','utc_offset','export_limit','watchman_salary','technician_salary','lineman_salary','monitoring_fixed','monitoring_per_kw'])p.settings[k]=null;
   p.model_revision=MODEL_REVISION;p.settings.investment_mode='Preliminary component costs';
-  p.settings.reserve_design_enforced=true;
+  Object.assign(p.settings,{
+    reserve_design_enforced:false,reserve:0,limit_unserved:false,max_unserved_pct:null,limit_priority_unserved:false,priority_unserved_pct:0,
+    service_enabled:false,service_aggregation:'Average',service_unit:'Percent',service_min:90,
+    service_period:'Weekly',service_scope:'Total',diesel_min_start_pct:0,pv_loss_allocation:'Year 5 shares'
+  });
   p.settings.estimate_energy=Number(p.settings.life)>6;
   p.settings.reserve_coverage_pct=100;
   p.settings.startup_hours=5/60;
@@ -94,7 +98,7 @@ export function relevantSetting(p:D,k:string):boolean {
   if(k==='initial_soc_mode')return batt;
   if(k==='initial_soc')return batt&&operatingValue(s,'initial_soc_mode')==='Fixed percentage';
   if(k==='annual_state_mode')return s.life>1&&(potential(p,'battery')||potential(p,'diesel'));
-  if(k==='reserve_coverage_pct')return hasProjectReserveComponents(p);
+  if(k==='reserve_coverage_pct')return hasProjectReserveComponents(p)&&s.reserve_design_enforced===true;
   if(k==='reserve_design_enforced')return hasProjectReserveComponents(p);
   if(k==='reserve_extra_power_kW')return hasProjectReserveComponents(p)&&operatingValue(s,'reserve_design_enforced')===true;
   if(['rte','dod','reserve','use_battery_grid','power_mode'].includes(k))return batt;
@@ -260,6 +264,7 @@ export function issuesFor(p:D,page:string,spec:D,sections:D):Issue[] {
     if(badStart(s))add('settings.dispatch_change_year','Dispatch change year','Choose a year from 2 through the final project year or remove the scheduled change.');
     if(s.estimate_energy)for(const message of estimateBlockers(p))add('settings.estimate_energy','Annual simulation required',message+' Switch to annual simulation in Operating rules.');
     if(gateEnabled(p,'pv')&&s.pv_degradation_pct!==undefined)num('settings.pv_degradation_pct','Annual PV degradation (%)',s.pv_degradation_pct,0,100);
+    if(gateEnabled(p,'diesel')&&s.diesel_min_start_pct!==undefined)num('settings.diesel_min_start_pct','Minimum load for diesel start (%)',s.diesel_min_start_pct,0,100);
     if(s.service_enabled){
       const hours:Record<string,number>={Daily:24,Weekly:168,Monthly:744,Annual:8784};
       const period=s.service_period===undefined?'Weekly':s.service_period;

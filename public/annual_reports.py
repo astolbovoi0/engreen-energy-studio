@@ -18,7 +18,8 @@ def energy_sheet(book,run,side):
     title='BAU Energy' if side=='bau' else 'Energy'
     sheet=cf.Schedule(book.create_sheet(title),life,cf.first_year(run),title+' · annual results')
     sheet.note('Scenario · '+str(run['name'])+'  |  '+str(run['inputs']['settings'].get('name') or 'Engreen Energy Studio'))
-    cf.energy_basis(sheet,annual)
+    shares=cf.year_five_shares(run)
+    cf.energy_basis(sheet,annual,shares)
     sheet.note('Annual totals only. Use the dispatch export for interval data from simulated years. '
                'Blue numbers are saved results. Percentage rows are calculated from the annual totals.')
     if any(a['factor']!=1 for a in annual):
@@ -73,10 +74,24 @@ def energy_sheet(book,run,side):
     if annual[0].get('service'):
         sample=annual[0]['service']
         unit='%' if sample['unit']=='Percent' else 'h'
-        sheet.note(f"Minimum service  ·  {sample['minimum']:g} {unit}   /   {sample['period']}   /   {sample['scope']} load")
+        rule=sample.get('aggregation','Each period')
+        sheet.note(f"Minimum service  ·  {sample['minimum']:g} {unit}   /   {sample['period']}   /   {sample['scope']} load   /   {rule}")
+        if rule=='Average':
+            sheet.note('The target applies to the sum of hours across the study. Period misses are advisory. Only simulated years have period counts.')
+            sheet.row('required_h','Required service hours','h',lambda n:annual[n-1]['service']['required_h'],source=True)
+            def pooled_gap(n):
+                if n!=life:return None
+                served=f'SUM({sheet.ref("service_hours",1)}:{sheet.ref("service_hours",life)})'
+                required=f'SUM({sheet.ref("required_h",1)}:{sheet.ref("required_h",life)})'
+                return f'=MAX(0,{required}-{served})'
+            sheet.row('pooled_gap','Service deficit over entire study','h',pooled_gap,total=True)
         for key,label,unit in [('periods','Periods assessed','periods'),('failed','Periods below target','periods'),
-                               ('shortfall_h','Total hours below target','h')]:
-            sheet.row(key,label,unit,lambda n:annual[n-1]['service'][key],source=True)
+                               ('period_shortfall_h','Sum of individual period deficits','h')]:
+            def measured(n):
+                row=annual[n-1]
+                if row.get('estimated'):return None
+                return row['service'].get(key,row['service']['shortfall_h'])
+            sheet.row(key,label,unit,measured,source=True)
     sheet.band('Generation, grid and storage')
     for key,label in [
         ('pv','PV generation'),('pv_charge','PV to battery'),('curtail','Curtailed PV'),
@@ -85,6 +100,7 @@ def energy_sheet(book,run,side):
         ('charge','Battery charge'),('discharge','Battery discharge'),
         ('starting_soc','Opening stored energy'),('ending_soc','Closing stored energy')]:
         physical(key,label)
+    cf.supply_split(sheet, run, side)
     sheet.row('diesel_yield','Diesel electrical yield','kWh/L',
               lambda n:run['inputs']['years'][n-1]['diesel_yield'],fmt=cf.FACTOR,source=True)
     sheet.row('fuel','Fuel consumption','L',lambda n:f'={sheet.ref("diesel",n)}/{sheet.ref("diesel_yield",n)}')
@@ -239,6 +255,7 @@ def export(run,kind):
         for side in ('result','bau'):
             if run.get(side):
                 energy[side]=energy_sheet(workbook,run,side)
+        reports.service_periods_sheet(workbook,run)
     costs=boq_sheet(workbook,run,audit) if kind in ('boq','combined') else None
     if kind in ('finance','combined'):
         cf.add_cash_flow(workbook,run,energy=energy,investment=costs)

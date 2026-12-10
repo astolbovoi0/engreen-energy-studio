@@ -166,7 +166,7 @@ class SummaryExports(unittest.TestCase):
             for side,name,sheet in [('result','Project','Energy'),('bau','BAU','BAU Energy')]:
                 f=run[side]['financial']
                 for label,key in [('Absolute economic NPV','npv'),('NPC after support','npc'),
-                                  ('LCOE after support','lcoe_net'),('LCOE before support','lcoe_gross')]:
+                                  ('LCOE · PV + BESS','lcoe_gross')]:
                     actual=value(calc,name+' · '+label,0,'CF Detail')
                     if f[key] is None:
                         self.assertEqual(actual,'n.a.')

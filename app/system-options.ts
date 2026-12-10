@@ -34,7 +34,7 @@ export function yearEnabled(p:D,k:string){
 }
 export function rateEnabled(p:D,row:number|string){return ((rules.rates as D)[row]||[]).every((key:string)=>gateEnabled(p,key));}
 /** Resolve scalar case inputs before deciding which dependent values are used. */
-const studyKeys=new Set(['service_enabled','service_period','service_unit','service_min','service_scope','pv_degradation_pct','compare_dispatch','growth_enabled','estimate_energy','dispatch_change_year','later_dispatch_order','later_outage_dispatch_order']);
+const studyKeys=new Set(['service_aggregation','diesel_min_start_pct','pv_loss_allocation','service_enabled','service_period','service_unit','service_min','service_scope','pv_degradation_pct','compare_dispatch','growth_enabled','estimate_energy','dispatch_change_year','later_dispatch_order','later_outage_dispatch_order']);
 export function resolveScenarioInputs(project:D,scenario:D):D {
  const p:D={...project,settings:{...project.settings},components:structuredClone(project.components),bau_components:structuredClone(project.bau_components),boq_rates:{...project.boq_rates},years:project.years.map((row:D)=>({...row})),scenarios:[{...scenario,changes:[]}]};
  for(const change of [...(scenario.changes||[])].sort((a:D,b:D)=>Number(!String(a.target).startsWith('years.*.'))-Number(!String(b.target).startsWith('years.*.')))){
@@ -112,6 +112,7 @@ export function applyConfiguration(p:D):D {
  const battery=gateEnabled(n,'battery'),diesel=gateEnabled(n,'diesel');
  const resetOptional=(key:string,value:any)=>{if(Object.hasOwn(n.settings,key))n.settings[key]=value;};
  if(!hasProjectReserveComponents(n)){resetOptional('reserve_design_enforced',false);resetOptional('reserve_extra_power_kW',0);resetOptional('reserve_coverage_pct',100);}
+ if(!diesel)resetOptional('diesel_min_start_pct',0);
  if(!battery)resetOptional('initial_soc_mode','Fixed percentage');
  if(!battery&&!diesel)resetOptional('annual_state_mode','Continuous');
  if(!gateEnabled(n,'pv'))resetOptional('pv_degradation_pct',0);

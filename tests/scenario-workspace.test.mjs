@@ -60,6 +60,9 @@ test('creating a workspace from accepted fixed sizes retains original optimizati
 });
 test('the service target is reachable and validated for an off-grid base',()=>{
  const p=project();p.settings.system='Off-grid';p.settings.max_unserved_pct=-1;
+ assert.equal(p.settings.limit_unserved,false);
+ assert.ok(!workflow.issuesFor(p,'Supply',spec,formSections).some(issue=>issue.path==='settings.max_unserved_pct'));
+ p.settings.limit_unserved=true;
  assert.ok(formSections.Supply.some(([,fields])=>fields.includes('max_unserved_pct')));
  assert.ok(workflow.issuesFor(p,'Supply',spec,formSections).some(issue=>issue.path==='settings.max_unserved_pct'));
 });

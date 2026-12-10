@@ -117,12 +117,15 @@ def preview(path):
     finally:wb.close()
 
 OPTIONS=('pv_degradation_pct','operation_year','growth_enabled','service_enabled','service_period','service_unit','service_min','service_scope','compare_dispatch','bau_dispatch_order','bau_outage_dispatch_order','post_growth_pct',
-         'estimate_energy','dispatch_change_year','later_dispatch_order','later_outage_dispatch_order')
+         'estimate_energy','dispatch_change_year','later_dispatch_order','later_outage_dispatch_order','diesel_min_start_pct',
+         'service_aggregation','pv_loss_allocation')
 GROWTH_ROW=2+OPTIONS.index('post_growth_pct')
+DIESEL_START_ROW=2+OPTIONS.index('diesel_min_start_pct')
 
 def write_study(w,p,header):
     from openpyxl.styles import PatternFill
     from openpyxl.utils import get_column_letter
+    from openpyxl.worksheet.datavalidation import DataValidation
     years=w['Years'];years['X6']='Retail tariff multiplier';years.column_dimensions['X'].width=26
     for i,y in enumerate(p['years'],7):years.cell(i,24,y.get('revenue_multiplier',1))
     years['Y6']='PV output factor';years.column_dimensions['Y'].width=22
@@ -143,11 +146,31 @@ def write_study(w,p,header):
     header(ws,1,['Study setting','Value','Notes'])
     for j,k in enumerate(OPTIONS,2):
         ws.cell(j,1,k);ws.cell(j,2,p['settings'].get(k,0 if j==2 else None))
+    for key,default,alternative,note in [
+        ('service_aggregation','Each period','Average','Average pools hours. Blank checks each period. Rerun after changes.'),
+        ('pv_loss_allocation','End points','Year 5 shares','Blank uses end point interpolation. Rerun after changes.')]:
+        row=2+OPTIONS.index(key)
+        value_cell=ws.cell(row,2)
+        value_cell.fill=PatternFill('solid',fgColor='DCEAF7')
+        ws.cell(row,3,note)
+        choice=DataValidation(type='list',formula1=f'"{default},{alternative}"',allow_blank=True)
+        choice.showErrorMessage=True
+        choice.error=f'Choose {default} or {alternative}.'
+        ws.add_data_validation(choice)
+        choice.add(value_cell)
     ws['C2']='Annual PV loss in %. Year 1 starts at 100%.'
     ws['C3']='Year 1 for reporting only.'
     ws['C4']='Use year 5 as the demand profile for later years. Rerun after changing this mode.'
     ws.cell(GROWTH_ROW,3,'Annual demand growth (%) from year 6. Blank means 0%. Connections and tariffs stay independent.')
-    ws.cell(2+OPTIONS.index('estimate_energy'),3,'TRUE simulates years 1–5 and the final year. Other annual energy flows are linear estimates.')
+    ws.cell(DIESEL_START_ROW,3,'Minimum start load (% of diesel kW). Blank or 0 disables. Running units may continue below this threshold.')
+    minimum=ws.cell(DIESEL_START_ROW,2)
+    minimum.fill=PatternFill('solid',fgColor='DCEAF7')
+    check=DataValidation(type='decimal',operator='between',formula1=0,formula2=100,allow_blank=True)
+    check.showErrorMessage=True
+    check.error='Enter a percentage from 0 to 100.'
+    ws.add_data_validation(check)
+    check.add(minimum)
+    ws.cell(2+OPTIONS.index('estimate_energy'),3,'TRUE simulates years 1–5 and the final year. Other years are estimated.')
     ws.cell(2+OPTIONS.index('dispatch_change_year'),3,'First year using the later project priorities. Leave blank to keep the initial order throughout.')
     ws.cell(2+OPTIONS.index('later_dispatch_order'),3,'Example: battery,grid,diesel. BAU priorities are independent.')
     ws.cell(2+OPTIONS.index('later_outage_dispatch_order'),3,'Battery, then Diesel or Diesel, then Battery. Rerun after changes.')

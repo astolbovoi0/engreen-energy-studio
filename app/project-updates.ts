@@ -7,7 +7,7 @@ type D=Record<string,any>;
 export const DIESEL_REVISION='2026-11-30-diesel-phases';
 export const SERVICE_REVISION='2026-11-30-service-funding';
 export const INVESTMENT_REVISION='2026-11-30-investment-method';
-export const MODEL_REVISION=RETENTION_REVISION;
+export const MODEL_REVISION='2026-12-10-representative-solar';
 const labels:D={diesel_start_trigger:'Diesel start command',startup_load_scope:'Loads supplied during startup',battery_running_scope:'Battery coverage after startup',outage_dispatch_order:'Outage dispatch order',diesel_charge_battery:'Diesel recharge of BESS',diesel_charge_target:'Diesel recharge target'};
 
 /** Preserve every supplied value. New controls receive the previous control policy. */
@@ -15,7 +15,20 @@ export function upgradeProject(original:D):{project:D;upgraded:boolean} {
  if(original.model_revision===MODEL_REVISION)return {project:original,upgraded:false};
  const p=structuredClone(original),s=p.settings;
  if(s.retain_bau_sizes===undefined)s.retain_bau_sizes=s.retain_bau_pv===true;
+ s.diesel_min_start_pct??=0;
+ s.service_aggregation??=s.service_enabled?'Each period':'Average';
+ s.pv_loss_allocation??='Year 5 shares';
  const history=[...(p.update_history||[])];
+ if(original.model_revision===RETENTION_REVISION){
+  history.push({id:MODEL_REVISION,date:new Date().toISOString(),pending:true,page:'Supply',reviewLabel:'Review operating rules',title:'Check your study before recalculating',message:'Your original constraints are retained. Review any enabled reserve and unserved-energy limits. New projects start with both switched off.',changes:[
+    {label:'Sizing',before:'Full project history',after:'Year 5 or last available year',page:'Project'},
+    {label:'LCOE',before:'Cost of energy served',after:'PV and battery production cost only',page:'Supply'},
+    {label:'Service target',before:s.service_enabled?'Enabled':'Off',after:s.service_enabled?'Choose average or keep the existing rule':'Off',page:'Supply'}
+  ]});
+  p.settings={...s,inputs_reviewed:false};
+  p.model_revision=MODEL_REVISION;p.update_history=history;
+  return {project:p,upgraded:true};
+ }
  if([EXISTING_REVISION,'2026-11-30-explicit-pv-retention'].includes(original.model_revision)){
   const enabled=s.retain_bau_sizes===true;
   history.push({id:RETENTION_REVISION,date:new Date().toISOString(),pending:true,page:'Components',reviewLabel:'Review reference equipment and sizing modes',title:'Keep reference sizes with explicit sizing modes',message:'Keep BAU sizes in the studied project is a project-specific choice in Component sizes. Your saved retention selection and all supplied capacities are preserved. When enabled, optimized sizes represent NEW additions to the reference; fixed sizes represent FINAL installed totals and are never added twice. A fixed diesel of 560 kW with 560 kW in BAU therefore stays 560 kW, with zero new generator capacity. Initial component costs, grants and budgets use only new capacity. Retained equipment keeps its existing-asset maintenance and future replacement assumptions. Previous results require recalculation.',changes:[{label:'Keep BAU sizes in the studied project',before:enabled?'Earlier saved retention selection enabled':'Disabled or not supplied',after:enabled?'Saved enabled choice retained for reference equipment':'Off; baseline sizes are not carried into the project',page:'Components'},{label:'Optimized components',before:'Project size variables',after:'Additional sizes above the retained reference',page:'Components'},{label:'Fixed and simulated components',before:'Project size variables',after:'Final installed totals; only positive increases are new investment',page:'Components'}]});

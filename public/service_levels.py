@@ -5,8 +5,9 @@ from math import fsum
 
 DEFAULTS = dict(
     service_enabled=False, service_period='Weekly', service_unit='Hours',
-    service_min=0., service_scope='Total', pv_degradation_pct=0.,
+    service_min=0., service_scope='Total', pv_degradation_pct=0., diesel_min_start_pct=0.,
     compare_dispatch=True, growth_enabled=False, estimate_energy=False,
+    service_aggregation='Each period', pv_loss_allocation='End points',
 )
 PERIOD_MAX_HOURS = dict(Daily=24, Weekly=168, Monthly=744, Annual=8784)
 EPSILON = 1e-8
@@ -19,6 +20,10 @@ def validate(s, numeric, truth):
             s[key] = truth(s[key])
     if 'pv_degradation_pct' in s:
         s['pv_degradation_pct'] = numeric(s['pv_degradation_pct'], 'Annual PV degradation (%)', 0, 100)
+    if 'diesel_min_start_pct' in s:
+        s['diesel_min_start_pct'] = numeric(s['diesel_min_start_pct'], 'Minimum diesel start load (%)', 0, 100)
+    if s.get('pv_loss_allocation', DEFAULTS['pv_loss_allocation']) not in ('Year 5 shares', 'End points'):
+        raise ValueError('Choose Year 5 shares or End points for annual PV loss allocation.')
     if s.get('bau_dispatch_order') is not None:
         if sorted(str(s['bau_dispatch_order']).replace(' ', '').split(',')) != ['battery','diesel','grid']:
             raise ValueError('BAU dispatch order must contain battery, grid and diesel exactly once.')
@@ -42,7 +47,7 @@ def validate(s, numeric, truth):
     if not s.get('service_enabled'):
         return
     for key, choices in [('service_period', PERIOD_MAX_HOURS), ('service_unit', ['Hours','Percent']),
-                         ('service_scope', ['Total','Priority'])]:
+                         ('service_scope', ['Total','Priority']), ('service_aggregation', ['Each period','Average'])]:
         if s.get(key, DEFAULTS[key]) not in choices:
             raise ValueError(f'{key}: choose one of {list(choices)}.')
     if s.get('service_scope') == 'Priority' and s['priority_mode'] == 'None':
@@ -67,12 +72,39 @@ def limits(start, period):
     return first, first.replace(year=first.year+1), str(day.year)
 
 
+def _totals(aggregation, demand, served, required, period_shortfall):
+    """Apply the minimum to either every period or pooled hours, not mean percentages."""
+    shortfall = required - served if aggregation == 'Average' else period_shortfall
+    return dict(aggregation=aggregation, demand_h=demand, served_h=served, required_h=required,
+                coverage_pct=100*served/demand if demand>EPSILON else None,
+                period_shortfall_h=period_shortfall, shortfall_h=shortfall if shortfall>EPSILON else 0.)
+
+
 def summary(s, windows, detail):
     worst = max(windows, key=lambda row: (row['shortfall_h'], -row['coverage_pct']), default=None)
     missed = [row for row in windows if row['shortfall_h'] > EPSILON]
+    aggregate = s.get('service_aggregation', DEFAULTS['service_aggregation'])
+    totals = _totals(aggregate, fsum(row['demand_h'] for row in windows),
+                     fsum(row['served_h'] for row in windows), fsum(row['required_h'] for row in windows),
+                     fsum(row['shortfall_h'] for row in missed))
     return dict(period=s['service_period'], unit=s['service_unit'], minimum=s['service_min'],
                 scope=s['service_scope'], periods=len(windows), failed=len(missed), worst=worst,
-                shortfall_h=fsum(row['shortfall_h'] for row in missed), violations=missed if detail else [])
+                estimated_years=0, violations=missed if detail else [], **totals)
+
+
+def estimated_service(settings, annual_row, first, last):
+    """Use annual hours only. Never invent weekly observations for an estimated year."""
+    start=first['service']
+    if settings.get('service_aggregation', start.get('aggregation'))!='Average':
+        raise ValueError('Simulate every year to verify each individual service period.')
+    if start['unit']=='Percent':
+        required=annual_row['demand_hours']*start['minimum']/100
+    else:
+        weight=(annual_row['year']-first['year'])/(last['year']-first['year'])
+        required=start['required_h']+(last['service']['required_h']-start['required_h'])*weight
+    return dict(period=start['period'], unit=start['unit'], minimum=start['minimum'], scope=start['scope'],
+                periods=0, failed=0, worst=None, estimated_years=1, violations=[],
+                **_totals('Average',annual_row['demand_hours'],annual_row['service_hours'],required,0.))
 
 
 class ServiceClock:
@@ -132,9 +164,12 @@ class ServiceClock:
 def summarize_annual(annual):
     periods = [row['service'] for row in annual]
     worst = (item['worst'] for item in periods if item['worst'])
-    return {**periods[0], 'periods':sum(item['periods'] for item in periods),
+    totals = _totals(periods[0]['aggregation'], fsum(item['demand_h'] for item in periods),
+                     fsum(item['served_h'] for item in periods), fsum(item['required_h'] for item in periods),
+                     fsum(item['period_shortfall_h'] for item in periods))
+    return {**periods[0], **totals, 'periods':sum(item['periods'] for item in periods),
             'failed':sum(item['failed'] for item in periods),
-            'shortfall_h':fsum(item['shortfall_h'] for item in periods),
+            'estimated_years':sum(item['estimated_years'] for item in periods),
             'worst':max(worst, key=lambda row:(row['shortfall_h'], -row['coverage_pct']), default=None),
             'violations':[row for item in periods for row in item['violations']]}
 

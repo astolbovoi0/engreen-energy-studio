@@ -6,7 +6,7 @@ export default function ReportMenu({result,entry,busy,onAnnual,onDetails,onArchi
  const years=entry.result.annual||[],est=years.filter((y:D)=>y.estimated);
  const quick=preliminary(entry.inputs||result.project);
  return <>
-  {est.length>0&&<p role="status" className="estimated-note"><b>Estimated energy · {est.length===1?'year '+est[0].year:'years '+est[0].year+'–'+est.at(-1).year}</b> · Linear interpolation between years 5 and {years.length}. Only years 1–5 and {years.length} have interval dispatch. The financial model uses each year’s prices.</p>}
+  {est.length>0&&<p role="status" className="estimated-note"><b>Estimated energy · {est.length===1?'year '+est[0].year:'years '+est[0].year+'–'+est.at(-1).year}</b> · {entry.inputs.settings.pv_loss_allocation==='Year 5 shares'?<>PV output follows a straight line between years 5 and {years.length}. Grid and diesel use their year 5 shares. {est.some((y:D)=>y.allocation_basis===years.length)?'With no grid or diesel supply in year 5, the final year supplies the split.':''} {est.some((y:D)=>y.allocation_limited)?'The split was adjusted to respect physical energy limits.':''}</>:'Linear interpolation between the simulated years.'} Only years 1–5 and {years.length} have interval dispatch. The financial model uses each year’s prices.</p>}
   <details className="excel-menu" open>
    <summary>Excel downloads · {entry.name}</summary>
    <div className="actions">
