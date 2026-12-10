@@ -3,11 +3,21 @@ import {componentSelected,featureEnabled,featureOptions,withConfiguration} from 
 import InfoPopover,{HelpNote} from './InfoPopover';
 import {preliminary} from './investment';
 import {fieldId} from './workflow';
+import {editableDemandPlan} from './demand-plan';
 import './system-setup.css';
 type D=Record<string,any>;
 const components=[{key:'pv',label:'Solar PV',help:'Production profile, PVGIS and solar equipment costs.'},{key:'battery',label:'Battery storage (BESS)',help:'Energy capacity, charge/discharge power, efficiencies and reserve.'},{key:'diesel',label:'Diesel generator',help:'Generator capacity, start-up delay, fuel consumption and price.'}];
 export default function SystemSetup({project,change,busy=false}:{project:D,change:(p:D)=>void,busy?:boolean}){
- function select(scope:string,key:string,value:boolean){const n=structuredClone(withConfiguration(project));if(scope)n.configuration[scope][key]=value;else n.configuration[key]=value;if(key==='demand_categories'&&!value)n.settings.revenue_mode='Export only';change(n);}
+ function select(scope:string,key:string,value:boolean){
+  const n=structuredClone(withConfiguration(project));
+  if(scope)n.configuration[scope][key]=value;else n.configuration[key]=value;
+  if(key==='demand_categories'){
+   if(!value)n.settings.revenue_mode='Export only';
+   else if(!n.demand_plan)n.demand_plan=editableDemandPlan(n);
+   n.settings.inputs_reviewed=false;
+  }
+  change(n);
+ }
  function choices(scope:string){return <div className="systemchoices">{components.map(x=>{const id=fieldId('choice.'+scope+'.'+x.key);return <div className={'systemchoice'+(componentSelected(project,x.key,scope)?' selected':'')} key={x.key}><input id={id} aria-label={(scope==='bau_components'?'BAU: ':'Include ')+x.label} type="checkbox" checked={componentSelected(project,x.key,scope)} disabled={busy} onChange={event=>select(scope,x.key,event.target.checked)}/><div className="choice-body"><div className="choice-title"><label htmlFor={id}><b>{x.label}</b></label><InfoPopover title={x.label}>{x.help} Including this component makes its applicable capacities, operating rules and costs available. Excluding it retains your entered values but removes it from the calculation.</InfoPopover></div></div><em>{componentSelected(project,x.key,scope)?'Included':'Not included'}</em></div>;})}</div>;}
  return <section className="card systemsetup" id={fieldId('configuration.components')} tabIndex={-1}>
   <span className="eyebrow">DEFINE YOUR ENERGY SYSTEM FIRST</span><h2>What is part of your project?</h2>

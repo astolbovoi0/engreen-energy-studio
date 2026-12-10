@@ -36,6 +36,7 @@ def save_input_metadata(w,p):
         w['Methodology']['B42']=json.dumps([dict(kind='Extended source record',sheet='Import metadata')])
         metadata['sources']=p.get('sources',[])
     if p.get('reference_import') is not None:metadata['reference_import']=p['reference_import']
+    if p.get('grand_total') is not None:metadata['grand_total']=p['grand_total']
     if p.get('_currency_conversion',p.get('currency_conversion_audit')) is not None:metadata['currency_conversion_audit']=p.get('_currency_conversion',p.get('currency_conversion_audit'))
     if not metadata:return
     sheet=w.create_sheet('Import metadata');sheet['A1']='Engreen input metadata v1'
@@ -391,8 +392,11 @@ def business_plan(ws,start,p,size_refs,R,br,yranges,baseline=False,bau_npv=None,
                 ws.cell(at(old),2).value=None
                 ws.cell(at(old),n+4).value=None
             ws.cell(at(47),2).value='Sales · all categories'
-            put(47,f'IF({R["revenue_mode"]}="Retail and export",{local(c,74)}*Demand!J{totals}*Years!X{yr},0)')
-            put(51,f'IF({R["revenue_mode"]}="Retail and export",Demand!K{totals},0)')
+            if p['demand_plan']['basis']=='Users':
+                put(47,'0');put(51,'0')
+            else:
+                put(47,f'IF({R["revenue_mode"]}="Retail and export",{local(c,74)}*Demand!J{totals}*Years!X{yr},0)')
+                put(51,f'IF({R["revenue_mode"]}="Retail and export",Demand!K{totals},0)')
         component_om='+'.join(f'{assets[k]}*{comp}!F{i}/100' for i,k in enumerate(KEYS,7))
         item_om=f'{R["watchmen"]}*{R["watchman_salary"]}+{R["technicians"]}*{R["technician_salary"]}+{R["linemen"]}*{R["lineman_salary"]}+IF({size_refs["pv"]}<{R["monitoring_threshold"]},{R["monitoring_fixed"]},{size_refs["pv"]}*{R["monitoring_per_kw"]})+{local("D",26)}*{R["repairs_pct"]}/100+SUM({local(c,47)}:{local(c,49)})*{R["billing_pct"]}/100'
         old_keys=[k for k in KEYS if system_config.selected(p,k,'bau_components')] if baseline and existing_assets.independent(p) else [k for k in KEYS if system_config.selected(p,k,'bau_components')] if not baseline and existing_assets.enabled(p) else []

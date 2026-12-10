@@ -9,6 +9,8 @@ def handle(action,request):
     if action=='run':return json.dumps(model.run(a['project'],a.get('overrides'),dispatch_limit=a.get('dispatch_limit')),allow_nan=False)
     if action=='dispatch_year':
         return json.dumps(model.dispatch_year(a['result'],a.get('scenario'),a.get('year')),allow_nan=False)
+    if action=='grand_total_preview':
+        return json.dumps(project_io.grand_total_preview('input.bin'),allow_nan=False)
     if action=='demand_preview':
         import demand
         return json.dumps(demand.preview('input.bin'),allow_nan=False)

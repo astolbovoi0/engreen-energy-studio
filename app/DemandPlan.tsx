@@ -5,7 +5,7 @@ import {inputCurrency} from './currency-inputs';
 import {featureEnabled,withConfiguration} from './system-options';
 import InfoPopover from './InfoPopover';
 import {annualDemandIssues,assignProfile,atYear,categoryHasValues,changeAllocation,demandYears,
-  duplicateProfile,editableDemandPlan,editCategory,emptyCategory,growthChangeWouldReplaceData,hasEditableRows,
+  duplicateProfile,editableDemandPlan,editCategory,emptyCategory,growthChangeWouldReplaceData,hasEditableRows,interpolateComposition,
   pastedDemand,profileMetrics,setGrowthMode,type CategoryKey,type DemandCategory,type DemandPlan} from './demand-plan';
 import './demand-plan.css';
 
@@ -142,9 +142,10 @@ export function DemandCategories({project:p,change,busy,children}:Props){
   const [problem,setProblem]=useState('');
   const active=featureEnabled(p,'demand_categories');
   const retail=p.settings.revenue_mode==='Retail and export';
-  const field=!retail&&(view==='tariff'||view==='fee')?'users':view;
   const malformed=p.demand_plan&&!hasEditableRows(p.demand_plan);
   const plan=editableDemandPlan(malformed?{...p,demand_plan:undefined}:p),rows=plan.categories;
+  const countsOnly=plan.basis==='Users';
+  const field=countsOnly||(!retail&&(view==='tariff'||view==='fee'))?'users':view;
   const n=demandYears(p),lifetime=p.years.length;
   const prices=field==='tariff'||field==='fee';
   const years=prices?lifetime:n;
@@ -173,7 +174,8 @@ export function DemandCategories({project:p,change,busy,children}:Props){
     change({...p,demand_plan:next,settings:{...p.settings,...settings,inputs_reviewed:false}});
   }
   function toggle(active:boolean){
-    change({...p,configuration:{...(p.configuration||withConfiguration(p).configuration),demand_categories:active},settings:{...p.settings,inputs_reviewed:false,...(!active?{revenue_mode:'Export only'}:{})}});
+    setView('users');
+    change({...p,...(active&&!p.demand_plan?{demand_plan:plan}:{}),configuration:{...(p.configuration||withConfiguration(p).configuration),demand_categories:active},settings:{...p.settings,inputs_reviewed:false,...(!active?{revenue_mode:'Export only'}:{})}});
   }
   function update(j:number,patch:Partial<DemandCategory>){
     const categories=rows.slice();
@@ -194,13 +196,18 @@ export function DemandCategories({project:p,change,busy,children}:Props){
     setCustom({...custom,[field]:enabled});
     if(!enabled)apply({...plan,categories:rows.map(row=>({...row,[field]:[row[field][0]]}))});
   }
+  function allocation(enabled:boolean,settings:D={}){
+    const basis=enabled?(countsOnly?plan.saved_basis??'Percent':plan.basis):'Users';
+    setView(enabled&&countsOnly?'energy':'users');
+    apply(changeAllocation(plan,basis,annualEnergy),settings);
+  }
   function basisChange(next:DemandPlan['basis']){
     if(plan.basis===next)return;
     if(rows.some(row=>row.energy.some(Boolean))&&!window.confirm(next==='kWh'?'Convert the entered shares to kWh using each input profile’s energy?':'Replace the entered kWh with their relative shares in each year?'))return;
     try{apply(changeAllocation(plan,next,annualEnergy));}catch(e){setProblem((e as Error).message);}
   }
-  if(!active)return <section className="demand-plan demand-inactive">
-    <div><h3>Demand categories</h3><p>Your load profile supplies the total demand. Add categories to track connections and separate customer tariffs.</p></div>
+  if(!active)return <section className="demand-plan demand-inactive" id={fieldId('demand_plan')} tabIndex={-1}>
+    <div><h3>Demand categories</h3><p>Track active connections by customer type. Energy allocation and retail prices are optional.</p></div>
     <button type="button" disabled={busy} onClick={()=>toggle(true)}>{p.demand_plan?'Restore demand categories':'Add demand categories'}</button>
   </section>;
   if(malformed)return <section className="demand-plan" id={fieldId('demand_plan')} tabIndex={-1}>
@@ -216,17 +223,21 @@ export function DemandCategories({project:p,change,busy,children}:Props){
       <h3>Demand categories</h3>
       <InfoPopover title="Demand categories">Use any customer types, such as households, health centres or workshops. The imported profile supplies the entire load. Counts describe active connections. Annual energy weights divide the actual energy served among categories, including in the BAU.</InfoPopover>
     </div>
-    <p>Enter the total users connected in each year. The profile already includes their consumption.</p>
-    {p.settings.growth_enabled&&lifetime>n&&<p className="demand-note">User counts and energy allocation stay at year {n} levels for years {n+1}–{lifetime}.</p>}
+    <p>Enter the active connections for each customer type, including those already connected. Counts never change the Grand Total load profile.</p>
+    {p.settings.growth_enabled&&lifetime>n&&<p className="demand-note">Year {n} {countsOnly?'counts repeat':'counts and energy allocation repeat'} for years {n+1}–{lifetime}.</p>}
     <label className="toggle"><input type="checkbox" checked={retail} disabled={busy}
-      onChange={e=>{setView('users');apply(plan,{revenue_mode:e.target.checked?'Retail and export':'Export only'});}}/>
+      onChange={e=>allocation(e.target.checked||(!countsOnly&&rows.some(row=>row.energy.some(Boolean))),{revenue_mode:e.target.checked?'Retail and export':'Export only'})}/>
       Include electricity sales and connection fees</label>
+    {!retail&&<label className="toggle"><input type="checkbox" checked={!countsOnly} disabled={busy}
+      onChange={e=>allocation(e.target.checked)}/>Allocate energy by customer type</label>}
+    {countsOnly&&!retail&&<p className="demand-note">Counts only. No energy shares, tariffs or fees required. Any existing allocations and prices are kept for later.</p>}
+    {countsOnly&&retail&&<button type="button" disabled={busy} onClick={()=>allocation(true)}>Set up energy allocation</button>}
     {children}
-    <div className="actions" role="group" aria-label="Demand values">
+    {!countsOnly&&<div className="actions" role="group" aria-label="Demand values">
       {(['users','energy',...(retail?['tariff','fee']:[])] as CategoryKey[]).map(k=>
         <button key={k} type="button" aria-pressed={field===k} onClick={()=>{setView(k);setProblem('');}}>{labels[k]}</button>)}
-    </div>
-    {field==='users'&&<p className="demand-note">Enter existing connections in the opening column. Only an increase from the previous count creates new connections. A decrease incurs no fee or refund.</p>}
+    </div>}
+    {field==='users'&&<p className="demand-note">Opening is the number connected before year 1. Leave it at 0 for a new site. Only increases count as new connections.</p>}
     {field==='energy'&&<>
       <div className="demand-controls"><label className="field"><span>Allocate energy using</span>
         <select disabled={busy} value={plan.basis} onChange={e=>basisChange(e.target.value as DemandPlan['basis'])}>
@@ -240,6 +251,7 @@ export function DemandCategories({project:p,change,busy,children}:Props){
     {prices&&!currencyReady&&<p className="warning" role="alert">Choose the project currency before entering prices.</p>}
     {!designGrowth&&years>1&&<label className="toggle"><input type="checkbox" checked={annual} disabled={busy} onChange={e=>annualMode(e.target.checked)}/>Set {labels[field].toLowerCase()} by year</label>}
     {(!prices||currencyReady)&&<PasteDemand key={field+plan.basis+years} plan={plan} field={field} years={years} apply={next=>{if(next.categories.some(row=>row[field].length>1))setCustom({...custom,[field]:true});apply(next);}} busy={busy}/>}
+    {annual&&!prices&&years>=3&&years<=5&&<CompositionPreview key={field+plan.basis+years} plan={plan} field={field} years={years} unit={unit} busy={busy} apply={apply}/>}
     {problem&&<p className="warning" role="alert">{problem}</p>}
     <div className="tablewrap demand-matrix">
       <table aria-label={labels[field]}>
@@ -272,12 +284,53 @@ export function DemandCategories({project:p,change,busy,children}:Props){
     </div>
     <div className="actions">
       <button type="button" disabled={busy} onClick={add}>Add category</button>
-      {rows.length===1&&rows[0].energy.every(x=>x===0)&&<button type="button" disabled={busy} onClick={()=>apply({basis:'Percent',categories:[{...rows[0],energy:[100]}]})}>Allocate 100% to this category</button>}
-      {rows.length>1&&!rows.some(categoryHasValues)&&<button type="button" disabled={busy} onClick={()=>apply({basis:'Percent',categories:[{...emptyCategory('All customers'),energy:[100]}]})}>Use a single category at 100%</button>}
+      {!countsOnly&&rows.length===1&&rows[0].energy.every(x=>x===0)&&<button type="button" disabled={busy} onClick={()=>apply({basis:'Percent',categories:[{...rows[0],energy:[100]}]})}>Allocate 100% to this category</button>}
+      {!countsOnly&&rows.length>1&&!rows.some(categoryHasValues)&&<button type="button" disabled={busy} onClick={()=>apply({basis:'Percent',categories:[{...emptyCategory('All customers'),energy:[100]}]})}>Use a single category at 100%</button>}
       <button type="button" className="demand-hide" disabled={busy} onClick={()=>toggle(false)}>Exclude categories and retail sales</button>
     </div>
     {mismatch>=0&&<p className="warning" role="status">Year {mismatch+1} categories total {number(total('energy',mismatch))} kWh. The profile supplies {number(annualEnergy[mismatch]!)} kWh. The model uses relative shares to divide the kWh actually served.</p>}
     {issues.length>0&&<p className="warning" role="alert">{issues[0]}{issues.length>1?' Check the other years too.':''}{' '}
-      {review!==field&&<button type="button" onClick={()=>setView(review)}>Review {labels[review].toLowerCase()}</button>}</p>}
+      {!countsOnly&&review!==field&&<button type="button" onClick={()=>setView(review)}>Review {labels[review].toLowerCase()}</button>}</p>}
   </section>;
+}
+
+function CompositionPreview({plan,field,years,unit,busy,apply}:{
+  plan:DemandPlan,field:'users'|'energy',years:number,unit:string,busy?:boolean,apply:(next:DemandPlan)=>void
+}){
+  const [open,setOpen]=useState(false);
+  const target=years===3?'year 2':'years 2–'+(years-1);
+  if(!open)return <div className="composition-preview">
+    <p>Have values for years 1 and {years}? Enter both in the table and preview a straight line between them.</p>
+    <button type="button" disabled={busy} onClick={()=>setOpen(true)}>Preview interpolation for {target}</button>
+  </div>;
+  let preview:DemandPlan;
+  try{preview=interpolateComposition(plan,field,years);}
+  catch(e){return <div className="composition-preview"><p className="warning" role="alert">{(e as Error).message}</p>
+    <button type="button" onClick={()=>setOpen(false)}>Cancel</button></div>;}
+  const columns=series(years);
+  const changed=preview.categories.some((row,j)=>columns.some(i=>atYear(row[field],i)!==atYear(plan.categories[j][field],i)));
+  const format=(value:number|null)=>value===null?'—':value.toLocaleString('en-GB',{maximumFractionDigits:6});
+  return <div className="composition-preview" aria-label="Interpolation preview" role="region">
+    <strong>{labels[field]} · {unit}</strong>
+    <p>{field==='users'?'Counts round to the nearest whole user.':'The model keeps fractional values.'} {changed?'Applying replaces only the highlighted values for '+target+'.':'These values already follow a straight line.'} All other inputs stay unchanged.</p>
+    <div className="tablewrap demand-matrix">
+      <table aria-label="Proposed yearly values">
+        <thead><tr><th scope="col">Customer type</th>{columns.map(i=><th scope="col" key={i}>Year {i+1}</th>)}</tr></thead>
+        <tbody>{preview.categories.map((row,j)=><tr key={j}>
+          <th scope="row">{row.name}</th>
+          {columns.map(i=>{
+            const current=atYear(plan.categories[j][field],i),next=atYear(row[field],i);
+            return <td key={i}>{current===next?format(next):<mark><del>{format(current)}</del> → {format(next)}</mark>}</td>;
+          })}
+        </tr>)}</tbody>
+        <tfoot><tr className="total"><th scope="row">Total {unit}</th>
+          {columns.map(i=><td key={i}>{format(preview.categories.reduce((sum,row)=>sum+Number(atYear(row[field],i)),0))}</td>)}
+        </tr></tfoot>
+      </table>
+    </div>
+    <div className="actions">
+      <button type="button" className="primary" disabled={busy||!changed} onClick={()=>{apply(preview);setOpen(false);}}>Apply {labels[field].toLowerCase()} for {target}</button>
+      <button type="button" onClick={()=>setOpen(false)}>Cancel</button>
+    </div>
+  </div>;
 }

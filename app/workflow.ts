@@ -7,6 +7,7 @@ import {preliminary,preliminaryRequired,prepareInvestment,detailedOnlySetting,in
 import {MODEL_REVISION} from './project-updates.ts';
 import {profileTimestamp} from './profile-time.ts';
 import {operatingValue} from './operating-assumptions.ts';
+import {interpolationIssue} from './grand-total.ts';
 import {annualDemandIssues,legacyCategoryFields} from './demand-plan.ts';
 import {solarInputStatus} from './solar-inputs.ts';
 import {componentSelected,componentPotential,featureEnabled,gateEnabled,hasProjectReserveComponents,settingEnabled,yearEnabled,rateRequired,newConfiguration,applyConfiguration,targetEnabled,activeDispatch,resolveScenarioInputs} from './system-options.ts';
@@ -181,6 +182,8 @@ export function issuesFor(p:D,page:string,spec:D,sections:D):Issue[] {
     if(valid(c.replacement_year)&&!Number.isInteger(c.replacement_year))add(scope+'.'+k+'.replacement_year',label+' replacement year','Use a whole economic year; 0 means no replacement.');
   }
   if(page==='Load profiles'){
+    const stale=interpolationIssue(p);
+    if(stale)add('grand_total','Grand Total',stale);
     if(!p.profiles.length)add('profiles','Load profile','Enter, paste or import a load profile. Demand has no default.');
     const groups:D=Object.create(null);
     p.profiles.forEach((r:D,i:number)=>{

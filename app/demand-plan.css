@@ -60,3 +60,13 @@
   .growth-plan .growth-copy .formgrid { grid-template-columns: 1fr; }
   .growth-plan .growth-copy { position: sticky; left: 0; width: min(30rem, 73vw); padding: .8rem; }
 }
+.demand-plan .composition-preview {
+  margin: .9rem 0 1.2rem;
+  padding: .9rem 1rem;
+  border-left: 3px solid #158070;
+  background: #eff8f5;
+}
+.demand-plan .composition-preview p { margin: 0 0 .55rem; font-size: .92rem; }
+.demand-plan .composition-preview .actions { margin-bottom: 0; }
+.demand-plan .composition-preview mark { padding: .15rem .3rem; background: #ffedbc; color: #463400; }
+.demand-plan .composition-preview td { white-space: nowrap; text-align: right; }

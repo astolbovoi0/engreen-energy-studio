@@ -2,10 +2,10 @@ type D = Record<string,any>;
 type Amount = number | null;
 export type CategoryKey = 'users' | 'energy' | 'tariff' | 'fee';
 export type DemandCategory = {name: string,opening_users?:Amount} & Record<CategoryKey,Amount[]>;
-export type DemandPlan = {basis: 'Percent' | 'kWh', categories: DemandCategory[]};
+export type DemandPlan = {basis: 'Percent' | 'kWh' | 'Users', saved_basis?: 'Percent' | 'kWh', categories: DemandCategory[]};
 export function hasEditableRows(plan:DemandPlan):boolean{
   return Array.isArray(plan?.categories)&&plan.categories.every(row=>typeof row?.name==='string'&&
-    (['users','energy','tariff','fee'] as const).every(key=>Array.isArray(row[key])));
+    (['users','energy','tariff','fee'] as const).every(key=>Array.isArray(row[key])||(plan.basis==='Users'&&key!=='users'&&row[key]===undefined)));
 }
 export const demandYears = (p:D):number => Math.min(p.settings.growth_enabled?5:Infinity,p.years.length);
 const present=(v:any)=>v!=null && v!=='';
@@ -76,7 +76,7 @@ export function duplicateProfile(p:D,source:string,index:number,name:string,perc
 export function normalizedDemandPlan(p:D):DemandPlan|undefined{
   const plan:DemandPlan|undefined=p.demand_plan;
   if(!plan||!hasEditableRows(plan))return plan;
-  return {...plan,categories:plan.categories.map(row=>({...row,
+  return {...plan,categories:editableDemandPlan(p).categories.map(row=>({...row,
     users:row.users.slice(0,demandYears(p)),energy:row.energy.slice(0,demandYears(p)),
     tariff:row.tariff.slice(0,p.years.length),fee:row.fee.slice(0,p.years.length),
   }))};
@@ -85,7 +85,7 @@ export function normalizedDemandPlan(p:D):DemandPlan|undefined{
 export function growthChangeWouldReplaceData(p:D){
   if(p.years.length<=5)return false;
   if(p.years.slice(5).some((y:D)=>y.profile!==p.years[4].profile))return true;
-  if(p.demand_plan)return hasEditableRows(p.demand_plan)&&p.demand_plan.categories.some((row:DemandCategory)=>
+  if(p.demand_plan)return hasEditableRows(p.demand_plan)&&editableDemandPlan(p).categories.some((row:DemandCategory)=>
     (['users','energy'] as const).some(key=>row[key].slice(5).some(v=>v!==row[key][4])));
   return p.years.slice(5).some((y:D)=>legacyCategoryFields.slice(0,6).some(key=>y[key]!==p.years[4][key]));
 }
@@ -108,13 +108,18 @@ export function setGrowthMode(p:D,enabled:boolean):D{
 
 export const emptyCategory=(name:string):DemandCategory=>({name,opening_users:0,users:[0],energy:[0],tariff:[0],fee:[0]});
 export function editableDemandPlan(p:D):DemandPlan{
-  if(p.demand_plan)return p.demand_plan;
+  if(p.demand_plan){
+    const plan:DemandPlan=p.demand_plan;
+    if(plan.basis!=='Users'||!hasEditableRows(plan))return plan;
+    return {...plan,categories:plan.categories.map(row=>({...emptyCategory(row.name),...row}))};
+  }
   const series=(key:string,n:number)=>compact(p.years.slice(0,n).map((y:D)=>y[key]===undefined?0:y[key]));
   const categories:DemandCategory[]=[['Households','households','hh'],['Businesses','businesses','business'],['Anchor loads','anchors','anchor']]
     .map(([name,count,key])=>({name,opening_users:0,users:series(count,demandYears(p)),energy:series(key+'_share',demandYears(p)),
       tariff:series(key+'_tariff',p.years.length),fee:series(key+'_fee',p.years.length)}));
-  if(!categories.some(categoryHasValues))return {basis:'Percent',categories:['Households','Public services','Businesses','Anchor loads'].map(emptyCategory)};
-  return {basis:'Percent',categories};
+  if(!categories.some(categoryHasValues))return {basis:p.settings.revenue_mode==='Retail and export'?'Percent':'Users',categories:['Households','Public services','Businesses','Anchor loads'].map(emptyCategory)};
+  const countsOnly=p.settings.revenue_mode!=='Retail and export'&&!categories.some(row=>row.energy.some(Boolean));
+  return {basis:countsOnly?'Users':'Percent',categories};
 }
 export function categoryHasValues(row:DemandCategory){
   return Boolean(row.opening_users)||(['users','energy','tariff','fee'] as const).some(key=>row[key].some(x=>x!=null&&x!==0));
@@ -131,7 +136,8 @@ export function editCategory(plan:DemandPlan,row:number,key:CategoryKey,index:nu
 export function annualDemandIssues(p:D):string[]{
   if((p.configuration&&!p.configuration.demand_categories)||!p.demand_plan)return [];
   const plan:DemandPlan=p.demand_plan,retail=p.settings.revenue_mode==='Retail and export';
-  if(!['kWh','Percent'].includes(plan.basis)||!Array.isArray(plan.categories)||!plan.categories.length)return ['Add a demand category and choose annual kWh or percentages.'];
+  if(!['kWh','Percent','Users'].includes(plan.basis)||!Array.isArray(plan.categories)||!plan.categories.length)return ['Add a demand category and choose how to track it.'];
+  if(plan.basis==='Users'&&retail)return ['Allocate energy by category to calculate retail sales or switch off retail sales.'];
   const names=new Set<string>(),problems:string[]=[];
   const n=demandYears(p),totals=Array<number>(n).fill(0);
   for(const [j,row] of plan.categories.entries()){
@@ -141,12 +147,14 @@ export function annualDemandIssues(p:D):string[]{
     names.add(key);
     if(row.opening_users!==undefined&&(!Number.isSafeInteger(row.opening_users)||Number(row.opening_users)<0))return ['Enter a whole number of existing connections for '+row.name+'.'];
     for(const field of ['users','energy','tariff','fee'] as const){
+      if(plan.basis==='Users'&&field!=='users')continue;
       if(!retail&&(field==='tariff'||field==='fee'))continue;
       const values=row[field],years=field==='users'||field==='energy'?n:p.years.length;
       if(!Array.isArray(values)||!values.length||values.length>years)return [row.name+' needs between 1 and '+years+' values for '+field+'.'];
       const invalid=values.findIndex(v=>typeof v!=='number'||!valid(v)||(field==='users'&&!Number.isSafeInteger(v)));
       if(invalid>=0)return [row.name+' in year '+(invalid+1)+' needs '+(field==='users'?'a whole number of connected users.':'a non-negative '+field+' value.')];
     }
+    if(plan.basis==='Users')continue;
     for(let i=0;i<n;i++){
       const energy=Number(atYear(row.energy,i));
       if(energy>0&&Number(atYear(row.users,i))===0)problems.push(row.name+' has energy but no connected users in year '+(i+1)+'.');
@@ -206,6 +214,11 @@ export function pastedDemand(plan:DemandPlan,field:CategoryKey,source:string,yea
 
 export function changeAllocation(plan:DemandPlan,basis:DemandPlan['basis'],annualEnergy:Amount[]):DemandPlan{
   if(basis===plan.basis)return plan;
+  if(basis==='Users')return {...plan,basis,saved_basis:plan.basis==='kWh'?'kWh':'Percent'};
+  if(plan.basis==='Users'){
+    const previous:DemandPlan={basis:plan.saved_basis??'Percent',categories:editableDemandPlan({demand_plan:plan}).categories};
+    return changeAllocation(previous,basis,annualEnergy);
+  }
   const totals=annualEnergy.map((_,i)=>plan.categories.reduce((sum,row)=>sum+Number(atYear(row.energy,i)),0));
   const categories=plan.categories.map(row=>({...row,energy:compact(annualEnergy.map((kwh,i)=>{
     const value=atYear(row.energy,i);
@@ -215,4 +228,23 @@ export function changeAllocation(plan:DemandPlan,basis:DemandPlan['basis'],annua
     return value*kwh/100;
   }))}));
   return {basis,categories};
+}
+
+
+/** Derive only the selected intermediate cells. The caller explicitly accepts the preview. */
+export function interpolateComposition(plan:DemandPlan,field:'users'|'energy',years:number):DemandPlan{
+  if(!Number.isInteger(years)||years<3||years>5)throw new Error('Choose a period between 3 and 5 years.');
+  if(field==='energy'&&plan.basis==='Users')throw new Error('Enable energy allocation first.');
+  const categories=plan.categories.map(row=>{
+    const values=row[field],start=atYear(values,0),end=atYear(values,years-1);
+    if(start===null||end===null||![start,end].every(x=>typeof x==='number'&&valid(x)&&(field!=='users'||Number.isSafeInteger(x))))
+      throw new Error('Check '+row.name+' in years 1 and '+years+'. Enter non-negative '+(field==='users'?'whole numbers.':'values.'));
+    const next=expand(values,Math.max(values.length,years));
+    for(let i=1;i<years-1;i++){
+      const value=start+(end-start)*i/(years-1);
+      next[i]=field==='users'?Math.round(value):value;
+    }
+    return {...row,[field]:next};
+  });
+  return {...plan,categories};
 }

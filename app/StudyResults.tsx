@@ -15,10 +15,13 @@ export function ServiceSummary({result:r}:{result:D}){
 export function DemandResults({entry}:{entry:D}){
   const [n,pick]=useState(0),r=entry.result,idx=Math.min(n,r.annual.length-1),a=r.annual[idx],groups=r.financial.years[idx].categories;
   if(!groups?.length)return null;
+  const countsOnly=groups[0].share==null||entry.inputs?.demand_plan?.basis==='Users';
+  const connected=groups.reduce((n:number,c:D)=>n+Number(c.users||0),0);
   return <section className="card"><h2>Demand categories</h2><label>Operating year <select value={idx} onChange={e=>pick(Number(e.target.value))}>{r.annual.map((row:D,i:number)=><option key={i} value={i}>Year {row.year}</option>)}</select></label>
-    <p>The interval profile supplies total demand. Each category receives the same annual share of delivered energy as its share of demand. This is an estimate when outages affect user groups differently.</p>
-    <div className="tablewrap"><table><thead><tr>{['Category','Connected','Net additions billed if applicable','Demand share %','Demand kWh','Served kWh'].map(x=><th key={x}>{x}</th>)}</tr></thead>
-    <tbody>{groups.map((c:D)=><tr key={c.name}><th>{c.name}</th><td>{fmt(c.users)}</td><td>{fmt(c.new_users)}</td><td>{fmt(c.share)}</td><td>{fmt(a.load*c.share/100)}</td><td>{fmt(c.served)}</td></tr>)}</tbody></table></div>
+    <p><b>{fmt(connected)} connected users</b> in year {idx+1}.</p>
+    {countsOnly?<p>Customer counts describe the connections. The Grand Total supplies the entire load. Category consumption is unavailable without energy allocations.</p>:<p>The interval profile supplies total demand. Each category receives the same annual share of delivered energy as its share of demand. This is an estimate when outages affect user groups differently.</p>}
+    <div className="tablewrap"><table><thead><tr>{['Category','Connected',countsOnly?'New connections':'Net additions billed if applicable',...(countsOnly?[]:['Demand share %','Demand kWh','Served kWh'])].map(x=><th key={x}>{x}</th>)}</tr></thead>
+    <tbody>{groups.map((c:D)=><tr key={c.name}><th>{c.name}</th><td>{fmt(c.users)}</td><td>{fmt(c.new_users)}</td>{!countsOnly&&<><td>{fmt(c.share)}</td><td>{fmt(a.load*c.share/100)}</td><td>{fmt(c.served)}</td></>}</tr>)}</tbody></table></div>
   </section>
 }
 export function warningCount(entry:D){

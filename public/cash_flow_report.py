@@ -194,6 +194,7 @@ def _inputs(t, run, groups, links, fix, refs):
         t.row('unserved_rate','Unit value of unserved energy',currency+'/kWh',
               lambda n: f'={t.ref("ens_price")}*{t.ref("unserved_factor",n)}',fmt=PRICE)
     plan = p.get('demand_plan') or {}
+    counts = plan.get('basis')=='Users'
     weighted = groups and not refs and plan.get('basis')=='kWh'
     if weighted:
         t.band('Annual demand by category')
@@ -207,7 +208,7 @@ def _inputs(t, run, groups, links, fix, refs):
         t.note('These kWh set the proportions used to split delivered energy. The physical demand comes from the simulated profile.')
     for i,group in enumerate(groups):
         name = group[0]['name']
-        t.band('Users and pricing')
+        t.band('Connections' if counts else 'Users and pricing')
         def values(key):
             def value(n):
                 if refs:
@@ -233,6 +234,7 @@ def _inputs(t, run, groups, links, fix, refs):
         t.row(('users',i),name+' · active users','users',values('users'),zero=opening,fmt=COUNT,source=True)
         t.row(('new',i),'New connections','users',
               lambda n: f'=MAX(0,{t.ref(("users",i),n)}-{t.ref(("users",i),n-1)})',fmt=COUNT)
+        if counts:continue
         t.row(('share',i),'Share of delivered energy','%',values('share'),fmt=RATE,source=True)
         if not retail:
             continue
@@ -242,7 +244,9 @@ def _inputs(t, run, groups, links, fix, refs):
         t.row(('fee',i),'Fee per new connection',currency,values('fee'),source=True)
         t.row(('fees',i),'New connection revenue',currency,
               lambda n:f'={t.ref(("new",i),n)}*{t.ref(("fee",i),n)}',total=True)
-    if groups:
+    if groups and counts:
+        t.note('Connections describe the customer mix. Demand comes from the total load profile. Energy by category is unknown.')
+    elif groups:
         t.note('Users are active connections. Where enabled, fees apply to positive increases only. Delivered kWh follow the energy shares. Changing headcounts here never multiplies the imported load.')
 
 
@@ -419,6 +423,7 @@ def _details(d, t, run, groups, side, assets, links):
         for i,g in enumerate(groups):
             row(('users',i),'Active · '+g[0]['name'],lambda n:'='+t.link(('users',i),n),'users',fmt=COUNT)
         total('users','Active users',[('users',i) for i in range(len(groups))],'users')
+    if groups and (run['inputs'].get('demand_plan') or {}).get('basis')!='Users':
         for i,g in enumerate(groups):
             row(('kwh',i),'Delivered · '+g[0]['name'],lambda n:f'={R("served",n)}*{t.link(("share",i),n)}','kWh')
         total('allocated','Allocated energy',[('kwh',i) for i in range(len(groups))],'kWh')

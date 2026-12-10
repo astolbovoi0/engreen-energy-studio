@@ -24,7 +24,10 @@ def prepare(p):
         amount(y.get('revenue_multiplier',1),f'Year {i} retail tariff multiplier')
     if not active(p):return
     plan=p['demand_plan'];rows=plan.get('categories');n=min(5,len(years)) if s.get('growth_enabled') else len(years)
-    if plan.get('basis') not in ('kWh','Percent') or not rows:raise ValueError('Add demand categories with annual kWh or shares.')
+    if plan.get('basis') not in ('Users','kWh','Percent') or not rows:raise ValueError('Add at least one demand category and choose a valid input type.')
+    counts=plan['basis']=='Users'
+    if counts and s['revenue_mode']=='Retail and export':
+        raise ValueError('Retail sales require annual kWh or percentage shares for each category. Connections alone cannot determine consumption.')
     names=set()
     for row in rows:
         name=str(row.get('name') or '').strip()
@@ -32,16 +35,18 @@ def prepare(p):
         names.add(name.casefold())
         amount(row.get('opening_users',0),name+' existing connections',True)
         for key in ['users','energy','tariff','fee']:
+            if counts and key!='users':continue
             if key in ('tariff','fee') and s['revenue_mode']!='Retail and export':continue
             series=row.get(key)
             if not isinstance(series,list) or not 1<=len(series)<=(n if key in ('energy','users') else len(years)):
                 raise ValueError(f'Check annual values for {name} · {key}.')
             for j,v in enumerate(series,1):amount(v,f'{name} · {key} · year {j}',key=='users')
     for i,y in enumerate(years):
-        total=sum(value(row,'energy',i) for row in rows)
-        if total<=0 or (plan['basis']=='Percent' and abs(total-100)>1e-6):raise ValueError(f'Year {i+1}: enter positive annual kWh or shares totalling 100%.')
-        for row in rows:
-            if value(row,'energy',i)>0 and not value(row,'users',i):raise ValueError(f'Year {i+1}: {row["name"]} has consumption but no users.')
+        if not counts:
+            total=sum(value(row,'energy',i) for row in rows)
+            if total<=0 or (plan['basis']=='Percent' and abs(total-100)>1e-6):raise ValueError(f'Year {i+1}: enter positive annual kWh or shares totalling 100%.')
+            for row in rows:
+                if value(row,'energy',i)>0 and not value(row,'users',i):raise ValueError(f'Year {i+1}: {row["name"]} has consumption but no users.')
         # Clear only the old three-group inputs in resolved scenarios.
         for _,count,key in LEGACY:
             y[count]=y[key+'_share']=y[key+'_tariff']=y[key+'_fee']=0
@@ -51,15 +56,19 @@ def sales(p,y,served):
     i=int(y['year'])-1;retail=p['settings']['revenue_mode']=='Retail and export'
     mult=y.get('revenue_multiplier',1);out=[]
     def add(name,users,prior,share,price,fee):
-        new=max(0,users-prior);sold=served*share/100
+        new=max(0,users-prior);sold=None if share is None else served*share/100
         price=price or 0;fee=fee or 0;effective=price*mult if retail else 0
         out.append(dict(name=name,users=users,opening_users=prior,new_users=new,share=share,served=sold,
-                        tariff=price,effective_tariff=effective,fee=fee,retail=sold*effective,connection_fees=new*fee if retail else 0))
+                        tariff=price,effective_tariff=effective,fee=fee,retail=sold*effective if retail else 0,connection_fees=new*fee if retail else 0))
     if active(p):
-        rows=p['demand_plan']['categories'];total=sum(value(row,'energy',i) for row in rows)
+        rows=p['demand_plan']['categories'];counts=p['demand_plan']['basis']=='Users'
+        if not counts:total=sum(value(row,'energy',i) for row in rows)
         for row in rows:
             prior=value(row,'users',i-1) if i else row.get('opening_users',0)
-            add(row['name'],value(row,'users',i),prior,value(row,'energy',i)/total*100,value(row,'tariff',i),value(row,'fee',i))
+            if counts:
+                add(row['name'],value(row,'users',i),prior,None,0,0)
+            else:
+                add(row['name'],value(row,'users',i),prior,value(row,'energy',i)/total*100,value(row,'tariff',i),value(row,'fee',i))
     else:
         for name,count,key in LEGACY:
             add(name,y[count],p['years'][i-1][count] if i else 0,y[key+'_share'],y[key+'_tariff'],y[key+'_fee'])
@@ -121,26 +130,37 @@ def write_study(w,p,header):
     ws.column_dimensions['A'].width=32;ws.column_dimensions['B'].width=30;ws.column_dimensions['C'].width=70
     if not active(p):return None
     plan=p['demand_plan'];cats=plan['categories'];refs=[]
+    counts=plan['basis']=='Users'
     t=w.create_sheet('Demand');t.freeze_panes='C5';t['A1']='Demand allocation';t['B1']=plan['basis']
     t['A2']='Annual energy allocates delivered kWh. Edit the load profiles to change dispatch.'
     header(t,4,['Year','Category','Connected','Energy input','Share (%)','Base tariff','Fee per new user','Opening users','New users','Weighted price','Fees'])
     for i in range(1,12):t.column_dimensions[get_column_letter(i)].width=36 if i==2 else 19
+    if counts:
+        t['A2']='Active connections only. Demand comes from the total load profile. Energy by category is unknown.'
+        if plan.get('saved_basis') in ('kWh','Percent'):t['D1']=plan['saved_basis']
+        for letter in 'DEFGJK':t.column_dimensions[letter].hidden=True
     for i,y in enumerate(p['years']):
         start=5+i*(len(cats)+1);end=start+len(cats);links=[]
         for j,cat in enumerate(cats):
             r=start+j;prev=r-len(cats)-1
             t.cell(r,1,i+1);t.cell(r,2,cat['name'])
             for k,c in [('users',3),('energy',4),('tariff',6),('fee',7)]:
+                if counts and k!='users':
+                    # Keep inactive numeric inputs for a future switch back to allocation.
+                    if not isinstance(cat.get(k),list) or not cat[k]:continue
+                    if i<len(cat[k]) and cat[k][i] is not None and not isinstance(cat[k][i],(float,int)):continue
                 if i==0 and not cat.get(k):t.cell(r,c,0)
                 elif i<len(cat.get(k,[])):
                     t.cell(r,c,value(cat,k,i)).fill=PatternFill('solid',fgColor='DCEAF7')
                 else:t.cell(r,c,f'={get_column_letter(c)}{prev}')
-            t.cell(r,5,f'=D{r}/D{end}*100' if plan['basis']=='kWh' else f'=D{r}')
+            if not counts:
+                t.cell(r,5,f'=D{r}/D{end}*100' if plan['basis']=='kWh' else f'=D{r}')
+                t.cell(r,10,f'=E{r}*F{r}/100');t.cell(r,11,f'=I{r}*G{r}')
             t.cell(r,8,f'=C{prev}' if i else cat.get('opening_users',0))
-            t.cell(r,9,f'=MAX(0,C{r}-H{r})');t.cell(r,10,f'=E{r}*F{r}/100');t.cell(r,11,f'=I{r}*G{r}')
+            t.cell(r,9,f'=MAX(0,C{r}-H{r})')
             links.append({k:f'Demand!{col}{r}' for k,col in [('users','C'),('share','E'),('tariff','F'),('fee','G'),('opening_users','H')]})
         t.cell(end,2,'Total')
-        for c in [3,4,5,9,10,11]:
+        for c in ([3,9] if counts else [3,4,5,9,10,11]):
             letter=get_column_letter(c);t.cell(end,c,f'=SUM({letter}{start}:{letter}{end-1})')
         refs.append(dict(categories=links,revenue_multiplier=f'Years!X{i+7}',row=end))
     for row in t.iter_rows(min_row=5,min_col=3):
@@ -158,7 +178,9 @@ def read_study(w,p):
             if key in OPTIONS and v is not None:p['settings'][key]=v
     if 'Demand' not in w or w['Demand']['A1'].value!='Demand allocation':return
     t=w['Demand'];cats={};plan=dict(basis=t['B1'].value,categories=[])
-    for row in t.iter_rows(min_row=5,max_col=8,values_only=True):
+    if plan['basis']=='Users' and t['D1'].value in ('kWh','Percent'):plan['saved_basis']=t['D1'].value
+    for cells in t.iter_rows(min_row=5,max_col=8):
+        row=[cell.value for cell in cells]
         year,name=row[:2]
         if not year:continue
         if year==1:
@@ -167,7 +189,12 @@ def read_study(w,p):
         if name not in cats:raise ValueError('Check the category names in the Demand sheet.')
         for key,c in [('users',2),('energy',3),('tariff',5),('fee',6)]:
             v=row[c];values=cats[name][key]
+            if plan['basis']=='Users' and key!='users' and v is None and not cells[c].fill.patternType:continue
             if isinstance(v,str) and v.startswith('='):continue
             while len(values)<year-1:values.append(values[-1] if values else None)
             values.append(v)
+    if plan['basis']=='Users':
+        for cat in plan['categories']:
+            for key in ('energy','tariff','fee'):
+                if not cat[key]:del cat[key]
     p['demand_plan']=plan

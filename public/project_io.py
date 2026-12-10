@@ -90,7 +90,7 @@ def read_workbook(path):
         if metadata['A1'].value!='Engreen input metadata v1':raise ValueError('The saved import metadata format is not recognized.')
         for key,part,fragment in metadata.iter_rows(min_row=5,max_col=3,values_only=True):
             if key is None and part is None and fragment is None:continue
-            if key not in ['sources','reference_import','currency_conversion_audit'] or not isinstance(part,int) or part<1 or not isinstance(fragment,str):raise ValueError('Saved import metadata is incomplete. Do not edit the Import metadata sheet.')
+            if key not in ['sources','reference_import','currency_conversion_audit','grand_total'] or not isinstance(part,int) or part<1 or not isinstance(fragment,str):raise ValueError('Saved import metadata is incomplete. Do not edit the Import metadata sheet.')
             group=chunks.setdefault(key,{})
             if part in group:raise ValueError('Saved import metadata has duplicate parts.')
             group[part]=fragment
@@ -651,3 +651,42 @@ def read_reference_workbook(path,name='Engreen_Master.xlsx'):
         if import_warnings:p['reference_import']['import_warnings']=import_warnings;p['sources'][0]['import_warnings']=import_warnings
         return p
     finally:w.close()
+
+
+def grand_total_preview(path):
+    """Read cached hourly Grand Totals. No appliance data or user counts enter dispatch here."""
+    from datetime import time
+    wb,_=_load_import_workbook(path,read_only=True,data_only=True,keep_links=False)
+    try:
+        if 'Load profile RECAP' not in wb.sheetnames:
+            raise ValueError('The Load profile RECAP sheet is missing. Paste the two Grand Total rows instead.')
+        rows=dict(enumerate(wb['Load profile RECAP'].iter_rows(min_row=1,max_row=141,max_col=33,values_only=True),1))
+        def number(v):
+            return type(v) in (float,int) and math.isfinite(v) and v>=0
+        def hour_ok(v,i):
+            if isinstance(v,time):return v==time(i)
+            return number(v) and abs(v*24-i)<1e-7
+        head=rows.get(5,())
+        if len(head)<33 or 'wh/d' not in str(head[31]).lower() or not all(hour_ok(v,i) for i,v in enumerate(head[6:30])):
+            raise ValueError('Check G5:AD5 (00:00 to 23:00) and AF5 (daily Wh). For a different layout paste the two rows with their unit.')
+        choice=wb['Supply']['AG1'].value if 'Supply' in wb.sheetnames else None
+        if not number(choice) or choice not in (1,2):
+            raise ValueError('Check Supply!AG1 for the selected profile (1 or 2). Recalculate and save in Excel or paste the totals manually.')
+        source=[71,141] if choice==2 else [36,106]
+        def read(index):
+            r=rows.get(index,())
+            if len(r)<30 or str(r[4]).strip().lower()!='grand total':
+                raise ValueError(f'Expected Grand Total at E{index}. Check the workbook or paste the totals instead.')
+            values=r[6:30]
+            if not all(number(v) for v in values) or sum(values)<=0:
+                raise ValueError(f'Check G{index}:AD{index} for missing or invalid values. Recalculate and save the file in Excel.')
+            return list(values)
+        def annual(index):
+            row=rows.get(index,())
+            if len(row)>=33 and str(row[4]).strip().lower()=='grand total' and number(row[32]) and row[32]>0:return row[32]
+        year=wb['Output for BusPlan']['H41'].value if 'Output for BusPlan' in wb.sheetnames else None
+        return dict(first=read(source[0]),last=read(source[1]),rows=source,
+                    reference=[annual(36),annual(106)],operation_year=int(year) if number(year) and int(year)==year and 1900<=year<=9900 else None,
+                    variant='Shifted' if choice==2 else 'Original')
+    finally:
+        wb.close()
