@@ -196,7 +196,17 @@ Average service is fully served hours divided by hours with demand. Missed perio
 
 ## Preliminary financial analysis or detailed BoQ
 
-Project setup has Prepare a detailed BoQ. New site projects start with this unchecked; existing studies retain their detailed cost method and original inputs. Preliminary component costs always calculate CAPEX, grants, NPV, LCOE, O&M, replacements, residual value and cash flows. Enter all-in installed costs per PV kWp, BESS kWh, separate PCS kW and diesel electrical kW, plus a lump sum for grid connection/distribution and optional other initial costs. Installation, taxes and logistics belong in these estimates; no detailed ADV prices, infrastructure quantities, power-factor conversion or extra item percentages are requested or added. Explicit zero is allowed; active missing costs remain errors. Separate and shared optimization budgets use these cost bases. BAU lifecycle assets use the same rate assumptions and its upfront investment is entered separately.
+In Project setup, leave **Prepare a detailed BoQ** unchecked to use **Costs & funding → Investment costs**. New projects start in this mode. Existing projects keep their original settings and prices.
+
+Gross CAPEX equals base costs plus active items. To enter your entire estimate from scratch, set the relevant base prices to zero. A blank required price is incomplete. Select **Add cost item** and enter a description and rate in the calculation currency. Clear **Use** to exclude an item while keeping its inputs.
+
+- **Fixed** multiplies the entered quantity by the rate. Use quantity 1 for a single amount.
+- **Per unit** multiplies the rate by newly installed capacity. The optimizer updates this quantity for each design.
+- **Percent** applies to base costs plus active fixed and unit items in the selected scope. Enter 5 for 5%. Each percentage excludes all other percentages.
+
+**Project** items apply to the whole investment. Component items apply only to new equipment or an included network. They follow the component grant, budget and lifecycle rules. The shared budget covers gross CAPEX. The BAU has a separate upfront investment and excludes project additions.
+
+For a preliminary calculation, the Business Plan shows the active items. In the complete Excel export, **CAPEX lines** holds the input rows, including excluded items. Changing a rate or fixed quantity updates the linked investment formulas. Change the structure or enabled status on the site and rerun.
 
 Selecting Detailed BoQ restores the item prices, quantities and tax bases. Switching methods keeps both input sets but does not infer or convert one estimate from the other. Cost-method scenario assumptions are retained and inactive when the other method is chosen. The method is selected for the whole project. A preliminary Excel export contains a native Investment summary and the financial KPIs; it does not contain a computed BoQ sheet. Original detailed price inputs are retained in a hidden input sheet for reuse. Selected capacities and unit costs recalculate the native financial formulas. A detailed report retains the ADV BoQ format. Review and rerun after changing investment method or structural inputs.
 

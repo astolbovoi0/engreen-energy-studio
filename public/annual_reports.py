@@ -140,6 +140,7 @@ def preliminary_sheet(ws,run):
         c.font=cf._font('FFFFFF',True)
     ws.row_dimensions[8].height=24
     assets={}
+    base_cells={}
     for i,item in enumerate(items,9):
         unit=item['unit'].split('/')[-1] if '/' in item['unit'] else 'lot'
         for j,v in enumerate([i-8,item['label'],unit,item['quantity'],item['rate'],f'=E{i}*F{i}'],2):
@@ -149,6 +150,7 @@ def preliminary_sheet(ws,run):
             if j>=5:
                 c.number_format=cf.PRICE if j==6 else cf.MONEY
         ws.row_dimensions[i].height=21
+        base_cells[item['component']]=(f'E{i}',f'F{i}',f'G{i}')
         if item['component']!='other':
             assets[item['component']]=f"'BoQ'!G{i}"
     last=9+len(items)
@@ -159,6 +161,14 @@ def preliminary_sheet(ws,run):
         c.fill=cf.BAND
     ws[f'G{last}'].number_format=cf.MONEY
     ws.row_dimensions[last].height=24
+    if run['result']['boq'].get('capex_lines'):
+        reports.write_capex_inputs(ws.parent,run['inputs'])
+        ws['B2']='Totals include the charges below. Edit quantities and rates on CAPEX lines. Exclude these costs from base rates.'
+        ws['F8']='Base unit price'
+        ws['G8']=f'Gross ({currency})'
+        ws.column_dimensions['B'].width=14
+        ws.column_dimensions['D'].width=17
+        reports.write_capex_detail(ws,last+2,run['inputs']['capex_lines'],base_cells)
     return dict(gross=f"'BoQ'!G{last}",assets=assets)
 
 
@@ -256,9 +266,11 @@ def export(run,kind):
             if run.get(side):
                 energy[side]=energy_sheet(workbook,run,side)
         reports.service_periods_sheet(workbook,run)
-    costs=boq_sheet(workbook,run,audit) if kind in ('boq','combined') else None
+    show_costs=kind in ('boq','combined') or (kind=='finance' and run['result']['boq'].get('capex_lines'))
+    costs=boq_sheet(workbook,run,audit) if show_costs else None
     if kind in ('finance','combined'):
-        cf.add_cash_flow(workbook,run,energy=energy,investment=costs)
+        cash_flow=cf.add_cash_flow(workbook,run,energy=energy,investment=costs)
+        if kind=='finance':workbook.active=cash_flow
         if audit:
             ws=workbook['CF Inputs']
             ws.append([None,'Calculation currency',audit['calculation_currency']])

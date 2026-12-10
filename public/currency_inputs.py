@@ -90,6 +90,16 @@ def _scale_fields(obj,keys,factor):
     for key in keys:
         if key in obj:obj[key]=_number(obj[key],factor)
 
+def _report_capex_lines(owner,factor,computed=False):
+    # Additional rates are entered directly in calculation currency.
+    for row in owner.get('capex_lines') or []:
+        if not isinstance(row,dict):continue
+        if computed:_scale_fields(row,['cost'],factor)
+        if row.get('basis')=='percent':
+            # Only the calculated quantity is a monetary percentage base.
+            if computed:_scale_fields(row,['quantity'],factor)
+        else:_scale_fields(row,['rate'],factor)
+
 FINANCIAL=['npv','npc','lcoe_gross','lcoe_net','discounted_cost','gross_capex','net_capex']
 CASH=['retail','connection_fees','export_revenue','capacity_revenue','revenue','grid_cost','diesel_cost','om','opex','unserved_cost','replacement','residual','cash','discounted_cash','discounted_cost']
 
@@ -103,7 +113,8 @@ def _report_values(result,factor):
     if result.get('dispatch_warnings'):
         import service_levels
         service_levels.convert_warnings(result,factor)
-    boq=result.get('boq',{});_scale_fields(boq,['gross','grants','equity'],factor)
+    boq=result.get('boq',{});_scale_fields(boq,['base_gross','gross','grants','equity'],factor)
+    _report_capex_lines(boq,factor,computed=True)
     for key in ['assets','rates','totals']:_scale_fields(boq.get(key),list(boq.get(key,{}) or {}),factor)
     for row in boq.get('items',[]):_scale_fields(row,['rate','cost'],factor)
     _scale_fields(result.get('pareto_metrics'),['npv_vs_bau','lcoe_net'],factor)
@@ -113,6 +124,7 @@ def _report_values(result,factor):
         if isinstance(result.get(key),list):result[key]=[_number(value,factor) for value in result[key]]
 
 def _report_project(p,factor,target):
+    _report_capex_lines(p,factor)
     for cat in (p.get('demand_plan') or {}).get('categories',[]):
         for key in ['tariff','fee']:
             if cat.get(key):cat[key]=[_number(v,factor) if v is not None else None for v in cat[key]]
@@ -145,6 +157,12 @@ def report_result(result):
     if isinstance(factor,bool) or not isinstance(factor,(int,float)) or not math.isfinite(factor) or factor<=0:raise ValueError('A valid reporting exchange rate is required.')
     audit=dict(calculation_currency=source,reporting_currency=target,reporting_rate=factor,reporting_date=settings.get('fx_date'),reporting_source=settings.get('fx_source'),input_conversion=copy.deepcopy(base.get('_currency_conversion')))
     _report_project(base,factor,target)
+    # Paired budget variants share nested inputs and BAU values. Deepcopy
+    # preserves those aliases, so detach the second variant before scaling either.
+    for run in out['results']:
+        if run.get('budget_variant')=='without':
+            for key in ['inputs','bau']:
+                if run.get(key):run[key]=copy.deepcopy(run[key])
     for run in out['results']:
         if run.get('inputs'):_report_project(run['inputs'],factor,target)
         for key in ['case','budget_reference']:_scale_fields(run.get(key),['pv_budget','bess_budget','total_budget'],factor)

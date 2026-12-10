@@ -34,7 +34,7 @@ def excel_round(v):return math.floor(v+0.5)
 def boq(p,z,baseline=False):
     """Exact ADV item and tax bases; approved container/meter fixes + optional PCS."""
     if not baseline:z=existing_assets.resolve(p,z)['new']
-    if investment.preliminary(p):return investment.calculate(p,z)
+    if investment.preliminary(p):return investment.calculate(p,z,baseline)
     s=p['settings'];r={int(k):float(v) for k,v in p['boq_rates'].items()}
     q={i:1.0 for i in r};q.update({21:z['pv'],22:z['pv'],23:z['pv'],25:z['battery'],26:s['container_units'],28:z['diesel']/s['diesel_pf'],30:z['power'],34:s['fence_length'],50:s['mv_poles'],51:s['poles'],52:s['mv_line'],53:s['main_line'],54:s['branch_line'],55:s['stepup'],56:s['stepdown'],57:s['mv_poles'],58:s['poles'],59:s['mv_line']+s['main_line']+s['branch_line'],64:s['connections'],65:s['connections'],67:s['connections'],68:s['main_line']/s['streetlight_spacing'],69:s['shs'],75:z['pv']*s['pv_spares']/100,76:excel_round(s['connections']*s['meter_spares']/100),86:1+excel_round(z['pv']/s['shipping_capacity'])})
     if 'configuration' in p:q[24]=int(z['battery']>0)

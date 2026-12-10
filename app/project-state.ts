@@ -123,6 +123,7 @@ export function restoreSnapshot(raw:D):D {
   if(!object(raw))throw new Error('Choose a saved Engreen project or run.');
   const candidate=raw.project||raw;
   if(candidate?.version!==2 || !object(candidate.settings) || !object(candidate.components) || !object(candidate.bau_components) || !object(candidate.boq_rates) || !['profiles','years','scenarios'].every(k=>Array.isArray(candidate[k])) || !componentKeys.every(k=>object(candidate.components[k])&&object(candidate.bau_components[k])))throw new Error('This file is not a complete Engreen v2 project.');
+  if(candidate.capex_lines!==undefined&&(!Array.isArray(candidate.capex_lines)||!candidate.capex_lines.every(object)))throw new Error('Each CAPEX item in the project file must be a cost row.');
   const upgrade=upgradeProject(copy(candidate));
   const project=withConfiguration(upgrade.project);
   project.settings.inputs_reviewed=false;

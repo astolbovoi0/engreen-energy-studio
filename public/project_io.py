@@ -21,6 +21,7 @@ IMPORT_ALIASES={
 
 PROFILE_FIELDS=['profile','timestamp','load_kW','load_kWh','pv_capacity_factor','irradiance_W_m2','grid_available','grid_price','export_price','priority_load_kW']
 COMP_FIELDS=['key','fixed','min','max','optimize','om','grant','replacement_year','replacement_pct','residual']
+CAPEX_FIELDS=['label','component','basis','quantity','rate','enabled','id']
 CASE_FIELDS=['enabled','name','budget_mode','pv_budget','bess_budget','total_budget','outage_hours']
 
 def schema():return json.loads(Path(__file__).with_name('schema.json').read_text(encoding='utf-8'))
@@ -46,6 +47,16 @@ def read_workbook(path):
         for row in w[name].iter_rows(min_row=7,max_col=6):
             key=row[5].value
             if key:p['settings'][key]=row[1].value;seen_settings.add(key)
+    if 'CAPEX lines' in w.sheetnames:
+        costs=w['CAPEX lines']
+        if costs['A1'].value!='Engreen CAPEX lines v1':
+            raise ValueError('Unrecognized CAPEX lines sheet. Use the exported column layout.')
+        p['capex_lines']=[]
+        for values in costs.iter_rows(min_row=5,max_col=len(CAPEX_FIELDS),values_only=True):
+            if all(v is None for v in values):continue
+            line=dict(zip(CAPEX_FIELDS,values))
+            line['enabled']=truth(line['enabled'])
+            p['capex_lines'].append(line)
     if 'Objective selection' in w.sheetnames:
         selection=w['Objective selection']
         if selection['A1'].value!='Engreen objective selection v1':raise ValueError('The objective selection format is not recognized. Choose two or three objectives on the site before rerunning.')

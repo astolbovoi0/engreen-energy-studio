@@ -40,7 +40,7 @@ function divide(value:Value,divisor:Value):Value {
   return value===0?0:value===null||!divisor?null:value/divisor;
 }
 
-function quantities(project:D,bound:Bound) {
+export function newInvestmentSizes(project:D,bound:Bound) {
   const s=project.settings;
   const read=(k:string)=>numeric(s[k]);
   const input=(key:string)=>{
@@ -62,6 +62,12 @@ function quantities(project:D,bound:Bound) {
     return numeric(newCostQuantity(project,key,amount));
   };
   const z:Record<string,Value>={pv:newSize('pv'),battery:newSize('battery'),power:newSize('power'),diesel:newSize('diesel')};
+  return z;
+}
+
+function quantities(project:D,bound:Bound) {
+  const read=(k:string)=>numeric(project.settings[k]);
+  const z=newInvestmentSizes(project,bound);
   // Reuse the quantity definitions used to validate required rates. Apply the
   // unit conversions that do not affect whether a field is required separately.
   const qty:Record<number,Value>={};

@@ -43,9 +43,10 @@ function resultValues(result:D|undefined,factor:number):any {
   if(!result)return result;
   const financial=fields(result.financial,financialKeys,factor);
   if(financial)financial.years=result.financial?.years?.map((row:D)=>({...fields(row,cashMoney,factor),...(row.categories?{categories:row.categories.map((c:D)=>fields(c,['tariff','effective_tariff','fee','retail','connection_fees'],factor))}:{})}));
-  const boq=fields(result.boq,['gross','grants','equity'],factor);
+  const boq=fields(result.boq,['gross','base_gross','grants','equity'],factor);
   if(boq)for(const key of ['assets','rates','totals'])boq[key]=moneyObject(result.boq[key],factor);
   if(boq&&Array.isArray(result.boq.items))boq.items=result.boq.items.map((row:D)=>fields(row,['rate','cost'],factor));
+  if(boq&&Array.isArray(result.boq.capex_lines))boq.capex_lines=result.boq.capex_lines.map((row:D)=>fields(row,[row.basis==='percent'?'quantity':'rate','cost'],factor));
   return {...result,...fields(result,['npv'],factor),financial,boq,annual:result.annual?.map((row:D)=>fields(row,annualMoney,factor)),
     ...(result.dispatch_warnings?{dispatch_warnings:result.dispatch_warnings.map((w:D)=>({...fields(w,deltaMoney,factor),years:w.years.map((y:D)=>fields(y,deltaMoney,factor))}))}:{}),
     pareto_metrics:fields(result.pareto_metrics,['npv_vs_bau','lcoe_net'],factor),
@@ -63,7 +64,8 @@ export function reportingEntry(entry:D,settings:D=entry.inputs?.settings||{}):D 
   const pareto=entry.search?.pareto;
   const metricKeys=['npv_vs_bau','lcoe_net'];
   const yearKeys=currencyGroups.flatMap(group=>(group as D).years||[]);
-  const out={...entry,_reporting_currency:target,_calculation_currency:base,_reporting_factor:factor,_source_entry:entry,inputs:{...entry.inputs,settings:inputSettings,years:entry.inputs?.years?.map((row:D)=>fields(row,yearKeys,factor)),boq_rates:moneyObject(entry.inputs?.boq_rates,factor),bau_initial_capex:scaled(entry.inputs?.bau_initial_capex,factor)},result:resultValues(entry.result,factor),bau:resultValues(entry.bau,factor),
+  const out={...entry,_reporting_currency:target,_calculation_currency:base,_reporting_factor:factor,_source_entry:entry,inputs:{...entry.inputs,settings:inputSettings,
+      ...(Array.isArray(entry.inputs?.capex_lines)?{capex_lines:entry.inputs.capex_lines.map((row:D)=>row.basis==='percent'?row:fields(row,['rate'],factor))}:{}),years:entry.inputs?.years?.map((row:D)=>fields(row,yearKeys,factor)),boq_rates:moneyObject(entry.inputs?.boq_rates,factor),bau_initial_capex:scaled(entry.inputs?.bau_initial_capex,factor)},result:resultValues(entry.result,factor),bau:resultValues(entry.bau,factor),
     case:fields(entry.case,['pv_budget','bess_budget','total_budget'],factor),budget_reference:fields(entry.budget_reference,['pv_budget','bess_budget','total_budget'],factor),
     search:pareto?{...entry.search,pareto:{...pareto,points:pareto.points?.map((point:D)=>({...fields(point,['gross_capex','net_capex'],factor),values:fields(point.values,metricKeys,factor),metrics:fields(point.metrics,metricKeys,factor)}))}}:entry.search};
   let cache=reportCache.get(entry);if(!cache){cache=new Map();reportCache.set(entry,cache);}cache.set(key,out);return out;

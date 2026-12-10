@@ -1,3 +1,4 @@
+import {capexIssues} from './capex-lines.ts';
 import {estimateBlockers,badStart} from './dispatch-policy.ts';
 import {capacityPowerMode,capacityCRate} from './bau-configuration.ts';
 import {currencyIssues} from './currency-inputs.ts';
@@ -135,6 +136,9 @@ export function issuesFor(p:D,page:string,spec:D,sections:D):Issue[] {
     else if(type==='bool'&&typeof v!=='boolean')add(path,label,'Choose Yes or No.');
     else if(['text','ISO code','date','choice'].includes(type)){if(blank(v)&&!['fx_date'].includes(k))add(path,label,'Enter a value.');}
     else if(type!=='bool'&&!opts)num(path,label,v,['step','c_rate','rte','pv_pr','diesel_pf','streetlight_spacing','shipping_capacity','fx_rate'].includes(k)?Number.EPSILON:0,['dod','rte','pv_pr','diesel_pf','distribution_loss','mutation'].includes(k)?1:type==='%'?100:Infinity);
+  }
+  if(page==='Investment costs'&&preliminary(p)){
+    for(const item of capexIssues(p.capex_lines))add(item.path,item.label,item.message);
   }
   if(page==='Project'){
     // An enabled case can explicitly supply its own reference before it is validated.
