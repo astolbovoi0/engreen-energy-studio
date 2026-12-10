@@ -86,7 +86,7 @@ export function GrowthPlan({project:p,change,busy}:Props){
       <InfoPopover title="Annual load profiles">The plant is installed in full before the first operating year. Its design reference is the mature load. Dispatch and financial returns use the actual demand of each year. Energy and peak below refer to the input profile before load margins or grid losses.</InfoPopover>
     </div>
     {p.years.length>1&&<label className="toggle"><input type="checkbox" checked={enabled} disabled={busy} onChange={e=>toggle(e.target.checked)}/>Model demand growth through year {Math.min(p.years.length,5)}</label>}
-    {enabled?<p>Year {n} is the sizing reference.{p.years.length>n?' Its load, user counts and energy allocation repeat from year '+(n+1)+' onward.':''} The reserve and initial size estimates use this profile. Energy limits must also hold in this year. The objective uses the full study, with each year’s prices. Choose profiles from Load profiles or duplicate a previous year and adjust its demand.</p>:
+    {enabled?<p>Year {n} is the sizing reference.{p.years.length>n?' From year '+(n+1)+' onward, its profile is the basis for annual growth. The consumer mix repeats.':''} The reserve and initial size estimates use this profile. Energy limits must also hold in this year. The objective uses the full study, with each year’s prices. Choose profiles from Load profiles or duplicate a previous year and adjust its demand.</p>:
       p.years.length>1&&<label className="toggle"><input type="checkbox" checked={separate} disabled={busy} onChange={e=>custom(e.target.checked)}/>Choose a separate profile for each year</label>}
     {!names.length?<p>Import or enter a load profile first.</p>:
       <div className="tablewrap"><table>

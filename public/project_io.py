@@ -654,39 +654,121 @@ def read_reference_workbook(path,name='Engreen_Master.xlsx'):
 
 
 def grand_total_preview(path):
-    """Read cached hourly Grand Totals. No appliance data or user counts enter dispatch here."""
-    from datetime import time
-    wb,_=_load_import_workbook(path,read_only=True,data_only=True,keep_links=False)
-    try:
-        if 'Load profile RECAP' not in wb.sheetnames:
-            raise ValueError('The Load profile RECAP sheet is missing. Paste the two Grand Total rows instead.')
-        rows=dict(enumerate(wb['Load profile RECAP'].iter_rows(min_row=1,max_row=141,max_col=33,values_only=True),1))
-        def number(v):
-            return type(v) in (float,int) and math.isfinite(v) and v>=0
-        def hour_ok(v,i):
-            if isinstance(v,time):return v==time(i)
-            return number(v) and abs(v*24-i)<1e-7
-        head=rows.get(5,())
-        if len(head)<33 or 'wh/d' not in str(head[31]).lower() or not all(hour_ok(v,i) for i,v in enumerate(head[6:30])):
-            raise ValueError('Check G5:AD5 (00:00 to 23:00) and AF5 (daily Wh). For a different layout paste the two rows with their unit.')
-        choice=wb['Supply']['AG1'].value if 'Supply' in wb.sheetnames else None
-        if not number(choice) or choice not in (1,2):
-            raise ValueError('Check Supply!AG1 for the selected profile (1 or 2). Recalculate and save in Excel or paste the totals manually.')
-        source=[71,141] if choice==2 else [36,106]
-        def read(index):
-            r=rows.get(index,())
-            if len(r)<30 or str(r[4]).strip().lower()!='grand total':
-                raise ValueError(f'Expected Grand Total at E{index}. Check the workbook or paste the totals instead.')
-            values=r[6:30]
-            if not all(number(v) for v in values) or sum(values)<=0:
-                raise ValueError(f'Check G{index}:AD{index} for missing or invalid values. Recalculate and save the file in Excel.')
-            return list(values)
-        def annual(index):
-            row=rows.get(index,())
-            if len(row)>=33 and str(row[4]).strip().lower()=='grand total' and number(row[32]) and row[32]>0:return row[32]
-        year=wb['Output for BusPlan']['H41'].value if 'Output for BusPlan' in wb.sheetnames else None
-        return dict(first=read(source[0]),last=read(source[1]),rows=source,
-                    reference=[annual(36),annual(106)],operation_year=int(year) if number(year) and int(year)==year and 1900<=year<=9900 else None,
-                    variant='Shifted' if choice==2 else 'Original')
-    finally:
-        wb.close()
+    """Return only supplied annual series. Missing intermediate years stay unassigned."""
+    from contextlib import ExitStack
+    from openpyxl.utils.datetime import from_excel
+
+    def empty(v):
+        return v is None or v==''
+
+    def timestamp(v,number):
+        if type(v) in (int,float):
+            try:v=from_excel(v,epoch=book.epoch)
+            except (ValueError,OverflowError):v=None
+        elif isinstance(v,str) and re.fullmatch(r'\d{4}-\d\d-\d\d[ T]\d\d:\d\d(?::\d\d)?',v.strip()):
+            try:v=datetime.fromisoformat(v.strip())
+            except ValueError:v=None
+        if not isinstance(v,datetime) or v.tzinfo is not None:
+            raise ValueError(f'Row {number}: enter a local Excel date and time or YYYY-MM-DD HH:MM in Timestamp.')
+        return v
+
+    with ExitStack() as stack:
+        def workbook(data_only):
+            try:w,_=_load_import_workbook(path,read_only=True,data_only=data_only,keep_links=False)
+            except (zipfile.BadZipFile,KeyError,ET.ParseError) as e:
+                raise ValueError('Choose an Excel workbook (.xlsx) containing annual Grand Total columns.') from e
+            stack.callback(w.close)
+            return w
+
+        # Read actual cells, including formulas, so uncached Excel formulas cannot
+        # silently turn a user-supplied intermediate year into an empty column.
+        book=workbook(False)
+        preferred=[s for s in book.worksheets if s.title.strip().casefold()=='grand total']
+        if not preferred and 'Load profile RECAP' in book.sheetnames:
+            raise ValueError('Load profile RECAP contains typical days. Supply complete annual profiles in a Grand Total sheet with Year 1 and Year 5 columns. Years 2–4 are optional.')
+        for sheet in preferred or book.worksheets:
+            sheet.reset_dimensions()
+            rows=enumerate(sheet.iter_rows(values_only=True),1)
+            header=next(((i,r) for i,r in rows if any(not empty(v) for v in r)),None)
+            if header:break
+        else:
+            raise ValueError('The sheet is empty. Add annual demand columns headed Year 1 and Year 5.')
+
+        header_row,labels=header
+        years={}
+        time_col=None
+        for col,label in enumerate(labels):
+            if empty(label):continue
+            label=str(label).strip().lower()
+            if label=='timestamp':
+                if time_col is not None or years:raise ValueError('Use one optional Timestamp column before the year columns.')
+                time_col=col
+                continue
+            match=re.fullmatch(r'(?:year|anno|y)\s*([1-5])',label)
+            if not match:
+                raise ValueError('Use one column per annual profile, headed Year 1 to Year 5. An optional Timestamp column may come first.')
+            year=int(match[1])
+            if year in years:raise ValueError(f'Year {year} appears twice. Keep one column per year.')
+            years[year]=col
+        if 1 not in years or 5 not in years:
+            raise ValueError('Supply Year 1 and Year 5. Leave Years 2–4 blank or omit them if unavailable.')
+
+        known=set(years.values())|{time_col}
+        values=[None]*5
+        count=0
+        start=interval=cache=None
+        cache_row=0
+        for number,row in rows:
+            if all(empty(v) for v in row):continue
+            if number!=header_row+count+1:
+                raise ValueError(f'Row {header_row+count+1} is empty. Supply every interval without gaps.')
+            if count>=8784*4:
+                raise ValueError('Provide a single calendar year per column at 15, 30 or 60 minute intervals.')
+            if any(i not in known and not empty(v) for i,v in enumerate(row)):
+                raise ValueError(f'Row {number} contains values in a column without a year heading.')
+            if any(isinstance(v,str) and v.startswith('=') for v in row):
+                if cache is None:
+                    cached_sheet=workbook(True)[sheet.title]
+                    cached_sheet.reset_dimensions()
+                    cache=cached_sheet.iter_rows(values_only=True)
+                while cache_row<number:
+                    data=next(cache,())
+                    cache_row+=1
+                if any(isinstance(v,str) and v.startswith('=') and (i>=len(data) or empty(data[i])) for i,v in enumerate(row)):
+                    raise ValueError(f'Row {number} contains a formula without a saved value. Recalculate and save the workbook in Excel or paste values.')
+                row=data
+            if time_col is not None:
+                stamp=timestamp(row[time_col] if time_col<len(row) else None,number)
+                if count==0:
+                    start=stamp
+                    if not 1900<=start.year<=9900 or start!=datetime(start.year,1,1):
+                        raise ValueError('A full calendar must start on 1 January at 00:00 in local standard time.')
+                elif count==1:
+                    interval=stamp-start
+                    if interval not in (timedelta(minutes=15),timedelta(minutes=30),timedelta(hours=1)):
+                        raise ValueError('Use 15, 30 or 60 minute intervals with no duplicate timestamps.')
+                elif stamp!=start+interval*count:
+                    raise ValueError(f'Row {number}: expected {(start+interval*count):%Y-%m-%d %H:%M}. Check for duplicate timestamps, gaps or a time change.')
+            for year,col in years.items():
+                value=row[col] if col<len(row) else None
+                series=values[year-1]
+                if empty(value):
+                    if series is None and year not in (1,5):continue
+                    raise ValueError(f'Year {year}, row {number} is blank. Complete the series or omit the entire optional year.')
+                if type(value) not in (int,float) or not math.isfinite(value) or value<0:
+                    raise ValueError(f'Year {year}, row {number}: enter a non-negative numeric value in Excel.')
+                if series is None:
+                    if count:raise ValueError(f'Year {year} is missing the first interval. Fill the entire column or leave it blank.')
+                    series=values[year-1]=[]
+                series.append(value)
+            count+=1
+
+        if count in (24,48,96):
+            raise ValueError('A typical day cannot be used here. Supply a complete annual profile for each provided year.')
+        lengths={d*24*f:(d,1/f) for d in (365,366) for f in (1,2,4)}
+        if count not in lengths:
+            raise ValueError(f'Found {count:,} rows. Provide a complete year of 8,760 or 8,784 hours at 15, 30 or 60 minute intervals.')
+        days,step=lengths[count]
+        if start and (interval!=timedelta(hours=step) or start+interval*count!=datetime(start.year+1,1,1)):
+            raise ValueError(f'Check the end of the {start.year} calendar and whether it includes 29 February.')
+        return dict(values=values,year=start.year if start else None,step=step,days=days)

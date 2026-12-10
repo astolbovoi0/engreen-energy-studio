@@ -21,6 +21,20 @@
 .gt-panel .gt-accept{align-items:flex-start;padding:.8rem 1rem;background:#eef6f9;border-radius:8px}
 .gt-panel .gt-accept input{flex-shrink:0}
 .gt-panel .actions{flex-wrap:wrap}
-.gt-panel .gt-users{padding:1rem;border:1px solid #d2e2df;border-radius:10px;margin:1rem 0}
-.gt-panel .gt-users h3{margin:0 0 .5rem}
-.gt-panel .gt-users table{width:100%;min-width:460px}
+
+.gt-panel .gt-template{margin:.85rem 0 1.1rem;padding:.75rem 1rem;background:#f2f7fa;border-radius:8px}
+.gt-panel .gt-template summary{cursor:pointer;color:#174561;font-weight:650}
+.gt-panel .gt-template button{margin-top:.6rem}
+.gt-panel .gt-settings{margin:1rem 0;grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr))}
+.gt-panel .gt-input{display:grid;align-items:center;grid-template-columns:7rem minmax(0,1fr) 8rem;gap:.75rem;padding:.5rem 0;border-bottom:1px solid #dce7ef}
+.gt-panel .gt-input label{font-weight:650;color:#173b58}
+.gt-panel .gt-input small,.gt-panel .gt-input span{display:block;font-size:.875rem;font-weight:400;color:#496174}
+.gt-panel .gt-input button{justify-self:start}
+.gt-panel .gt-input textarea,.gt-panel .gt-input select{width:100%;min-width:0;min-height:2.9rem;max-height:10rem}
+.gt-panel .gt-sources{margin:.7rem 0 1.45rem}
+.gt-origin,.gt-derived{display:inline-block;border-radius:6px;color:#0e5e46;padding:.28rem .5rem;background:#e5f4ed;font-size:.9rem;font-weight:600}
+.gt-derived{background:#edf3fb;color:#225381}
+.gt-growth{background:#f2f7fa;display:grid;grid-template-columns:1fr minmax(13rem,30%);gap:1rem;align-items:center;padding:1.2rem;margin:1.2rem 0;border-radius:10px}
+.gt-growth h3,.gt-growth p{margin:.2rem 0 .5rem}
+.gt-growth input{width:100%}
+@media(max-width:670px){.gt-panel .gt-input{grid-template-columns:1fr auto;gap:.35rem}.gt-panel .gt-input label{display:flex;gap:.6rem;align-items:center}.gt-panel .gt-input :is(textarea,select){grid-row:2;grid-column:1/-1}.gt-growth{grid-template-columns:1fr}}

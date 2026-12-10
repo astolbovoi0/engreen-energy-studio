@@ -1,6 +1,7 @@
 'use client';
 import {useState} from 'react';
 import {fieldId} from './workflow';
+import {forecastCounts} from './grand-total-entry';
 import {setGrowthMode,normalizedDemandPlan} from './demand-plan';
 import {gateEnabled,withConfiguration} from './system-options';
 type D=Record<string,any>;
@@ -8,6 +9,9 @@ type Props={project:D,change:(project:D)=>void,busy:boolean};
 const fmt=(v:number)=>v.toLocaleString('en-GB',{maximumFractionDigits:2});
 export function ForecastImport({project:p,change,busy,engine}:Props&{engine:(action:string,payload:D,file?:ArrayBuffer)=>Promise<any>}){
   const [data,setData]=useState<D>(),[error,setError]=useState(''),[reading,setReading]=useState(false),[ok,setOK]=useState(false);
+  const retail=p.settings.revenue_mode==='Retail and export';
+  const [selection,setSelection]=useState<'All'|'Workbook'|'Interpolate'>(p.demand_plan?.basis==='Users'&&!retail?'Workbook':'All');
+  const counts=data&&!retail&&selection!=='All'&&data.plan?.categories?.length?forecastCounts(data,selection):undefined;
   async function load(file:File){
     setError('');setData(undefined);setReading(true);setOK(false);
     try{setData(await engine('demand_preview',{},await file.arrayBuffer()));}
@@ -15,11 +19,11 @@ export function ForecastImport({project:p,change,busy,engine}:Props&{engine:(act
   }
   function apply(){
     if(!data||busy||!ok)return;
-    const next=setGrowthMode({...p,demand_plan:data.plan},true);
+    const next=setGrowthMode({...p,demand_plan:counts?.plan||data.plan},true);
     next.configuration={...withConfiguration(p).configuration,demand_categories:true};
-    next.settings={...next.settings,operation_year:data.calendar[0],inputs_reviewed:false};
+    next.settings={...next.settings,...(counts?{}:{operation_year:data.calendar[0]}),inputs_reviewed:false};
     next.demand_plan=normalizedDemandPlan(next);
-    next.sources=[...(p.sources||[]),{kind:'Annual demand forecast',sheet:'Output for BusPlan',calendar:data.calendar,warnings:data.warnings}];
+    next.sources=[...(p.sources||[]),{kind:'Annual demand forecast',mode:counts?selection:'All',sheet:'Output for BusPlan',calendar:data.calendar,warnings:data.warnings}];
     change(next);setData(undefined);setOK(false);
   }
   return <details className="forecast-import"><summary>Import connected users and annual kWh from Excel</summary>
@@ -29,9 +33,16 @@ export function ForecastImport({project:p,change,busy,engine}:Props&{engine:(act
     {data&&<><h3>Check connected users and annual energy</h3><div className="tablewrap"><table><thead><tr><th>Type</th>{data.calendar.map((year:number)=><th key={year}>{year}</th>)}</tr></thead>
     <tbody>{[...data.plan.categories,{name:'Total',users:data.counts,energy:data.energy}].map((c:D,i:number)=><tr key={i}><th>{c.name}</th>{c.users.map((n:number,j:number)=><td key={j}><b>{fmt(n)} users</b><br/>{fmt(c.energy[j])} kWh</td>)}</tr>)}</tbody></table></div>
     {data.warnings.map((w:string)=><p key={w} role="alert"><b>Check</b> · {w}</p>)}
-    <p>H72:L97 gives active connections. H44:L69 allocates delivered energy by annual share. Keep your existing interval profiles for dispatch. This import does not generate an hourly calendar.</p>
-    <p>The first operating year becomes {data.calendar[0]}. Year {Math.min(5,p.years.length)} supplies mature demand for sizing and repeats until the end of the study. {p.years.length<5?'Your shorter study uses only the first '+p.years.length+' columns.':''}</p>
-    <label className="toggle"><input type="checkbox" checked={ok} onChange={e=>setOK(e.target.checked)}/>Replace the category table and its prices. I will check the forecasts, existing connections and fees, then enter sales tariffs separately.</label>
+    {!retail&&<label className="field"><span>Import into the consumer mix</span><select value={selection} onChange={e=>{setSelection(e.target.value as typeof selection);setOK(false)}} disabled={busy}>
+      <option value="Workbook">Active connections as supplied</option>
+      <option value="Interpolate">Interpolate connections between years 1 and 5</option>
+      <option value="All">Active connections and energy allocation</option>
+    </select></label>}
+    {counts&&<p>Active users to import · {counts.totals.map(fmt).join(' / ')}. Existing annual demand profiles and reporting dates stay unchanged.</p>}
+    {!counts&&<><p>H72:L97 gives active connections. H44:L69 allocates delivered energy by annual share. Keep your existing interval profiles for dispatch. This import does not generate an hourly calendar.</p>
+    <p>The first operating year becomes {data.calendar[0]}. Year {Math.min(5,p.years.length)} supplies the sizing profile. Later demand follows the growth rate you set. {p.years.length<5?'Your shorter study uses only the first '+p.years.length+' columns.':''}</p>
+    </>}
+    <label className="toggle"><input type="checkbox" checked={ok} onChange={e=>setOK(e.target.checked)}/>{counts?'Replace the category table and its prices with connection counts only.':'Replace the category table and its prices. I will check existing connections and fees, then enter sales tariffs separately.'}</label>
     <div className="actions"><button disabled={busy||!ok} onClick={apply} className="primary">Use forecast</button><button onClick={()=>setData(undefined)}>Cancel</button></div></>}
   </details>
 }

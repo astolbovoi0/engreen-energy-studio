@@ -9,6 +9,39 @@ def handle(action,request):
     if action=='run':return json.dumps(model.run(a['project'],a.get('overrides'),dispatch_limit=a.get('dispatch_limit')),allow_nan=False)
     if action=='dispatch_year':
         return json.dumps(model.dispatch_year(a['result'],a.get('scenario'),a.get('year')),allow_nan=False)
+    if action=='grand_total_template':
+        from openpyxl.styles import Font,PatternFill,Alignment
+        from openpyxl.comments import Comment
+        year=a.get('year');step=a.get('step')
+        if type(year)!=int or not 1900<=year<=9900 or type(step) not in (float,int) or step not in (.25,.5,1):
+            raise ValueError('Choose a reference year and 15, 30 or 60 minute intervals.')
+        start=datetime(year,1,1)
+        rows=int((datetime(year+1,1,1)-start).days*24/step)
+        w=openpyxl.Workbook();sheet=w.active;sheet.title='Grand Total'
+        sheet.freeze_panes='B2';sheet.sheet_view.showGridLines=True;sheet.row_dimensions[1].height=28
+        for i,name in enumerate(['Timestamp']+['Year '+str(n) for n in range(1,6)],1):
+            col=sheet.cell(1,i,name)
+            col.fill=PatternFill('solid',fgColor='193955' if i==1 else '126453' if i in (2,6) else '476780')
+            col.font=Font(name='Calibri',bold=True,color='FFFFFF',size=12)
+            col.alignment=Alignment(horizontal='center',vertical='center')
+            sheet.column_dimensions[col.column_letter].width=24 if i==1 else 18
+            if i>1:col.comment=Comment(('Required. ' if i in (2,6) else 'Optional. Leave the entire column empty to interpolate between adjacent supplied years. ')+'Enter one total demand value per interval, using the same unit throughout. Choose kW, kWh or Wh in Engreen.','Engreen')
+        for i in range(rows):
+            c=sheet.cell(i+2,1,start+timedelta(hours=i*step))
+            c.number_format='yyyy-mm-dd hh:mm'
+        help_sheet=w.create_sheet('Instructions')
+        help_sheet.column_dimensions['A'].width=108
+        for n,line in enumerate(['Annual Grand Total profiles','Use one common calendar. Paste total demand values into the Grand Total sheet.',
+                                 'Fill every row in Year 1 and Year 5. The plant is sized using Year 5.',
+                                 'If you have a profile for Year 2, Year 3 or Year 4, fill that column completely.',
+                                 'Leave any missing year blank. Engreen interpolates each interval between the nearest supplied years.',
+                                 'Keep zeros. Do not leave gaps in a supplied year. Paste values only, without formulas.',
+                                 'Use the same unit in every column. Select kW, kWh per interval or Wh per interval when importing.',
+                                 'User counts belong in Annual assumptions. They do not scale these loads.'],1):
+            c=help_sheet.cell(n,1,line);c.font=Font(name='Calibri',size=15 if n==1 else 11,bold=n==1,color='143A52')
+            help_sheet.row_dimensions[n].height=25
+        out=io.BytesIO();w.save(out);w.close()
+        return json.dumps({'xlsx':base64.b64encode(out.getvalue()).decode()})
     if action=='grand_total_preview':
         return json.dumps(project_io.grand_total_preview('input.bin'),allow_nan=False)
     if action=='demand_preview':

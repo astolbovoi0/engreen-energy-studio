@@ -158,6 +158,17 @@ def validate(p):
             for key in repeated:year[key]=p['years'][4][key]
     grouped=profile_rows(p)
     customer_plan.prepare(p)
+    if s.get('growth_enabled') and life>5 and 'post_growth_pct' in s:
+        s['post_growth_pct']=numeric(s['post_growth_pct'],'Annual demand growth after year 5 (%)')
+        if s['post_growth_pct']:
+            try:
+                factor=customer_plan.demand_factor(s,life)
+                rows=grouped.get(str(p['years'][4]['profile']),())
+                demand=sum(r['load_kW'] for r in rows)*s['step']*(1+s['load_margin']/100)*(1+s['distribution_loss'])
+                if s['period_mode']=='Annualize sample' and rows:demand*=8760/(len(rows)*s['step'])
+                if not math.isfinite(demand*factor*life):raise OverflowError
+            except OverflowError:
+                raise ValueError('Annual demand growth after year 5 is too large for this study horizon.') from None
     for i,y in enumerate(p['years'],1):
         if y['year']!=i:raise ValueError(f'Years: expected year {i}.')
         y['profile']=str(y['profile'])
@@ -316,7 +327,10 @@ def operate(p,z,grouped,calendars,detail=False,progress=None,*,dispatch_year=Non
         # profile and realized calendar. Annual prices are applied separately.
         # Detailed exports still run their full dispatch and year-specific labels.
         pv_factor=(1-s['pv_degradation_pct']/100)**(y['year']-1)
-        repeat_key=(y['profile'],tuple(a),pv_factor if z['pv'] else 1) if repeating and not detail else None
+        # Growth changes only the physical demand and priority, never the source profile.
+        demand_factor=customer_plan.demand_factor(s,y['year'])
+        load_factor=demand_factor*(1+s['load_margin']/100)
+        repeat_key=(y['profile'],tuple(a),pv_factor if z['pv'] else 1,demand_factor) if repeating and not detail else None
         if repeat_key is not None and repeat_key in repeated_years:
             previous=repeated_years[repeat_key]
             annual.append({**previous,'year':y['year'],'pv_factor':pv_factor,
@@ -332,8 +346,8 @@ def operate(p,z,grouped,calendars,detail=False,progress=None,*,dispatch_year=Non
         for idx,(r,ok) in enumerate(zip(rows,a)):
             if not ok and outage==0:outage_start_shortfall=max(outage_start_shortfall,max(0,initial['reserve_target_soc_kWh']-soc))
             start=soc;outage=0 if ok else outage+1
-            endload=r['load_kW']*(1+s['load_margin']/100);load=endload*(1+loss)
-            priority=r['priority']*(1+s['load_margin']/100);critical=priority*(1+loss)
+            endload=r['load_kW']*load_factor;load=endload*(1+loss)
+            priority=r['priority']*load_factor;critical=priority*(1+loss)
             baseline=p.get('_baseline',False);existing=resolved['retained']['pv']
             live=ok or s['existing_pv_blackout_bau' if baseline else 'existing_pv_blackout_project']
             pv=(resolved['new']['pv']+(existing if live else 0.))*r['factor']*pv_factor
@@ -406,6 +420,7 @@ def operate(p,z,grouped,calendars,detail=False,progress=None,*,dispatch_year=Non
         annual[-1].update(base_grid_cost=base_grid_cost*factor,base_export_revenue=base_export_revenue*factor,
             pv_factor=pv_factor,demand_hours=demand_hours,service_hours=service_hours,
             service_pct=100*service_hours/demand_hours if demand_hours else None)
+        if s.get('growth_enabled') and s.get('post_growth_pct'):annual[-1]['demand_factor']=demand_factor
         if clock:annual[-1]['service']=clock.finish(detail)
         if dispatch_start is not None:annual[-1]['dispatch_start']=dispatch_start
         if repeat_key is not None:repeated_years[repeat_key]=annual[-1]

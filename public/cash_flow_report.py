@@ -178,6 +178,10 @@ def _inputs(t, run, groups, links, fix, refs):
         t.row(key,label,unit,value,fmt=fmt,source=True)
 
     annual('discount','WACC / discount rate','%','I',RATE,True)
+    if settings.get('growth_enabled') and settings.get('post_growth_pct') and len(years)>5:
+        t.row('demand_factor','Demand factor after year 5','×',
+              lambda n: fix(f'=Years!Z{n+6}') if links else run['result']['annual'][n-1].get('demand_factor',1),fmt=FACTOR)
+        t.note('Demand growth from year 6 is already included in simulated demand and energy served. Active connections and unit prices remain separate.')
     retail = settings['revenue_mode']=='Retail and export'
     if retail:
         annual('revenue_multiplier','Sales tariff multiplier','×','X')

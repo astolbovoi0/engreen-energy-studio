@@ -16,6 +16,12 @@ def amount(v,label,count=False):
         raise ValueError(f'{label} needs a non-negative '+('whole number.' if count else 'number.'))
     return v
 
+def demand_factor(settings,year):
+    """Compound on the fifth-year profile without changing user counts or prices."""
+    if year<=5 or not settings.get('growth_enabled'):return 1.
+    return (1+settings.get('post_growth_pct',0.)/100)**(year-5)
+
+
 def prepare(p):
     years=p['years'];s=p['settings']
     if 'operation_year' in s and (not 1900<=amount(s['operation_year'],'Start year',True)<=9900):
@@ -110,7 +116,8 @@ def preview(path):
         return dict(calendar=calendar,counts=counts,energy=energy,plan=dict(basis='kWh',categories=cats),warnings=warnings)
     finally:wb.close()
 
-OPTIONS=('pv_degradation_pct','operation_year','growth_enabled','service_enabled','service_period','service_unit','service_min','service_scope','compare_dispatch','bau_dispatch_order','bau_outage_dispatch_order')
+OPTIONS=('pv_degradation_pct','operation_year','growth_enabled','service_enabled','service_period','service_unit','service_min','service_scope','compare_dispatch','bau_dispatch_order','bau_outage_dispatch_order','post_growth_pct')
+GROWTH_ROW=2+OPTIONS.index('post_growth_pct')
 
 def write_study(w,p,header):
     from openpyxl.styles import PatternFill
@@ -119,13 +126,18 @@ def write_study(w,p,header):
     for i,y in enumerate(p['years'],7):years.cell(i,24,y.get('revenue_multiplier',1))
     years['Y6']='PV output factor';years.column_dimensions['Y'].width=22
     for i in range(7,7+len(p['years'])):years.cell(i,25,1 if i==7 else f"=Y{i-1}*(1-'Operating life'!$B$2/100)")
+    years['Z6']='Demand factor';years.column_dimensions['Z'].width=22
+    for i in range(7,7+len(p['years'])):
+        factor=1 if i<=11 or not p['settings'].get('growth_enabled') else f"=Z{i-1}*(1+'Operating life'!$B${GROWTH_ROW}/100)"
+        years.cell(i,26,factor).number_format='0.0000'
     ws=w.create_sheet('Operating life')
     header(ws,1,['Study setting','Value','Notes'])
     for j,k in enumerate(OPTIONS,2):
         ws.cell(j,1,k);ws.cell(j,2,p['settings'].get(k,0 if j==2 else None))
     ws['C2']='Annual PV loss in %. Year 1 starts at 100%.'
     ws['C3']='Year 1 for reporting only.'
-    ws['C4']='Use the fifth load profile for later years.'
+    ws['C4']='Use year 5 as the demand profile for later years. Rerun after changing this mode.'
+    ws.cell(GROWTH_ROW,3,'Annual demand growth (%) from year 6. Blank means 0%. Connections and tariffs stay independent.')
     ws['C5']='Recalculate in Engreen after changing a service constraint.'
     ws.column_dimensions['A'].width=32;ws.column_dimensions['B'].width=30;ws.column_dimensions['C'].width=70
     if not active(p):return None

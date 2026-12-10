@@ -217,6 +217,9 @@ export function issuesFor(p:D,page:string,spec:D,sections:D):Issue[] {
       const problems=annualDemandIssues(p);
       if(problems.length)categoryIssue(problems[0]);
     }
+    if(s.growth_enabled&&p.years.length>5&&s.post_growth_pct!==undefined&&(!valid(s.post_growth_pct)||!Number.isFinite((1+Number(s.post_growth_pct)/100)**(p.years.length-5)))){
+      add('settings.post_growth_pct','Annual demand growth after year 5','Enter a non-negative percentage with a finite final-year value.',{yearGroup:'Demand and users'});
+    }
     if(s.growth_enabled&&p.years.slice(5).some((y:D)=>y.profile!==p.years[4].profile)){
       add('growth_plan','Mature load profile','Reassign year 5 to repeat its profile through the remaining years, or switch off demand growth for an independent schedule.',{yearGroup:'Demand and users'});
     }

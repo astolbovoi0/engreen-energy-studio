@@ -137,12 +137,15 @@ def scenario_input_refs(ws,p,name):
         ws.cell(row,1,sheet);ws.cell(row,2,label);ws.cell(row,3,value);ws.cell(row,4,unit);ws.cell(row,3).fill=PatternFill('solid',fgColor=BLUE)
         ref=f"'Scenario inputs'!$C${row}";mapping[(sheet,address)]=ref;row+=1;return ref
     R['pv_degradation_pct']=add('Operating life','B2','Annual PV degradation',p['settings'].get('pv_degradation_pct',0),'%')
+    R['post_growth_pct']=add('Operating life',f'B{demand.GROWTH_ROW}','Annual demand growth after year 5',p['settings'].get('post_growth_pct',0),'%')
     for sheet,fields in schema()['groups'].items():
         for i,f in enumerate(fields,7):R[f[0]]=add(sheet,f'B{i}',f[2],setting_value(p,f[0]),f[3])
-    previous=None
+    previous=None;previous_demand=None
     for i,y in enumerate(p['years'],7):
         multiplier=1 if not previous else f'={previous}*(1-{R["pv_degradation_pct"]}/100)'
         previous=add('Years',f'Y{i}',f'Year {y["year"]} · PV output factor',multiplier)
+        growth=1 if y['year']<=5 or not p['settings'].get('growth_enabled') else f'={previous_demand}*(1+{R["post_growth_pct"]}/100)'
+        previous_demand=add('Years',f'Z{i}',f'Year {y["year"]} · demand factor',growth)
         add('Years',f'X{i}',f'Year {y["year"]} · retail price multiplier',y.get('revenue_multiplier',1))
         for j,k in enumerate(YEAR_KEYS,1):add('Years',f'{L(j)}{i}',f'Year {y["year"]} · {k}',y[k])
     for sheet,key in [('Components','components'),('BAU','bau_components')]:
@@ -280,7 +283,7 @@ def dispatch_formulas(ws,start,rows,p,size_refs,R,baseline=False,retained_refs=N
     order=(p['settings'].get('bau_dispatch_order') if baseline else None) or p['settings']['dispatch_order']
     order=order.replace(' ','').split(',');year_ranges={};previous=None;previous_year=None
     initial_mode=R.get('initial_soc_mode','"Fixed percentage"');annual_mode=R.get('annual_state_mode','"Continuous"');design=R.get('reserve_design_enforced','FALSE')
-    heads=['Year','Timestamp','Raw load kW','PV AC factor','Grid 0/1','Priority raw kW','Grid price','Export price','Annual factor','End-user load kW','Bus demand kW','PV kW','Start SOC kWh','PV to load kW','Total charge kW','Export kW','Curtailment kW','Protected SOC kWh','Available discharge kW','Diesel available fraction','Outage intervals','Source 1 kW','Remainder 1 kW','Source 2 kW','Remainder 2 kW','Source 3 kW','Grid kW','Battery kW','Total diesel kW','Unserved end-user kW','Served end-user kW','End SOC kWh','Priority unserved kW','Load balance','PV balance','SOC balance','Household load kW','Business load kW','Anchor load kW','Grid cost','Export revenue','Diesel cost','Unserved cost','Fuel litres',
+    heads=['Year','Timestamp','Raw load kW','PV AC factor','Grid 0/1','Priority before margin kW','Grid price','Export price','Annual factor','End-user load kW','Bus demand kW','PV kW','Start SOC kWh','PV to load kW','Total charge kW','Export kW','Curtailment kW','Protected SOC kWh','Available discharge kW','Diesel available fraction','Outage intervals','Source 1 kW','Remainder 1 kW','Source 2 kW','Remainder 2 kW','Source 3 kW','Grid kW','Battery kW','Total diesel kW','Unserved end-user kW','Served end-user kW','End SOC kWh','Priority unserved kW','Load balance','PV balance','SOC balance','Household load kW','Business load kW','Anchor load kW','Grid cost','Export revenue','Diesel cost','Unserved cost','Fuel litres',
            'Diesel start command','Startup remaining at start h','Startup duration h','Running duration h','Islanded duration h','Diesel ready at end','Startup remaining at end h','Diesel to load kW','Diesel to BESS kW','PV to BESS kW','Startup priority unserved kWh','Startup nonpriority unserved kWh','Startup BESS discharge kWh']
     phase_heads=['Duration h','Connected load kW','PV to load kW','PV charge kW','Export kW','Curtailment kW','Protected SOC kWh','BESS power limit kW','Source 1 kW','Remainder 1 kW','Source 2 kW','Remainder 2 kW','Source 3 kW','Grid kW','BESS discharge kW','Diesel to load kW','Diesel charge kW','End SOC kWh','Unserved kW','Priority unserved kW']
     if demand.active(p):heads[36:39]=['See Demand sheet','','']
@@ -288,8 +291,9 @@ def dispatch_formulas(ws,start,rows,p,size_refs,R,baseline=False,retained_refs=N
     for r,d in enumerate(rows,start):
         year=d['year'];yr=6+year;src=d['source_row'];raw=f'IF(Profiles!C{src}<>"",Profiles!C{src},Profiles!D{src}/{dt})';factor=f'IF({R["pv_mode"]}="No PV",0,IF({R["pv_mode"]}="AC factor",Profiles!E{src},Profiles!F{src}*{R["pv_pr"]}/1000))'
         if year>1:factor+=f'*Years!Y{yr}'
+        growth=f'*Years!Z{yr}' if year>5 and p['settings'].get('growth_enabled') else ''
         sample=p['years'][year-1]['profile'];n=counts[str(sample)];af=f'IF({R["period_mode"]}="Annualize sample",8760/({n}*{dt}),1)'
-        base=[year,f'=Profiles!B{src}','='+raw,'='+factor,d['grid_available'],f'=IF({R["priority_mode"]}="None",0,IF({R["priority_mode"]}="All",C{r},Profiles!J{src}))',f'=IF({R["prices"]}="Constant",{R["buy_price"]},Profiles!H{src})*Years!J{yr}',f'=IF({R["prices"]}="Constant",{R["sell_price"]},Profiles!I{src})*Years!K{yr}','='+af]
+        base=[year,f'=Profiles!B{src}','='+raw,'='+factor,d['grid_available'],f'=IF({R["priority_mode"]}="None",0,IF({R["priority_mode"]}="All",C{r},Profiles!J{src})){growth}',f'=IF({R["prices"]}="Constant",{R["buy_price"]},Profiles!H{src})*Years!J{yr}',f'=IF({R["prices"]}="Constant",{R["sell_price"]},Profiles!I{src})*Years!K{yr}','='+af]
         for c,v in enumerate(base,1):cell(ws,r,c,v)
         C=lambda c:f'{L(c)}{r}'
         floor=f'{e}*(1-{R["dod"]})';selected_reserve=f'IF(OR({initial_mode}="Minimum plus reserve",{design}),0,{R["reserve"]})' if baseline else R["reserve"]
@@ -299,7 +303,7 @@ def dispatch_formulas(ws,start,rows,p,size_refs,R,baseline=False,retained_refs=N
         prevready=f'IF({restart},0,AX{previous})' if previous else '0';prevtimer=f'IF({restart},0,AY{previous})' if previous else '0';deficit=f'MAX(0,K{r}-L{r})'
         old=(retained_refs or {}).get('pv','0')
         available_pv=f'IF(OR(E{r}=1,{R["existing_pv_blackout_bau"]}),{pvsize},0)' if baseline else f'({pvsize}-IF(OR(E{r}=1,{R["existing_pv_blackout_project"]}),0,{old}))'
-        f={10:f'C{r}*(1+{R["load_margin"]}/100)',11:f'J{r}*(1+{R["distribution_loss"]})',12:f'{available_pv}*D{r}',13:f'IF({restart},{initial},AF{previous})' if previous else initial,
+        f={10:f'C{r}{growth}*(1+{R["load_margin"]}/100)',11:f'J{r}*(1+{R["distribution_loss"]})',12:f'{available_pv}*D{r}',13:f'IF({restart},{initial},AF{previous})' if previous else initial,
            21:f'IF(E{r}=1,0,'+(f'IF({restart},1,U{previous}+1))' if previous else '1)'),
            45:f'IF(AND(E{r}=0,{dg}>0,{prevready}=0,{prevtimer}<=1E-12),IF(OR({R["diesel_start_trigger"]}="At outage start",{deficit}>{power}+1E-12,{deficit}*{dt}>MAX(0,M{r}-{reserve})*{eff}+1E-12),1,0),0)',
            46:f'IF(E{r}=1,0,IF({prevtimer}>1E-12,{prevtimer},AS{r}*{R["startup_hours"]}))',
