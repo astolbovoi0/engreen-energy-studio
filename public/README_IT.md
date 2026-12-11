@@ -46,6 +46,8 @@ Campi matematicamente inutilizzati vengono trasmessi al motore con valori neutri
 
 Il sito è il punto principale per inserire tutti i parametri, simulare e ottimizzare. Il file Excel è un report facoltativo con input, formule native e risultati. I file di progetto JSON permettono di conservare e trasferire l'intero caso. I salvataggi nel browser restano in quel browser: per conservare una copia indipendente scaricare il JSON.
 
+In **Open saved project** usa **Delete** accanto a una versione oppure **Select multiple** per eliminarne più di una. Verifica nomi e date prima di confermare. **Undo** ripristina l’ultima selezione eliminata finché resti nell’elenco e non esegui un’altra eliminazione. Per rimuovere la bozza attiva torna prima alla **Home**. Le altre versioni e i file scaricati restano disponibili.
+
 1. In Project scegliere sistema con rete o off-grid, orizzonte economico e durata degli intervalli in ore: 1 = 60 minuti, 0,5 = 30 minuti, 0,25 = 15 minuti.
 2. Scegliere Use my sizes per simulare taglie proprie, oppure Optimize sizes per cercare le taglie nei range. In Components si inseriscono taglie fisse, intervalli, O&M, grant, replacement e residual value.
 3. In Load profiles caricare un file, incollare una tabella o creare intervalli vuoti e compilarli. La generazione crea soltanto i timestamp: nessun consumo viene inventato. L'importazione da file sostituisce il dataset; nuovi profili creati o incollati vengono aggiunti con un nome distinto.

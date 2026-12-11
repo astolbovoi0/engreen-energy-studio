@@ -176,6 +176,8 @@ Official sources: [JRC PVGIS API](https://joint-research-centre.ec.europa.eu/pho
 
 Each visit starts at the welcome screen. Choose New project, Open saved project, or Import project file. The site does not reopen the previous draft automatically. The saved-project list loads immediately, includes the latest autosaved draft and named versions, and distinguishes an empty list from a storage error. Back returns to the preceding screen without changing the open project.
 
+In **Open saved project**, choose **Delete** next to a version or **Select multiple** for a group. Check the names and dates before confirming. **Undo** restores the last deletion until you leave the list or delete another entry. Go **Home** before removing the active draft. Other versions and downloaded files stay intact.
+
 An active project saves its inputs, results, selected sizes, table page and chart settings in this browser. Home finishes saving the current draft before returning to welcome. Choosing a different project, a new project or imported project inputs preserves the previous work as a separate version first. Explicitly opening a saved project starts at Project overview. Download project keeps a portable snapshot for another browser or device.
 
 Before migrating an older automatic draft, the site keeps an untouched copy available in Open saved project. An update notice lists changed rule meanings and newly added controls. Existing input values are retained. Acknowledging the notice is stored with the project; previous results remain marked for recalculation when their calculation inputs or revision change. Browser storage belongs to this device and browser; it is not a cloud project account.

@@ -53,7 +53,7 @@ function harness(p=project()){
   const setters={P:'p',Result:'result',Selected:'selected',Dirty:'dirty',PendingSize:'pendingSize',Confirmed:'confirmed',Validated:'validated',Busy:'busy',Err:'err',Notice:'notice',Tab:'tab',Scenario:'scenario',Offset:'offset',Problems:'problems',Logs:'logs',CalculationState:'calculationProgress',Saved:'saved',SensitivityTarget:'sensitivityTarget',SaveState:'saveState',InputPage:'inputPage',YearGroup:'yearGroup',ProfileEditorOpen:'profileEditorOpen',TablePage:'tablePage',WindowSize:'windowSize',ChartTitle:'chartTitle',Series:'series',NewProfile:'newProfile',TemplateDate:'templateDate',TemplateCount:'templateCount',PasteText:'pasteText',ProjectActive:'projectActive',ImportPurpose:'importPurpose',SavedStatus:'savedStatus',SavedError:'savedError',Spec:'spec',Ready:'ready'};
   for(const [setter,key] of Object.entries(setters))context[setter]=value=>{context[key]=typeof value==='function'?value(context[key]):value;if(key==='p')context.latestProject.current=context.p;if(key==='result')context.latestResult.current=context.result;};
   vm.createContext(context);
-  for(const name of ['task','restoreViewState','change','setting','run','cancel','resize','recalculateSelectedSizes','choosePareto','fx','pvgis','navigate','backFromProjects','openSavedProjects','openProjectFile','refreshSavedProjects','preserveWorkingProject','openSavedProject','applyImportedProject','closeProject','saveSnapshot','importJSON','openSnapshot','newProject','startAnalysis','returnToReference','adoptSolution']){
+  for(const name of ['task','restoreViewState','change','setting','run','cancel','resize','recalculateSelectedSizes','choosePareto','fx','pvgis','navigate','backFromProjects','openSavedProjects','openProjectFile','refreshSavedProjects','manageSavedProjects','preserveWorkingProject','openSavedProject','applyImportedProject','closeProject','saveSnapshot','importJSON','openSnapshot','newProject','startAnalysis','returnToReference','adoptSolution']){
     const declaration=handlers.find(node=>node.name?.text===name);
     assert.ok(declaration,`Page handler ${name} exists`);
     const code=ts.transpileModule(declaration.getText(ast),{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.ESNext}}).outputText;
@@ -430,4 +430,26 @@ test('choosing the initial calculation currency also establishes truthful same-c
   assert.equal(h.p.profiles,before.profiles,'editing a scalar does not copy the full calendar');
   h.setting('display_currency','GBP');h.setting('base_currency','USD');
   assert.equal(h.p.settings.display_currency,'GBP','an explicit reporting choice is retained');
+});
+
+test('deleting and undoing saved copies refreshes the list without touching the open project',async()=>{
+  const h=harness(),current=h.p;
+  const one={id:'one',date:'2026-12-01',project:{settings:{name:'Demo'}}};
+  const another={...one,id:'two'};
+  h.Tab('My projects');
+  let records=[one,another];h.Saved([...records]);
+  h.library=async(action,data)=>{
+    assert.notEqual(action,'list');
+    assert.equal(data.projectActive,true);
+    if(action==='delete'){assert.equal(data.items[0],one);records=[another];return [one];}
+    if(action==='restore'){records.push(...data.items);return [];}
+    assert.fail(action);
+  };
+  const undo=await h.manageSavedProjects('delete',[one]);
+  assert.deepEqual(h.saved,[another]);
+  await h.manageSavedProjects('restore',undo);
+  assert.equal(h.saved.length,2);assert.equal(h.p,current);assert.equal(h.busy,false);
+  h.library=async()=>{throw new Error('Selection changed');};
+  await assert.rejects(h.manageSavedProjects('delete',[another]),/Selection changed/);
+  assert.equal(h.saved.length,2);assert.equal(h.busy,false);
 });

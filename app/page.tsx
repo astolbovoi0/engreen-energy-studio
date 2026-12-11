@@ -33,7 +33,8 @@ import CalculationProgress from './CalculationProgress';
 import {operatingValue} from './operating-assumptions';
 import {solarInputStatus} from './solar-inputs';
 import ReserveSetup from './ReserveSetup';
-import SavedProjects from './SavedProjects';
+import SavedProjectManager from './SavedProjectManager';
+import {deleteSavedProjects,restoreSavedProjects} from './saved-project-storage';
 import Welcome from './Welcome';
 import SystemOverview,{batteryPowerText} from './SystemOverview';
 import StudyJourney from './StudyJourney';
@@ -127,6 +128,13 @@ function Plot({ rows, title, series, x = 'timestamp', unit = 'kW' }: {
 }
 async function library(action: string, value?: D) {
     const db=await new Promise<IDBDatabase>((ok,no)=>{const request=indexedDB.open('engreen-general-v2',1);request.onupgradeneeded=()=>request.result.createObjectStore('projects',{keyPath:'id'});request.onsuccess=()=>ok(request.result);request.onerror=()=>no(request.error);});
+    if(action==='delete'||action==='restore'){
+        try{
+            if(action==='delete')return await deleteSavedProjects(db,value!.items,value!.projectActive);
+            await restoreSavedProjects(db,value!.items);
+        }finally{db.close();}
+        return [];
+    }
     return new Promise<any>((ok,no)=>{const tx=db.transaction('projects',action==='save'?'readwrite':'readonly');const store=tx.objectStore('projects');const request=action==='save'?store.put(value):action==='get'?store.get(value!.id):store.getAll();tx.oncomplete=()=>{ok(request.result);db.close();};tx.onerror=()=>{no(tx.error);db.close();};tx.onabort=()=>{no(tx.error||new Error('Storage was interrupted.'));db.close();};});
 }
 export default function Home() {
@@ -307,6 +315,22 @@ export default function Home() {
     }
     function openProjectFile(purpose:'project'|'reference'='project'){
         ImportPurpose(purpose);navigate('Open project');
+    }
+    async function manageSavedProjects(action:'delete'|'restore',items:D[]):Promise<D[]>{
+        if(tab!=='My projects'||busy||!items.length)throw new Error('Return to the saved projects list and try again.');
+        Busy(true);Err('');Notice('');
+        try{
+            const removed=await library(action,{items,projectActive});
+            // Only update the list after storage commits. Re-reading all interval
+            // data for every other saved study can take several seconds.
+            const changedIds=new Set(items.map(item=>item.id));
+            Saved(previous=>{
+                const remaining=previous.filter(record=>!changedIds.has(record.id));
+                if(action==='delete')return remaining;
+                return [...remaining,...items].sort((a,b)=>(Date.parse(b.date)||0)-(Date.parse(a.date)||0));
+            });
+            return removed;
+        }finally{Busy(false);}
     }
     async function refreshSavedProjects(){
         const generation=++savedRequest.current;SavedStatus('loading');SavedError('');
@@ -832,7 +856,7 @@ export default function Home() {
  </>}</>}
  {tab === 'About the tool' && <article className="card"><h2>From demand to a design you can explain.</h2><p>Engreen compares PV, battery, diesel and grid configurations using supplied load profiles, explicit operating rules and discrete size steps with Genetic algorithm, Fast search or Complete search. Multi-objective studies compare a Pareto frontier for two or three explicit goals.</p><div className="steps"><div><b>Define</b><p>Users, profiles, assumptions, costs and objective.</p></div><div><b>Size</b><p>Explore capacities within stated limits and budgets.</p></div><div><b>Review</b><p>Accept or override any suggested capacity.</p></div><div><b>Explain</b><p>Inspect dispatch, financial equations and BoQ.</p></div></div><h3>Site first, Excel when you need it</h3><p>Configure every input on this site. Profiles can be entered, pasted or imported. Use your own sizes or optimize within ranges, then change any selected capacity and resimulate. Export Excel only when you want the complete input, formula and result record.</p><h3>No hidden AI decisions</h3><p>No generative AI is used during import, optimization, simulation or financial calculations. Randomness has an explicit seed. PVGIS and ECB are external data sources requested by the user. Missing information is never silently invented.</p><h3>Limits</h3><p>Genetic algorithm and Fast search do not prove global optimality. Complete search checks the chosen discrete grid, subject to its stated combination limit. Multi-objective NSGA-II returns trade-offs among evaluated feasible designs; a complete frontier is claimed only when the full allowed grid has been checked. Interval-based dispatch cannot certify sub-second electrical continuity. Annual category shares allocate demand; they are not independently measured category profiles. Sample annualization does not replace a chronological full-year reliability study.</p><p>Your project stays in this browser or in exported files. PVGIS receives only location and PV settings; ECB receives no load data.</p><a href="https://joint-research-centre.ec.europa.eu/photovoltaic-geographical-information-system-pvgis/using-pvgis-5/api-non-interactive-service_en" target="_blank" rel="noreferrer">Official PVGIS API</a> · <a href="https://www.ecb.europa.eu/stats/policy_and_exchange_rates/euro_reference_exchange_rates/html/index.en.html" target="_blank" rel="noreferrer">ECB reference rates</a></article>}
  {tab === 'Code & methodology' && <section className="card"><h2>Read the calculation, not just its answer</h2><p><b>model.py:</b> input checks, dispatch, detailed BoQ, cash flows and genetic algorithm. <b>investment.py / investment_options.json:</b> base costs, additional CAPEX items and the choice of investment method. <b>system_config.py / system_options.json:</b> included components and optional inputs. <b>project_io.py:</b> imports, PVGIS alignment and ECB conversion. <b>reports.py:</b> native Excel equations and editable charts. The site and the standalone Excel support the same study activities with their own calculation and data connections. The downloaded site report records the equations used in this run.</p><div className="actions">{['model.py', 'sizing_search.py', 'pareto.py', 'dispatch_report.py', 'existing_assets.py', 'existing_options.json', 'search_options.json', 'investment.py', 'investment_options.json', 'system_config.py', 'system_options.json', 'project_io.py', 'reports.py', 'README_EN.md'].map(n => <button key={n} onClick={() => openCode(n)}>{n}</button>)}<a className="button" href={'/' + codeFile} download>Download selected file</a></div><pre className="source">{code}</pre></section>}
- {tab==='My projects'&&<SavedProjects items={saved} status={savedStatus} error={savedError} busy={busy} currentName={projectActive?(p.settings.name||'Unnamed project'):''} purpose={importPurpose} backLabel={backLabel} onOpen={openSavedProject} onBack={backFromProjects} onImport={()=>openProjectFile(importPurpose)} onRefresh={refreshSavedProjects} onSave={saveSnapshot}/>}
+ {tab==='My projects'&&<SavedProjectManager onManage={manageSavedProjects} items={saved} status={savedStatus} error={savedError} busy={busy} currentName={projectActive?(p.settings.name||'Unnamed project'):''} purpose={importPurpose} backLabel={backLabel} onOpen={openSavedProject} onBack={backFromProjects} onImport={()=>openProjectFile(importPurpose)} onRefresh={refreshSavedProjects} onSave={saveSnapshot}/>}
 
  <CalculationProgress busy={busy} progress={calculationProgress} logs={logs} onCancel={cancel}/>
  {projectActive&&pages(p).includes(tab) && <nav className="wizardfooter" aria-label="Page controls"><button disabled={busy} onClick={()=>navigate(pages(p)[pages(p).indexOf(tab)-1]||'Overview')}>{pages(p).indexOf(tab)===0?'Back to project overview':'Back'}</button><div><b>{pageNames[tab] || tab}</b><span>{tab === 'Review' ? 'Check and confirm your study above' : 'Next: ' + (pageNames[pages(p)[pages(p).indexOf(tab) + 1]] || pages(p)[pages(p).indexOf(tab) + 1])}</span></div>{tab !== 'Review' && <button className="primary" disabled={busy} onClick={continueStep}>Continue to {pageNames[pages(p)[pages(p).indexOf(tab)+1]]||pages(p)[pages(p).indexOf(tab)+1]}</button>}</nav>}

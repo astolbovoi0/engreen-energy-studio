@@ -142,6 +142,8 @@ Apri **BoQ workbook** dal menu del progetto. La bozza si salva con il progetto. 
 
 **I progetti sono conservati nel browser utilizzato.** La bozza automatica e le versioni create con **Save a version** compaiono in **Open saved project**. Ogni nuovo accesso parte dalla home; il progetto viene riaperto quando lo scegli.
 
+In **Open saved project** usa **Delete** accanto a una versione oppure **Select multiple** per eliminarne più di una. Verifica nomi e date prima di confermare. **Undo** ripristina l’ultima selezione eliminata finché resti nell’elenco e non esegui un’altra eliminazione. Per rimuovere la bozza attiva torna prima alla **Home**. Le altre versioni e i file scaricati restano disponibili.
+
 Per conservare una copia trasferibile o continuare su un altro dispositivo, usa **Download project** e importa successivamente il file JSON. Il repository GitHub contiene il sorgente dell'applicazione; i progetti, i profili caricati e i risultati del browser non vi vengono sincronizzati automaticamente.
 
 | Esportazione | Contenuto |

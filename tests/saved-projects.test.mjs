@@ -98,3 +98,36 @@ test('busy opening prevents conflicting picker actions and an unknown save date 
   assert.match(render(props),/Save date unavailable/);
   for(const button of buttons(SavedProjects(props)))assert.equal(button.props.disabled,true);
 });
+
+const management={selecting:false,selected:[],start:noop,cancel:noop,toggle:noop,requestDelete:noop};
+test('Delete targets only the exact version, including when names and dates match',()=>{
+  const versions=[item('first','Demo'),item('second','Demo')];
+  let requested;
+  const props={...defaults,items:versions,management:{...management,requestDelete:records=>requested=records}};
+  const remove=buttons(SavedProjects(props)).filter(b=>b.props['aria-label']?.startsWith('Delete version'));
+  assert.equal(remove.length,2);
+  assert.equal(requested,undefined);
+  remove[1].props.onClick();
+  assert.equal(requested.length,1);
+  assert.equal(requested[0],versions[1]);
+  assert.match(render(props),/Select multiple/);
+  assert.doesNotMatch(render({...props,purpose:'reference'}),/Delete version|Select multiple/);
+});
+test('the active draft is protected and a dormant draft can be selected from Home',()=>{
+  const props={...defaults,items:[item('__draft__','Autosave')],management};
+  const button=currentName=>buttons(SavedProjects({...props,currentName})).find(b=>b.props['aria-label']?.startsWith('Delete draft'));
+  assert.equal(button('Working').props.disabled,true);
+  assert.equal(button('').props.disabled,false);
+  assert.match(render({...props,currentName:'Working'}),/go Home first/);
+});
+test('bulk deletion requires an explicit selection and Undo is available on an empty list',()=>{
+  const records=[item('a','Alpha'),item('b','Beta')];
+  let group;
+  const props={...defaults,items:records,management:{...management,selecting:true,requestDelete:items=>group=items}};
+  const remove=()=>buttons(SavedProjects(props)).find(b=>b.props.className==='saved-projects-danger');
+  assert.equal(remove().props.disabled,true);
+  props.management.selected=records;
+  assert.equal(remove().props.disabled,false);
+  remove().props.onClick();assert.equal(group,records);
+  assert.match(render({...props,items:[],management:{...management,status:'Undo'}}),/Undo/);
+});

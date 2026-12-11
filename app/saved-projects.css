@@ -19,15 +19,43 @@
 .saved-projects-details p{margin:.4rem 0 0;font-size:.875rem}
 .saved-projects-draft{display:inline-block;background:#e3f2ee;color:#135f54;padding:.2rem .65rem;border-radius:20px;font-size:.875rem;font-weight:600}
 .saved-projects-draft-help{max-width:42rem}
-.saved-projects-item>button{flex-shrink:0;min-width:8.5rem}
+
 .saved-projects-other{border-top:1px solid var(--line);padding-top:1.25rem;margin-top:1.75rem}
 .saved-projects-other h3{font-size:1rem;margin:0 0 .75rem}
 .saved-projects-other p{font-size:.875rem;margin:.75rem 0 0}
 .saved-projects-other .actions{margin:0}
 @media(max-width:700px){
  .saved-projects-item{align-items:flex-start;flex-direction:column;gap:1rem}
- .saved-projects-item>button{width:100%}
+ .saved-projects-item .saved-projects-buttons{width:100%}
+ .saved-projects-item .saved-projects-buttons button{flex:auto}
  .saved-projects-state{padding:1.25rem}
  .saved-projects .actions{align-items:stretch}
  .saved-projects .actions>button{flex:1 1 11rem}
 }
+
+.saved-projects-toolbar,.saved-projects-result{display:flex;align-items:center;justify-content:space-between;gap:.8rem;flex-wrap:wrap}
+.saved-projects-toolbar{margin:1rem 0 .75rem;padding:.65rem 0;background:white;position:sticky;top:0;z-index:2}
+.saved-projects-toolbar .saved-projects-count{margin:0}
+.saved-projects-buttons{display:flex;align-items:center;gap:.6rem;flex-wrap:wrap;flex-shrink:0}
+.saved-projects-buttons .saved-projects-delete{color:#a13028;background:white;border-color:#e2bdb7}
+.saved-projects-buttons .saved-projects-delete:enabled:hover{background:#fff0ee;border-color:#b03931}
+.saved-projects-buttons .saved-projects-danger{background:#a12822;border-color:#a12822;color:white}
+.saved-projects-buttons .saved-projects-danger:enabled:hover{background:#811d18}
+.saved-projects-item.is-selected{border-color:#13877f;background:#eef9f6}
+.saved-projects-item:has(input[type=checkbox]){display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:1rem}
+.saved-projects-item input[type=checkbox]{margin:0;cursor:pointer;accent-color:#087b73;width:1.3rem;height:1.3rem}
+.saved-projects-item input[type=checkbox]:disabled{cursor:not-allowed}
+.saved-projects-result{background:#edf8f5;color:#12584c;border-radius:.6rem;padding:.85rem 1rem}
+.saved-projects-result span{flex:1 1 15rem;overflow-wrap:anywhere}
+.saved-projects-feedback[tabindex]{outline:none;scroll-margin-top:5rem}
+.saved-projects-feedback [role=alert]{background:#fff2ee;color:#8e231c;padding:.75rem 1rem;border-radius:.6rem}
+.saved-projects-dialog{width:min(30rem,calc(100% - 2rem));max-height:90dvh;padding:1.5rem;margin:auto;border:none;border-radius:14px;color:var(--ink);box-shadow:0 15px 65px #14243636}
+.saved-projects-dialog::backdrop{background:rgba(15,35,53,.48)}
+.saved-projects-dialog h2{font-size:1.38rem;margin:0;line-height:1.35}
+.saved-projects-dialog p{font-size:1rem;line-height:1.5;color:var(--muted);margin:1rem 0}
+.saved-projects-dialog ul{list-style:none;padding:0;margin:1rem 0;max-height:36dvh;overflow:auto}
+.saved-projects-dialog li{padding:.75rem 1rem;background:#f2f6f9;overflow-wrap:anywhere}
+.saved-projects-dialog li+li{border-top:1px solid var(--line)}
+.saved-projects-dialog span{display:block;color:var(--muted);font-size:.875rem}
+.saved-projects-dialog .saved-projects-buttons{margin-top:1.4rem;justify-content:flex-end}
+@media(max-width:700px){.saved-projects-toolbar{gap:.5rem}.saved-projects-toolbar .saved-projects-buttons{width:100%}.saved-projects-toolbar .saved-projects-buttons button{flex:auto}}
