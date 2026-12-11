@@ -105,7 +105,7 @@ Diesel output is limited by continuous kW. BoQ kVA = kW / power factor. Startup 
 
 Technical floor = battery_kWh × (1 − DoD). With grid, the protected floor is min(capacity, technical floor + reserve_kWh). During startup and diesel service it is the technical floor; before a demand-triggered start the reserve remains protected: **all** stored energy above it can be discharged. A reserve is a discharge restriction, not a promise that energy will be available; PV-only charging may not replenish it. The reserve is stored DC energy; useful AC output is reduced by discharge efficiency and the kW limit. Charge and discharge cannot occur simultaneously within one phase.
 
-C-rate mode: battery power_kW = capacity_kWh × C-rate. Independent mode uses the entered power. In the results, power can also be explicitly overridden. No temperature, cycle degradation or equipment catalogue is modeled.
+Project BESS power always equals capacity_kWh × C-rate. Enter the C-rate in Component sizes. It stays fixed throughout each optimization, which varies battery energy capacity only. At 200 kWh and 0.5 C the BESS has 100 kW. Selected-size edits, component costs, dispatch, reserve checks and Excel formulas use the same relation. A minimum power requirement can therefore impose a minimum energy capacity at the chosen C-rate. BAU power remains a fixed physical reference and may use its own installed PCS rating. Legacy projects with independent project power retain their previous inputs in the update record and require a C-rate before recalculation. Temperature, cycle degradation and equipment catalogue constraints are outside the current model.
 
 ## BoQ, grants and budgets
 

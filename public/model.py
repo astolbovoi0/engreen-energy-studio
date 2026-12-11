@@ -97,6 +97,14 @@ def validate(p):
     if 'retain_bau_sizes' not in p['settings']:p['settings']['retain_bau_sizes']=p['settings'].get('retain_bau_pv',False) is True
     for k,v in {**DIESEL_DEFAULTS,**SERVICE_DEFAULTS,**existing_assets.DEFAULTS}.items():p['settings'].setdefault(k,v)
     system_config.apply(p)
+    s=p['settings']
+    if s.get('power_mode','C-rate')!='C-rate':
+        raise ValueError('Project BESS power must follow capacity × C-rate. Review the project C-rate before running an older independent-power design.')
+    s['power_mode']='C-rate'
+    shared_bau_rate=system_config.selected(p,'battery','bau_components') and s.get('bau_power_mode','Follow project')=='Follow project'
+    s['c_rate']=numeric(s.get('c_rate'),'Battery C-rate',1e-9) if system_config.selected(p,'battery') or shared_bau_rate else 1.
+    # These retained input cells are inactive. New kW are derived from kWh.
+    p['components']['power'].update(fixed=0,min=0,max=0,optimize=False)
     investment.prepare(p)
     currency_inputs.normalize(p)
     sizing_search.validate(p,KEYS)
@@ -110,7 +118,7 @@ def validate(p):
     life=int(numeric(s['life'],'Economic life',1,100))
     if 'pv_degradation_pct' in s and not system_config.enabled(p,'pv'):s['pv_degradation_pct']=0.
     service_levels.validate(s,numeric,truth)
-    choices={'study':['Simulate','Optimize'],'power_mode':['C-rate','Independent'],'diesel_mode':['Backup','Dispatchable'],'priority_mode':['None','All','Profile'],'prices':['Profile','Constant'],'grid_mode':['Always available','Profile','Random'],'outage_period':['daily','weekly','monthly'],'revenue_mode':['Export only','Retail and export'],'om_mode':['Component percentages','ADV itemized']}
+    choices={'study':['Simulate','Optimize'],'power_mode':['C-rate'],'diesel_mode':['Backup','Dispatchable'],'priority_mode':['None','All','Profile'],'prices':['Profile','Constant'],'grid_mode':['Always available','Profile','Random'],'outage_period':['daily','weekly','monthly'],'revenue_mode':['Export only','Retail and export'],'om_mode':['Component percentages','ADV itemized']}
     choices.update(diesel_start_trigger=['At outage start','When needed'],startup_load_scope=['All load','Priority load only'],battery_running_scope=['All load','Priority load only','Disabled'],outage_dispatch_order=['Battery, then Diesel','Diesel, then Battery'],diesel_charge_target=['Blackout reserve','Full battery'],initial_soc_mode=['Fixed percentage','Minimum plus reserve'],annual_state_mode=['Continuous','Repeat initial state'])
     for key,allowed in choices.items():
         if s.get(key,OPERATING_DEFAULTS.get(key)) not in allowed:raise ValueError(f'{key}: choose one of {allowed}.')
@@ -666,7 +674,7 @@ def scenario_project(base,case):
     blocked={'investment_mode','life','step','name','study','inputs_reviewed','base_currency','display_currency','fx_rate','fx_date','fx_source','latitude','longitude','tilt','azimuth','loss','weather_year','database','utc_offset','leap_day'}
     for ch in sorted(changes,key=lambda x:0 if str(x.get('target','')).startswith('years.*.') else 1):
         target=ch.get('target','');value=ch.get('value');parts=target.split('.')
-        if investment.inactive_target(p,target):continue
+        if investment.inactive_target(p,target) or system_config.derived_power_target(target):continue
         if target in seen:raise ValueError(f'{case["name"]}: duplicate change {target}.')
         seen.add(target)
         if target=='settings.pareto_objectives':p['settings']['pareto_objectives']=copy.deepcopy(value)
@@ -808,12 +816,13 @@ def run(p,overrides=None,log=print,*,dispatch_limit=None):
             solution_index+=1;variant_label='Within budget' if variant=='within' else 'Without budget' if variant=='without' else 'Project'
             progress.emit('solution',variant_label+': preparing '+name+'.',phase='Preparing solution',variant_label=variant_label,solution_index=solution_index,solution_name=name)
             if manual:
-                z={k:numeric(overrides[name][k],'Selected '+k) for k in KEYS}
+                z={k:numeric(overrides[name][k],'Selected '+k) for k in KEYS if k!='power'}
+                z['power']=z['battery']*s['c_rate']
                 if any(z[k]>0 and not system_config.selected(p,k) for k in KEYS):raise ValueError('A selected size belongs to an excluded component. Include it in Project setup and run again.')
                 priced=existing_assets.resolve(p,z)['new']
-                selected_project={**p,'settings':{**s,'study':'Simulate','power_mode':'Independent','retain_bau_sizes':False,'use_bau':False},'components':{k:{**p['components'][k],'fixed':priced[k],'optimize':False} for k in KEYS}}
+                selected_project={**p,'settings':{**s,'study':'Simulate','retain_bau_sizes':False,'use_bau':False},'components':{k:{**p['components'][k],'fixed':priced[k],'optimize':False} for k in KEYS}}
                 for k,value in supplied_rates.items():
-                    if k not in ['75','76'] and system_config.rate_required(selected_project,k):numeric(value,'Selected design requires BoQ unit rate row '+str(k))
+                    if k not in ['75','76'] and system_config.rate_required(selected_project,k,new_quantities=priced):numeric(value,'Selected design requires BoQ unit rate row '+str(k))
                 info={'method':'Manual selected sizes','complete':False,'status':'Manually selected; optimization not rerun'}
             elif s['study']=='Optimize':
                 if context is None:context=sizing_context(p,grouped,cal,bau)
@@ -822,7 +831,7 @@ def run(p,overrides=None,log=print,*,dispatch_limit=None):
                     progress.emit('stage',str(error),phase='No design within budget')
                     z=sizes(p)
                     for k in sizing_search.active_keys(p,KEYS):z[k]=p['components'][k]['min']
-                    if s['power_mode']=='C-rate':z['power']=z['battery']*s['c_rate']
+                    z['power']=z['battery']*s['c_rate']
                     info={'method':s['search_method'],'complete':True,'status':'No design within budget','error':str(error),'evaluations':0}
                     if pareto.enabled(s):info['pareto']=pareto.payload(p,[],True,'No design within budget.',0)
             else:z=sizes(p)

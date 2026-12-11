@@ -15,7 +15,7 @@ class BudgetInfeasible(ValueError):pass
 
 def active_keys(p,keys):
     s=p['settings']
-    return [k for k in keys if p['components'][k]['optimize'] and not(k=='power' and s['power_mode']=='C-rate') and not(k=='grid' and s['system']=='Off-grid')]
+    return [k for k in keys if p['components'][k]['optimize'] and k!='power' and not(k=='grid' and s['system']=='Off-grid')]
 
 def validate(p,keys):
     s=p['settings']
@@ -43,7 +43,7 @@ def plan(p,case,keys,base,cost,budget_ok):
     def design(g):
         z=dict(base)
         for a,n in zip(axes,g):z[a['key']]=a['min']+n*a['step']
-        if s['power_mode']=='C-rate':z['power']=z['battery']*s['c_rate']
+        z['power']=z['battery']*s['c_rate']
         return z
     zero=(0,)*len(axes)
     if not budget_ok(cost(design(zero)),case):raise BudgetInfeasible('The minimum and fixed capacities already exceed the budget. Reduce them or increase the budget. The comparison without a budget is still calculated.')
@@ -132,7 +132,7 @@ def search(p,case,keys,base,cost,budget_ok,evaluate,log=print,seeds=None,progres
     # never inferred constraints or replacements for the entered size limits.
     peak=max((r['load_kW'] for r in p['profiles']),default=0)*(1+s['load_margin']/100)*(1+s['distribution_loss'])
     solar=max((r.get('factor',0) for r in p['profiles']),default=0)
-    battery=max(s['reserve']/s['dod'] if s['dod'] else 0,peak/s['c_rate'] if s['power_mode']=='C-rate' else peak*max(s['startup_hours'],1))
+    battery=max(s['reserve']/s['dod'] if s['dod'] else 0,peak/s['c_rate'])
     useful=dict(pv=peak/solar if solar else 0,battery=battery,power=peak,diesel=peak,grid=peak)
     for scale in [.5,1,2]:initial.append(repair(tuple(round((useful[a['key']]*scale-a['min'])/a['step']) for a in axes)))
     initial += [repair(tuple(last[i] if i==j else 0 for i in range(dims))) for j in range(dims)]

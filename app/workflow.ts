@@ -1,6 +1,6 @@
 import {capexIssues} from './capex-lines.ts';
 import {estimateBlockers,badStart} from './dispatch-policy.ts';
-import {capacityPowerMode,capacityCRate} from './bau-configuration.ts';
+import {capacityPowerMode,capacityCRate,inactiveProjectPowerTarget,usesProjectCRate} from './bau-configuration.ts';
 import {currencyIssues} from './currency-inputs.ts';
 import {existingDefaults,retainedPV,keepReference,referenceSizes} from './existing-assets.ts';
 import {searchDefaults,independentSearchKeys,gridSummary,COMPLETE_LIMIT} from './sizing-search.ts';
@@ -47,6 +47,7 @@ export function freshProject(seed:D):D {
   const p=structuredClone(seed);p.settings={...searchDefaults,...existingDefaults,...p.settings,search_method:'Genetic algorithm',population:12,generations:6,mutation:.25,elite:2,tournament:3,ga_max_evaluations:60,ga_stall_generations:3,bau_cost_mode:'Independent amounts'};
   for(const k of ['step','rte','initial_soc','c_rate','buy_price','sell_price','unserved_cost','latitude','longitude','utc_offset','export_limit','watchman_salary','technician_salary','lineman_salary','monitoring_fixed','monitoring_per_kw'])p.settings[k]=null;
   p.model_revision=MODEL_REVISION;p.settings.investment_mode='Preliminary component costs';
+  p.settings.power_mode='C-rate';p.components.power.optimize=false;
   Object.assign(p.settings,{
     reserve_design_enforced:false,reserve:0,limit_unserved:false,max_unserved_pct:null,limit_priority_unserved:false,priority_unserved_pct:0,
     service_enabled:false,service_aggregation:'Average',service_unit:'Percent',service_min:90,
@@ -94,7 +95,7 @@ export function relevantSetting(p:D,k:string):boolean {
   if(['diesel_mode','startup_hours','diesel_pf','diesel_emissions','diesel_start_trigger'].includes(k))return potential(p,'diesel');
   if(k==='grid_emissions')return s.system!=='Off-grid';
   if(k==='pv_spares')return potential(p,'pv');
-  if(['c_rate'].includes(k))return batt&&s.power_mode==='C-rate';
+  if(k==='c_rate')return batt&&usesProjectCRate(p);
   if(k==='reserve')return componentSelected(p,'battery')||componentSelected(p,'battery','bau_components');
   if(k==='initial_soc_mode')return batt;
   if(k==='initial_soc')return batt&&operatingValue(s,'initial_soc_mode')==='Fixed percentage';
@@ -161,6 +162,7 @@ export function issuesFor(p:D,page:string,spec:D,sections:D):Issue[] {
   }
   if(page==='Components'||page==='BAU'){
     const scope=page==='BAU'?'bau_components':'components';
+    if(page==='Components'&&s.power_mode!=='C-rate')add('settings.c_rate','Battery C-rate','Reopen the legacy project to review its C-rate. Project power must follow battery capacity.');
     if(page==='BAU'){if(s.bau_power_mode!==undefined&&!['Follow project','Independent','C-rate'].includes(s.bau_power_mode))add('settings.bau_power_mode','BAU battery power mode','Choose a power mode.');num('bau_initial_capex','BAU initial investment',p.bau_initial_capex);if(componentSelected(p,'battery','bau_components')&&capacityPowerMode(p,'bau_components')==='C-rate')num(s.bau_power_mode==='C-rate'?'settings.bau_c_rate':'settings.c_rate','BAU battery C-rate',capacityCRate(p,'bau_components'),Number.EPSILON);}
     for(const k of keys){
       if(!componentSelected(p,k,scope))continue;
@@ -170,7 +172,7 @@ export function issuesFor(p:D,page:string,spec:D,sections:D):Issue[] {
       if(opt)num('settings.'+k+'_size_step',names[k]+' size step',s[k+'_size_step']??searchDefaults[k+'_size_step'],Number.EPSILON);
       if(opt&&valid(c.min)&&valid(c.max)&&c.min>c.max)add(scope+'.'+k+'.max',names[k]+' maximum','Maximum must be at least the minimum.');
     }
-    if(page==='Components'&&s.power_mode==='C-rate'&&potential(p,'battery'))num('settings.c_rate','Battery C-rate',s.c_rate,Number.EPSILON);
+    if(page==='Components'&&usesProjectCRate(p)&&potential(p,'battery'))num('settings.c_rate','Battery C-rate',s.c_rate,Number.EPSILON);
     if(page==='Components'&&s.study==='Optimize'&&!keys.some(k=>componentSelected(p,k)&&p.components[k].optimize&&!(k==='power'&&capacityPowerMode(p,scope)==='C-rate')&&!(k==='grid'&&s.system==='Off-grid')))add('components.'+keys.find(k=>componentSelected(p,k))+'.optimize','Components to optimize','Select at least one included component to optimize, or choose Use my sizes.');
   }
   if(page==='GA'&&s.study==='Optimize'){
@@ -333,7 +335,7 @@ export function issuesFor(p:D,page:string,spec:D,sections:D):Issue[] {
         if(!(c.changes||[]).length&&period&&valid(c.outage_hours)&&c.outage_hours>period.hours+1e-8)add(path+'outage_hours','Blackout hours',`The quota exceeds the ${period.hours} hours present in ${period.profile}, period ${period.period}. Partial periods also need enough intervals for the chosen quota.`);
       }
       for(const [j,ch] of (c.changes||[]).entries()){
-        if(inactiveInvestmentTarget(context,ch.target))continue;
+        if(inactiveProjectPowerTarget(ch.target)||inactiveInvestmentTarget(context,ch.target))continue;
         const [section,year,key]=String(ch.target).split('.');
         if(p.demand_plan&&section==='years'&&legacyCategoryFields.includes(key))add(path+'changes.'+j+'.value','Demand category change','Remove this old three-category override. The project now uses the customer types and values in Demand categories.');
         else if(context.settings.growth_enabled&&section==='years'&&Number(year)>5&&!targetEnabled(context,ch.target)&&['profile',...legacyCategoryFields.slice(0,6)].includes(key))add(path+'changes.'+j+'.value','Mature demand','Change year 5 instead. The mature profile, users and energy allocation repeat in all later years.');
@@ -389,8 +391,8 @@ export function prepareInputs(p:D):D {
   }
   if(!s.use_bau)neutral(n,'bau_initial_capex',0);
   if(!potential(project,'pv'))s.pv_mode='No PV';
-  if(!potential(project,'battery')){neutral(s,'rte',1);neutral(s,'initial_soc',100);neutral(s,'c_rate',1);}
-  if(s.power_mode==='Independent')neutral(s,'c_rate',1);
+  if(!potential(project,'battery')){neutral(s,'rte',1);neutral(s,'initial_soc',100);}
+  if(!potential(project,'battery')||!usesProjectCRate(n))neutral(s,'c_rate',1);
   if(s.system==='Off-grid'){neutral(s,'export_limit',0);neutral(s,'buy_price',0);neutral(s,'sell_price',0);}
   if(s.prices==='Profile'){neutral(s,'buy_price',0);neutral(s,'sell_price',0);}
   if(s.om_mode!=='ADV itemized')for(const k of ['watchman_salary','technician_salary','lineman_salary','monitoring_fixed','monitoring_per_kw'])neutral(s,k,0);
@@ -414,7 +416,7 @@ export function prepareInputs(p:D):D {
   n.scenarios=p.scenarios.map((c:D)=>{
     if(![true,1,'TRUE','True','Yes'].includes(c.enabled))return structuredClone(c);
     const resolved=resolveScenarioInputs(p,c),prepared=prepareCase(resolved),effective=resolveScenarioInputs(n,c);
-    const changes:D[]=structuredClone(c.changes||[]).filter((ch:D)=>!inactiveInvestmentTarget(p,ch.target));
+    const changes:D[]=structuredClone(c.changes||[]).filter((ch:D)=>!inactiveProjectPowerTarget(ch.target)&&!inactiveInvestmentTarget(p,ch.target));
     const delta=(target:string,value:any,existing:any)=>{
       if(Object.is(value,existing)||!targetEnabled(prepared,target))return;
       const at=changes.findIndex(change=>change.target===target);

@@ -18,19 +18,16 @@ function size(project:D,key:string):Size {
   return {value:fixed===null?'To define':`${number(fixed)} ${unit}`,mode:'Fixed size',detail:retained>0?`Final total, including ${number(retained)} ${unit} retained`:'Final installed total',path:`components.${key}.fixed`};
 }
 
-function pcs(project:D):string {
-  if(project.settings.power_mode!=='C-rate'){
-    const configured=size(project,'power');
-    return `PCS: ${configured.value} · ${configured.mode.toLowerCase()}${optimizedAddition(project,'power')&&keepReference(project)?' (new capacity)':''}`;
-  }
+export function batteryPowerText(project:D):string {
   const rate=quantity(project.settings.c_rate),battery=project.components?.battery||{};
-  if(rate===null)return 'PCS: To define the C-rate';
+  if(rate===null||rate<=0)return 'PCS · Set a positive C-rate';
   if(optimizedAddition(project,'battery')){
     const min=quantity(battery.min),max=quantity(battery.max),reference=keepReference(project)?referenceSizes(project).battery:0;
-    return min===null||max===null||min>max?'PCS: Derived from battery size and C-rate':`PCS: ${number((reference+min)*rate)}–${number((reference+max)*rate)} kW total · ${number(rate)}C`;
+    if(keepReference(project)&&componentSelected(project,'battery','bau_components')&&quantity(project.bau_components.battery.fixed)===null)return 'PCS · Set reference battery capacity';
+    return min===null||max===null||min>max?'PCS · Derived from battery size and C-rate':`PCS · ${number((reference+min)*rate)}–${number((reference+max)*rate)} kW total · ${number(rate)}C`;
   }
   const fixed=quantity(battery.fixed);
-  return fixed===null?'PCS: Derived from battery size and C-rate':`PCS: ${number(fixed*rate)} kW · ${number(rate)}C`;
+  return fixed===null?'PCS · Derived from battery size and C-rate':`PCS · ${number(fixed*rate)} kW · ${number(rate)}C`;
 }
 
 export default function SystemOverview({project,onOpen}:{project:D;onOpen:(page:string,path?:string)=>void}){
@@ -47,7 +44,7 @@ export default function SystemOverview({project,onOpen}:{project:D;onOpen:(page:
           <span className="system-overview-label">{item.label}</span>
           <strong className="system-overview-value">{configured.value}</strong>
           <span className="system-overview-detail">{configured.detail}</span>
-          {item.key==='battery'&&<span className="system-overview-pcs">{pcs(project)}</span>}
+          {item.key==='battery'&&<span className="system-overview-pcs">{batteryPowerText(project)}</span>}
           {item.key==='grid'&&<span className="system-overview-detail">Import capacity</span>}
         </button>;
       })}</div>:<div className="system-overview-empty"><p>Choose the equipment that will supply your loads.</p><button type="button" onClick={()=>onOpen('Project','configuration.components')}>Choose components</button></div>}

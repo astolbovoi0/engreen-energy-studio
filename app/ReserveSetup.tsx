@@ -78,6 +78,7 @@ export default function ReserveSetup({project, onChange, onCriticalLoads, busy =
           <div><dt>Minimum required reserve</dt><dd>{number(required.reserve)} <span>kWh</span></dd></div>
           <div><dt>Minimum BESS output power</dt><dd>{number(required.power)} <span>kW</span></dd></div>
         </dl>
+        {finite(s.c_rate)&&Number(s.c_rate)>0&&<p>At {number(Number(s.c_rate))} C, this power requirement corresponds to at least <b>{number(required.power/Number(s.c_rate))} kWh</b> of total BESS capacity. Reserve energy and service constraints may require a larger battery.</p>}
         <p>Design critical power at percentile {number(required.coverage)}%: <b>{number(required.design)} kW</b>. Actual time below design power plus extra margin: <b>{number(required.observedCoverage)}%</b> ({number(required.coveredHours)} of {number(required.totalHours)} hours).</p>
         <p className="reserve-setup-note">Calculated from the selected percentile, the extra power allowance and {number(required.minutes)} minutes of startup. PV contribution in this sizing check: 0 kW. A lower percentile can leave high-demand intervals above the sizing threshold. Dispatch, SOC, startup chronology and your unserved-energy limits still apply independently.</p>
       </div>

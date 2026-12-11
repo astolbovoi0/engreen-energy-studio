@@ -1,3 +1,4 @@
+import {inactiveProjectPowerTarget} from './bau-configuration.ts';
 import {existingDefaults,EXISTING_REVISION,RETENTION_REVISION} from './existing-assets.ts';
 import {searchDefaults,SEARCH_REVISION} from './sizing-search.ts';
 import dieselDefaults from '../public/diesel_options.json' with {type:'json'};
@@ -7,13 +8,45 @@ type D=Record<string,any>;
 export const DIESEL_REVISION='2026-11-30-diesel-phases';
 export const SERVICE_REVISION='2026-11-30-service-funding';
 export const INVESTMENT_REVISION='2026-11-30-investment-method';
-export const MODEL_REVISION='2026-12-10-representative-solar';
+export const PREVIOUS_MODEL_REVISION='2026-12-10-representative-solar';
+export const MODEL_REVISION='2026-12-11-bess-c-rate';
+export const BESS_POWER_REVISION='2026-12-11-bess-power-policy';
 const labels:D={diesel_start_trigger:'Diesel start command',startup_load_scope:'Loads supplied during startup',battery_running_scope:'Battery coverage after startup',outage_dispatch_order:'Outage dispatch order',diesel_charge_battery:'Diesel recharge of BESS',diesel_charge_target:'Diesel recharge target'};
+
+/** Archive independent sizing before requiring an explicit project C-rate. */
+function finishPowerUpgrade(p:D):D {
+ const s=p.settings;
+ const legacy=p.bess_power_legacy||(s.power_mode==='Independent'?{
+  power_mode:s.power_mode,c_rate:s.c_rate,power:structuredClone(p.components.power),bau_power_mode:s.bau_power_mode??'Follow project'
+ }:null);
+ const ignored=(p.scenarios||[]).flatMap((scenario:D)=>
+  (scenario.changes||[]).filter((change:D)=>inactiveProjectPowerTarget(change.target)).map((change:D)=>({scenario:scenario.name,...change})));
+ if(legacy){
+  s.c_rate=null;
+  if(legacy.power_mode==='Independent'&&(legacy.bau_power_mode??'Follow project')==='Follow project')s.bau_power_mode='Independent';
+ }
+ s.power_mode='C-rate';
+ p.components.power.optimize=false;
+ delete p.bess_power_legacy;
+ if((legacy||ignored.length)&&!(p.update_history||[]).some((entry:D)=>entry.id===BESS_POWER_REVISION)){
+  const entry={id:BESS_POWER_REVISION,date:new Date().toISOString(),pending:true,page:'Components',reviewLabel:'Review battery C-rate',title:'BESS power follows capacity',
+   message:legacy?'This project used an independent battery power input. Enter the C-rate to use for future calculations. The old power inputs and ignored C-rate are retained in this update record. Existing BAU power is preserved. Previous results require recalculation.':'Battery power now follows capacity × C-rate. Earlier scenario changes to independent battery power are retained in the saved scenario data and excluded from calculations. Review the capacity and C-rate before recalculating.',
+   changes:[{label:'Project battery power',before:legacy?'Independent power': 'Independent power scenario inputs',after:'Capacity × C-rate',page:'Components'},...(legacy?[{label:'Project C-rate',before:legacy.c_rate??'Not supplied',after:'Enter the chosen C-rate',page:'Components'}]:[])],
+   original_inputs:legacy,excluded_scenario_changes:ignored};
+  p.update_history=[...(p.update_history||[]),entry];
+ }
+ return p;
+}
 
 /** Preserve every supplied value. New controls receive the previous control policy. */
 export function upgradeProject(original:D):{project:D;upgraded:boolean} {
- if(original.model_revision===MODEL_REVISION)return {project:original,upgraded:false};
+ const scenarioPowerReview=(original.scenarios||[]).some((c:D)=>(c.changes||[]).some((ch:D)=>inactiveProjectPowerTarget(ch.target)))&&!(original.update_history||[]).some((entry:D)=>entry.id===BESS_POWER_REVISION);
+ if(original.model_revision===MODEL_REVISION&&original.settings.power_mode==='C-rate'&&!original.bess_power_legacy&&!scenarioPowerReview)return {project:original,upgraded:false};
  const p=structuredClone(original),s=p.settings;
+ if([MODEL_REVISION,PREVIOUS_MODEL_REVISION].includes(original.model_revision)){
+  p.model_revision=MODEL_REVISION;s.inputs_reviewed=false;
+  return {project:finishPowerUpgrade(p),upgraded:true};
+ }
  if(s.retain_bau_sizes===undefined)s.retain_bau_sizes=s.retain_bau_pv===true;
  s.diesel_min_start_pct??=0;
  s.service_aggregation??=s.service_enabled?'Each period':'Average';
@@ -27,13 +60,13 @@ export function upgradeProject(original:D):{project:D;upgraded:boolean} {
   ]});
   p.settings={...s,inputs_reviewed:false};
   p.model_revision=MODEL_REVISION;p.update_history=history;
-  return {project:p,upgraded:true};
+  return {project:finishPowerUpgrade(p),upgraded:true};
  }
  if([EXISTING_REVISION,'2026-11-30-explicit-pv-retention'].includes(original.model_revision)){
   const enabled=s.retain_bau_sizes===true;
   history.push({id:RETENTION_REVISION,date:new Date().toISOString(),pending:true,page:'Components',reviewLabel:'Review reference equipment and sizing modes',title:'Keep reference sizes with explicit sizing modes',message:'Keep BAU sizes in the studied project is a project-specific choice in Component sizes. Your saved retention selection and all supplied capacities are preserved. When enabled, optimized sizes represent NEW additions to the reference; fixed sizes represent FINAL installed totals and are never added twice. A fixed diesel of 560 kW with 560 kW in BAU therefore stays 560 kW, with zero new generator capacity. Initial component costs, grants and budgets use only new capacity. Retained equipment keeps its existing-asset maintenance and future replacement assumptions. Previous results require recalculation.',changes:[{label:'Keep BAU sizes in the studied project',before:enabled?'Earlier saved retention selection enabled':'Disabled or not supplied',after:enabled?'Saved enabled choice retained for reference equipment':'Off; baseline sizes are not carried into the project',page:'Components'},{label:'Optimized components',before:'Project size variables',after:'Additional sizes above the retained reference',page:'Components'},{label:'Fixed and simulated components',before:'Project size variables',after:'Final installed totals; only positive increases are new investment',page:'Components'}]});
   p.settings={...existingDefaults,...s,inputs_reviewed:false};p.model_revision=MODEL_REVISION;p.update_history=history;
-  return {project:p,upgraded:true};
+  return {project:finishPowerUpgrade(p),upgraded:true};
  }
  if(![DIESEL_REVISION,SERVICE_REVISION,INVESTMENT_REVISION,SEARCH_REVISION].includes(original.model_revision)&&!history.some((x:D)=>x.id===DIESEL_REVISION)){
  const missing=Object.keys(dieselDefaults).filter(k=>s[k]===undefined);
@@ -62,7 +95,7 @@ export function upgradeProject(original:D):{project:D;upgraded:boolean} {
  history.push({id:MODEL_REVISION,date:new Date().toISOString(),pending:true,page:'Components',reviewLabel:'Review existing assets and calendar',title:'Existing solar PV and genetic search',message:'Your entered capacities, prices, grants, search settings and load values are retained. Keep BAU sizes in the studied project is an explicit choice in Component sizes, off by default. When enabled, optimized sizes are NEW additions to the reference equipment and fixed sizes are FINAL installed totals. Existing equipment is never purchased or added twice. Existing PV outage availability has separate project and BAU controls. Earlier lifecycle percentage estimates are retained; choose Independent amounts to use your actual annual maintenance and future replacement costs. Verify the original load calendar before retrieving PVGIS: relabelling October loads as January changes their seasonal pairing with solar. A new genuine Genetic algorithm offers quick presets, a simulation cap and stopping without improvement. Existing search choices are retained. Previous results require recalculation.',changes:[{label:'Reference sizes retained',before:'BAU capacity simulated only in the baseline',after:(s.retain_bau_sizes===true?'Reference equipment retained by the saved choice':'Not retained; enable explicitly in Component sizes if needed')+'; new PV alone consumes the investment budget',page:'Components'},{label:'Existing PV in blackouts',before:'Same availability assumed for both systems',after:'Review separate project and baseline availability',page:'BAU'},{label:'Existing asset costs',before:'Percentage estimates based on new equipment prices',after:s.bau_cost_mode||existingDefaults.bau_cost_mode,page:'Operating costs'},{label:'Load calendar',before:'Entered timestamps retained',after:'Check original month and day; no automatic shifting of load or solar data',page:'Load profiles'},{label:'Genetic search',before:s.search_method||searchDefaults.search_method,after:'Existing choice retained; Quick exploration preset available',page:'GA'}]});
  s.inputs_reviewed=false;
  p.settings={...dieselDefaults,...serviceDefaults,...investmentDefaults,...searchDefaults,...existingDefaults,...s};p.model_revision=MODEL_REVISION;p.update_history=history;
- return {project:p,upgraded:true};
+ return {project:finishPowerUpgrade(p),upgraded:true};
 }
 
 export function acknowledgeUpdate(project:D,id:string):D {

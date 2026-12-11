@@ -391,7 +391,7 @@ test('quota fallback saves the latest inputs and states that large results were 
 test('choosing a Pareto point applies all capacities atomically and preserves the alternatives',async()=>{
   const h=harness(),run=calculated(h.p);
   const first={id:'p0',sizes:{pv:10,battery:20,power:10,diesel:0,grid:100}};
-  const second={id:'p1',sizes:{pv:14,battery:30,power:12,diesel:0,grid:100}};
+  const second={id:'p1',sizes:{pv:14,battery:30,power:15,diesel:0,grid:100}};
   run.results[0].search={method:'Complete search',evaluations:2,pareto:{points:[first,second],representative_id:'p0',exact:true}};
   h.Result(state.bindRunResult(run,h.p));h.Selected(state.selectedFromResult(h.result));
   const requests=[];

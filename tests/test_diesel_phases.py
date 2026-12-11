@@ -8,7 +8,7 @@ import openpyxl,model,reports,project_io
 from test_relevant_inputs import project
 
 def fixture(hours=4,**settings):
-    p=project();p['settings'].update(system='Off-grid',startup_hours=5/60,power_mode='Independent',rte=1,dod=1,initial_soc=100,reserve=0,priority_mode='Profile');p['settings'].update(settings)
+    p=project();p['settings'].update(system='Off-grid',startup_hours=5/60,power_mode='C-rate',c_rate=.5,rte=1,dod=1,initial_soc=100,reserve=0,priority_mode='Profile');p['settings'].update(settings)
     p['configuration']['components'].update(diesel=True,battery=True,pv=True)
     for k,v in dict(pv=10,battery=20,power=10,diesel=20).items():p['components'][k].update(fixed=v,optimize=False)
     p['years'][0].update(diesel_price=2,diesel_yield=4)
@@ -155,8 +155,10 @@ class DieselPhasesTests(unittest.TestCase):
                     for k,col in mapping.items():self.assertAlmostEqual(calc.value('Energy',col+str(i)),row[k],places=8,msg=str((trigger,scope,delay,i,k)))
                     for col in ['AH','AI','AJ']:self.assertAlmostEqual(calc.value('Energy',col+str(i)),0,places=8)
             compare(result['results'][0]['result'])
-            # Change native Selected size cells without rerunning/report regeneration.
-            for k,v in [('battery',7),('power',2),('diesel',6)]:
+            # Change energy, its C-rate and generator capacity. PCS stays a formula.
+            rate_sheet,rate_address=reports.refs()['c_rate'].split('!')
+            book[rate_sheet.strip("'")][rate_address]=2/7;p['settings']['c_rate']=2/7
+            for k,v in [('battery',7),('diesel',6)]:
                 offset={'pv':0,'battery':1,'power':2,'diesel':3,'grid':4}[k];book['Energy'].cell(maps['size_row']+offset,3,v);p['components'][k]['fixed']=v
             compare(run(p))
             restored=project_io.read_workbook(io.BytesIO(reports.export_workbook(ROOT/'public/Engreen_Master.xlsx',result)))

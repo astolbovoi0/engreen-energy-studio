@@ -13,7 +13,7 @@ const sections=vm.runInNewContext('('+source.split(/const formSections\s*:\s*D\s
 function project(){const p=freshProject(seed);p.settings={...p.settings,study:'Optimize',base_currency:'USD',step:1,c_rate:.5,power_mode:'C-rate',search_method:'Complete search',pv_size_step:2,battery_size_step:5};p.configuration.components.pv=true;p.configuration.components.battery=true;p.components.pv={...p.components.pv,optimize:true,min:1,max:6};p.components.battery={...p.components.battery,optimize:true,min:0,max:11};return p;}
 test('technical grid uses minimum as origin and independent capacities only',()=>{
  const p=project();assert.deepEqual(independentSearchKeys(p),['pv','battery']);assert.equal(gridSummary(p).count,9);assert.deepEqual(gridSummary(p).axes.map(a=>a.values),[3,3]);
- p.settings.power_mode='Independent';p.components.power.optimize=true;p.components.power.min=0;p.components.power.max=3;assert.equal(gridSummary(p).count,36);
+ p.settings.power_mode='Independent';p.components.power.optimize=true;p.components.power.min=0;p.components.power.max=3;assert.equal(gridSummary(p).count,9);assert.deepEqual(independentSearchKeys(p),['pv','battery']);
  p.configuration.components.battery=false;assert.deepEqual(independentSearchKeys(p),['pv']);
 });
 test('component steps and excessive complete grids are validated without changing entered maxima',()=>{

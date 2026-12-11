@@ -52,10 +52,8 @@ export function newInvestmentSizes(project:D,bound:Bound) {
     if(!componentSelected(project,key))return 0;
     let amount=input(key);
     if(key==='power'){
-      if(s.power_mode==='C-rate'){
-        const battery=input('battery'),rate=read('c_rate');
-        amount=battery===0?0:battery===null||rate===null?null:battery*rate;
-      }
+      const battery=input('battery'),rate=read('c_rate');
+      amount=battery===0?0:battery===null||rate===null?null:battery*rate;
       if(keepReference(project)&&componentSelected(project,key,'bau_components')&&
          capacityPowerMode(project,'bau_components')==='C-rate'&&numeric(capacityCRate(project,'bau_components'))===null)return null;
     }

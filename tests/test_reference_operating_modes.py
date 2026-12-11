@@ -27,7 +27,7 @@ class ReferenceOperatingModesTests(unittest.TestCase):
     def test_conservative_power_constraint_is_enforced_even_without_unserved_energy(self):
         p=fixture(system='Grid connected',grid_mode='Always available',startup_hours=.5,reserve=3,rte=.9025,dod=.9,
             initial_soc_mode='Minimum plus reserve',reserve_design_enforced=True)
-        p['components']['power']['fixed']=3
+        p['settings']['c_rate']=3/p['components']['battery']['fixed']
         outcome=result(p)
         self.assertEqual(outcome['unserved'],0)
         self.assertFalse(outcome['feasible'])

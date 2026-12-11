@@ -23,7 +23,12 @@ def enabled(p,key):
     if key=='grid_export' and p['settings']['system']=='Off-grid':return False
     return p.get('configuration') is None or p['configuration'].get(key) is True
 
+def derived_power_target(target):
+    return target in ('settings.power_mode','settings.power_size_step') or target in (
+        'components.power.fixed','components.power.min','components.power.max','components.power.optimize')
+
 def target_enabled(p,target):
+    if derived_power_target(target):return False
     a=target.split('.')
     if a[0]=='settings':
         if a[1]=='pv_degradation_pct':return enabled(p,'pv')
@@ -65,6 +70,7 @@ def _sizing_variants(p):
         if not case.get('enabled') or not case.get('changes'):continue
         q={**p,'settings':dict(p['settings']),**{scope:{k:dict(v) for k,v in p[scope].items()} for scope in ['components','bau_components']}}
         for change in case['changes']:
+            if derived_power_target(change.get('target','')):continue
             a=str(change.get('target','')).split('.')
             if len(a)==2 and a[0]=='settings':q['settings'][a[1]]=change.get('value')
             elif len(a)==3 and a[0] in ['components','bau_components'] and a[1] in q[a[0]]:q[a[0]][a[1]][a[2]]=change.get('value')
@@ -79,12 +85,13 @@ def _component_quantity(p,key,scope):
     values=[_quantity_number(c[f]) for f in fields]
     return None if None in values else max(values)
 
-def _rate_quantity(p,row,scope):
+def _rate_quantity(p,row,scope,new_quantities=None):
     if not rate_enabled(p,row):return 0
     basis=RULES.get('quantity_basis',{}).get(str(row))
     if not basis or basis.get('legacy_fixed') and 'configuration' not in p:return 1
-    amount=_component_quantity(p,basis['component'],scope) if 'component' in basis else 1
-    if scope=='components' and 'component' in basis:
+    explicit_new=scope=='components' and new_quantities is not None and 'component' in basis
+    amount=_quantity_number(new_quantities[basis['component']]) if explicit_new else _component_quantity(p,basis['component'],scope) if 'component' in basis else 1
+    if scope=='components' and 'component' in basis and not explicit_new:
         import existing_assets
         amount=existing_assets.cost_capacity(p,basis['component'],amount)
     if 'settings' in basis:
@@ -95,12 +102,12 @@ def _rate_quantity(p,row,scope):
     if amount is not None and basis.get('round'):amount=math.floor(amount+.5)
     return amount
 
-def rate_required(p,row):
+def rate_required(p,row,*,new_quantities=None):
     """A rate is optional only when every active design has known zero quantity.
     Unknown sizes stay required; optimization uses its bounds and BAU uses fixed sizes.
     """
     if investment.preliminary(p):return False
-    return any(_rate_quantity(q,row,scope)!=0 for q in _sizing_variants(p) for scope in ['components']+(['bau_components'] if q['settings']['use_bau'] and q['settings'].get('bau_cost_mode')!='Independent amounts' else []))
+    return any(_rate_quantity(q,row,scope,new_quantities)!=0 for q in _sizing_variants(p) for scope in ['components']+(['bau_components'] if q['settings']['use_bau'] and q['settings'].get('bau_cost_mode')!='Independent amounts' else []))
 
 def apply(p):
     if not enabled(p,'demand_categories'):p.pop('demand_plan',None)

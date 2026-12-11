@@ -1,3 +1,4 @@
+import {inactiveProjectPowerTarget} from './bau-configuration.ts';
 import {prepareInputs} from './workflow.ts';
 import {MODEL_REVISION,upgradeProject} from './project-updates.ts';
 import {preliminary,detailedOnlySetting} from './investment.ts';
@@ -137,6 +138,7 @@ function resolveScenario(project:D,scenario:D):D {
   const next=copy(project);
   const changes=[...(scenario.changes||[])].sort((a:D,b:D)=>Number(!String(a.target).startsWith('years.*.'))-Number(!String(b.target).startsWith('years.*.')));
   for(const change of changes){
+    if(inactiveProjectPowerTarget(change.target))continue;
     const parts=String(change.target).split('.');
     if(parts[0]==='years'&&parts.length===3){
       const rows=next.years.filter((year:D)=>parts[1]==='*'||String(year.year)===parts[1]);
@@ -178,7 +180,8 @@ export function promoteSelectedScenario(result:D,scenarioName:string,projectName
     if(!finite(sizes[key])||sizes[key]<0)throw new Error('Recalculate valid selected sizes before creating a base project.');
     next.components[key]={...next.components[key],fixed:sizes[key],min:0,max:0,optimize:false};
   }
-  if(next.settings.power_mode==='C-rate' && (!finite(next.settings.c_rate)||Math.abs(sizes.power-sizes.battery*next.settings.c_rate)>1e-8*Math.max(1,sizes.power)))next.settings.power_mode='Independent';
+  if((sizes.battery>0||sizes.power>0)&&(!finite(next.settings.c_rate)||next.settings.c_rate<=0||Math.abs(sizes.power-sizes.battery*next.settings.c_rate)>1e-8*Math.max(1,sizes.power)))throw new Error('Recalculate this case with battery power derived from its C-rate before creating a base project.');
+  next.settings.power_mode='C-rate';
   next.settings.study='Simulate';
   next.settings.inputs_reviewed=false;
   next.settings.name=projectName?.trim()||`${result.project.settings.name||'Project'} · ${scenarioName}`;

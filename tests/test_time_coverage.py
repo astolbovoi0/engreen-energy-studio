@@ -9,7 +9,7 @@ def project(step=1):
     p=fixture(hours=5,system='Grid connected',grid_mode='Always available',step=step,
         reserve_design_enforced=True,reserve_coverage_pct=80,startup_hours=1/6,rte=.9025,
         dod=.9,reserve=5,initial_soc_mode='Minimum plus reserve')
-    p['components']['battery']['fixed']=100;p['components']['power']['fixed']=28
+    p['components']['battery']['fixed']=100;p['settings']['c_rate']=.28
     p['components']['grid']['fixed']=200
     for row,power in zip(p['profiles'],[10,10,10,10,100]):row.update(load_kW=110,priority_load_kW=power)
     return p
@@ -66,7 +66,9 @@ class TimeCoverageTests(unittest.TestCase):
         data=reports.export_workbook(str(Path(__file__).resolve().parents[1]/'public/Engreen_Master.xlsx'),run)
         q=project_io.read_workbook(io.BytesIO(data));self.assertEqual(q['settings']['reserve_coverage_pct'],80)
         self.assertEqual(q['settings']['bau_power_mode'],'C-rate');self.assertEqual(q['settings']['bau_c_rate'],.2)
-        self.assertEqual(q['bau_components']['power']['fixed'],7);self.assertEqual(q['components'],saved)
+        self.assertEqual(q['bau_components']['power']['fixed'],7)
+        self.assertEqual({k:v for k,v in q['components'].items() if k!='power'},{k:v for k,v in saved.items() if k!='power'})
+        self.assertEqual(q['components']['power']['fixed'],50);self.assertFalse(q['components']['power']['optimize'])
         model.validate(q)
         q['settings'].pop('bau_power_mode');q['settings'].pop('bau_c_rate')
         self.assertEqual(existing_assets.reference(q)['power'],20)

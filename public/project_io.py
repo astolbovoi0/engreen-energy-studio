@@ -31,6 +31,32 @@ def new_project():
     years=[dict(zip(YEAR_KEYS,[i,'Base',0,0,0,0,0,0,5,1,1,0,3.3,0,0,0,0,0,0,0,1,1,1])) for i in range(1,s['life']+1)]
     return dict(version=2,settings=s,components=c,bau_components={k:{**v,'optimize':False} for k,v in c.items()},bau_initial_capex=0,years=years,boq_rates={str(x['row']):x['rate'] for x in spec['boq_items']},profiles=[],sources=[],scenarios=[dict(zip(CASE_FIELDS,[True,'Base','None',0,0,0,0]))])
 
+def normalize_bess_power(p):
+    """The workbook stores derived project kW. Preserve legacy inputs for review."""
+    settings=p['settings'];power=p['components']['power']
+    if settings.get('power_mode') not in ('C-rate','Independent'):raise ValueError('Project battery power must use C-rate.')
+    if settings.get('power_mode')=='Independent':
+        p['bess_power_legacy']=dict(power_mode='Independent',c_rate=settings.get('c_rate'),
+            power=copy.deepcopy(power),bau_power_mode=settings.get('bau_power_mode','Follow project'),source='Excel import')
+        settings['c_rate']=None
+        if settings.get('bau_power_mode','Follow project')=='Follow project':settings['bau_power_mode']='Independent'
+        p.setdefault('sources',[]).append(dict(kind='Battery power sizing',message='Project power now follows battery capacity and C-rate. Enter a C-rate before recalculating. Previous independent power inputs are retained for review.'))
+    settings['power_mode']='C-rate';power['optimize']=False
+    rate=settings.get('c_rate')
+    for field in ('fixed','min','max'):
+        # Formula cache values are unnecessary for these known derived fields.
+        if isinstance(power.get(field),str) and power[field].startswith('='):
+            energy=p['components']['battery'].get(field)
+            power[field]=energy*rate if all(isinstance(v,(int,float)) and not isinstance(v,bool) and math.isfinite(v) for v in (energy,rate)) else None
+    inactive={'settings.power_mode','settings.power_size_step',*(f'components.power.{field}' for field in ('fixed','min','max','optimize'))}
+    for scenario in p.get('scenarios',[]):
+        changes=scenario.get('changes',[]);removed=[c for c in changes if c.get('target') in inactive]
+        if removed:
+            scenario.setdefault('entered_changes',[]).extend(copy.deepcopy(removed))
+            scenario['changes']=[c for c in changes if c.get('target') not in inactive]
+    return p
+
+
 def read_workbook(path):
     w,import_warnings=_load_import_workbook(path,data_only=False);p=new_project()
     p['model_revision']=w['Methodology']['B45'].value or 'legacy'
@@ -128,7 +154,7 @@ def read_workbook(path):
         if gap:raise ValueError(f'Profiles row {row[0].row}: blank row inside data; no compression of gaps.')
         p['profiles'].append({**dict(zip(PROFILE_FIELDS,vals)),'_row':row[0].row})
     w.close()
-    return p
+    return normalize_bess_power(p)
 
 def import_profile(path,name='profile.xlsx'):
     if name.lower().endswith('.csv'):

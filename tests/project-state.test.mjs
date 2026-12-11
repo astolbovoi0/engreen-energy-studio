@@ -130,13 +130,15 @@ test('snapshots keep stale status and selected values; old results require a new
   restored.project.components.pv.fixed=30;assert.equal(saved.project.components.pv.fixed,20,'load must not mutate stored data');
 });
 
-test('promote a selected scenario applies its values once, preserves PCS override and creates a separate base',()=>{
+test('promote a selected scenario applies its values once and preserves derived BESS power',()=>{
   const p=project();p.analysis_workspace={enabled:true,reference_project:structuredClone(p)};
   const scenario={enabled:true,name:'Reserve 80',budget_mode:'Shared',total_budget:50000,outage_hours:1,changes:[{target:'settings.reserve',value:80},{target:'years.*.discount',value:6},{target:'years.1.discount',value:7}]};
   const run={version:2,project:p,results:[{name:scenario.name,case:scenario,result:{sizes:{pv:100,battery:160,power:95,diesel:0,grid:100}}}]};
+  assert.throws(()=>promoteSelectedScenario(run,scenario.name,'Accepted project'),/C-rate/);
+  run.results[0].result.sizes.power=80;
   const promoted=promoteSelectedScenario(run,scenario.name,'Accepted project');
   assert.equal(promoted.settings.reserve,80);assert.equal(promoted.years[0].discount,7);assert.equal(promoted.settings.study,'Simulate');
-  assert.equal(promoted.settings.power_mode,'Independent');assert.equal(promoted.components.power.fixed,95);assert.equal(promoted.components.pv.fixed,100);assert.equal(promoted.components.pv.optimize,false);
+  assert.equal(promoted.settings.power_mode,'C-rate');assert.equal(promoted.components.power.fixed,80);assert.equal(promoted.components.pv.fixed,100);assert.equal(promoted.components.pv.optimize,false);
   assert.deepEqual(promoted.scenarios[0].changes,[]);assert.equal(promoted.scenarios.length,1);assert.equal(promoted.scenarios[0].total_budget,50000);assert.equal(promoted.analysis_workspace,undefined);
   assert.equal(promoted.settings.name,'Accepted project');assert.equal(p.components.pv.fixed,10);assert.equal(p.scenarios[0].name,'Base');
   const restored=restoreSnapshot(makeSnapshot(promoted));assert.equal(restored.project.components.pv.fixed,100);

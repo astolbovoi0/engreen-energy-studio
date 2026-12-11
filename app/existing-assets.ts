@@ -13,24 +13,24 @@ export function referenceSizes(p:D):D {
  return z;
 }
 export function optimizedAddition(p:D,key:string):boolean {
- return p.settings.study==='Optimize'&&p.components[key].optimize===true&&!(key==='power'&&p.settings.power_mode==='C-rate');
+ return p.settings.study==='Optimize'&&p.components[key].optimize===true&&key!=='power';
 }
 export function sizingBreakdown(p:D,values?:D):{total:D;added:D;retained:D} {
  const keys=['pv','battery','power','diesel','grid'],z=values??Object.fromEntries(keys.map(key=>[key,Number(p.components[key].fixed||0)])),ref=keepReference(p)?referenceSizes(p):Object.fromEntries(keys.map(key=>[key,0])),total:D={},added:D={},retained:D={};
  for(const key of keys){
-  if(key==='power'&&p.settings.power_mode==='C-rate')continue;
+  if(key==='power')continue;
   const included=key==='grid'?p.settings.system!=='Off-grid':!p.configuration||p.configuration.components[key==='power'?'battery':key];
   total[key]=!included?0:keepReference(p)&&optimizedAddition(p,key)?ref[key]+Number(z[key]||0):Number(z[key]||0);
   retained[key]=Math.min(ref[key],total[key]);added[key]=Math.max(0,total[key]-retained[key]);
  }
- if(p.settings.power_mode==='C-rate'){
+ {
   total.power=total.battery*Number(p.settings.c_rate||0);
   retained.power=Math.min(ref.power,total.power);added.power=Math.max(0,total.power-retained.power);
  }
  return {total,added,retained};
 }
 export function newCostQuantity(p:D,key:string,amount:number|null):number|null {
- const derived=key==='power'&&p.settings.power_mode==='C-rate',additional=optimizedAddition(p,derived?'battery':key);
+ const derived=key==='power',additional=optimizedAddition(p,derived?'battery':key);
  if(!keepReference(p)||amount===null||additional&&!derived)return amount;
  const modeKey=key==='power'&&capacityPowerMode(p,'bau_components')==='C-rate'?'battery':key;
  if(p.configuration?.bau_components[key==='power'?'battery':key]!==false&&p.bau_components[modeKey].fixed==null)return null;

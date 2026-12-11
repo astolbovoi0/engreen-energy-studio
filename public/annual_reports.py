@@ -124,6 +124,24 @@ def energy_sheet(book,run,side):
     return sheet
 
 
+def link_pcs_quantity(ws,run,energy_ref,power_ref):
+    """Keep compact cost reports on the same C-rate relation as sizing."""
+    retained=run['result'].get('retained_sizes') or {}
+    start=ws.max_row+3
+    ws.cell(start,3,'Battery power basis')
+    assumptions=[('Battery C-rate (1/h)',run['inputs']['settings']['c_rate']),
+                 ('Retained battery capacity (kWh)',retained.get('battery',0)),
+                 ('Retained PCS power (kW)',retained.get('power',0))]
+    for i,(label,value) in enumerate(assumptions,start+1):
+        ws.cell(i,3,label)
+        ws.cell(i,5,value).number_format=cf.PRICE
+        ws.cell(i,5).font=cf._font('1359BA' if i==start+1 else '101B29')
+    ws[power_ref]=f'=MAX(0,({energy_ref}+E{start+2})*E{start+1}-E{start+3})'
+    ws[power_ref].font=cf._font('101B29')
+    ws[power_ref].number_format=cf.MONEY
+    ws[power_ref].comment=openpyxl.comments.Comment('New PCS power follows new plus retained battery capacity at the C-rate, less retained PCS power. Change battery kWh or C-rate.','Engreen')
+
+
 def preliminary_sheet(ws,run):
     """Only the component amounts are known for preliminary designs."""
     currency=run['inputs']['settings']['base_currency']
@@ -169,6 +187,7 @@ def preliminary_sheet(ws,run):
         ws.column_dimensions['B'].width=14
         ws.column_dimensions['D'].width=17
         reports.write_capex_detail(ws,last+2,run['inputs']['capex_lines'],base_cells)
+    link_pcs_quantity(ws,run,base_cells['battery'][0],base_cells['power'][0])
     return dict(gross=f"'BoQ'!G{last}",assets=assets)
 
 
@@ -202,6 +221,7 @@ def detailed_sheet(ws,run):
         refs[key]=cell.coordinate
     rates={int(k):v for k,v in r['boq']['rates'].items()}
     costs=reports.write_boq(ws,1,p,refs,refs,rates=rates)
+    link_pcs_quantity(ws,run,refs['battery'],refs['power'])
     ws['D4']=str(settings.get('name') or run['name'])
     ws['D4'].data_type='s'
     # Currency conversion has already been applied to every editable unit price.

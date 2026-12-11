@@ -163,7 +163,7 @@ class ServicePeriods(unittest.TestCase):
     def test_infeasible_order_is_not_recommended(self):
         p=fixture(hours=2,service_enabled=True,service_min=100,service_unit='Percent',
                   system='Grid connected',grid_mode='Profile',startup_hours=1,prices='Constant',
-                  dispatch_order='grid,battery,diesel',buy_price=.2,use_battery_grid=True)
+                  dispatch_order='grid,battery,diesel',buy_price=.2,use_battery_grid=True,c_rate=1)
         p['components']['battery']['fixed']=10
         p['profiles'][0]['grid_available']=1
         r=solve(p)['result']

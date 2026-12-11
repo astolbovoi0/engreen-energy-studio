@@ -41,7 +41,7 @@ test('simulation shows entered final sizes despite optimize flags and does not a
   const p=project(),before=structuredClone(p),rendered=html(p);
   assert.match(rendered,/270 kWp/);assert.doesNotMatch(rendered,/335 kWp|To optimize/);
   assert.match(rendered,/Final total, including 65 kWp retained/);
-  assert.match(rendered,/PCS: 250 kW · 0.5C/);
+  assert.match(rendered,/PCS · 250 kW · 0.5C/);
   assert.match(rendered,/1 load profile</);
   assert.deepEqual(p,before);
 });
@@ -50,7 +50,7 @@ test('optimization ranges are new additions when retaining BAU while C-rate powe
   const p=project();p.settings.study='Optimize';
   const rendered=html(p);
   assert.match(rendered,/0–500 kWp/);assert.match(rendered,/65 kWp retained; range is new capacity/);
-  assert.match(rendered,/100–900 kWh/);assert.match(rendered,/PCS: 100–500 kW total · 0.5C/);
+  assert.match(rendered,/100–900 kWh/);assert.match(rendered,/PCS · 100–500 kW total · 0.5C/);
   assert.match(rendered,/560 kW/);assert.match(rendered,/Final total, including 560 kW retained/);
 });
 
@@ -62,13 +62,15 @@ test('excluded project components and off-grid connections are omitted, includin
   assert.match(rendered,/0 kW/);
 });
 
-test('missing inputs stay undefined and separately optimized PCS reports its own sizing mode',()=>{
+test('missing inputs stay undefined and stale PCS search limits never create an independent axis',()=>{
   const p=project();p.components.pv.fixed=null;p.profiles=[];p.settings.power_mode='Independent';p.settings.study='Optimize';p.components.pv.min=700;p.components.pv.max=500;
   p.components.battery.optimize=false;
   Object.assign(p.components.power,{min:50,max:300,optimize:true});
   const rendered=html(p);
   assert.match(rendered,/To define/);assert.doesNotMatch(rendered,/700–500|0 load profiles/);
-  assert.match(rendered,/PCS: 50–300 kW · to optimize \(new capacity\)/);
+  assert.match(rendered,/PCS · 250 kW · 0.5C/);
+  assert.doesNotMatch(rendered,/50–300 kW/);
+  p.settings.c_rate=null;assert.match(html(p),/Set a positive C-rate/);
 });
 
 test('component, demand and operating actions navigate to their matching existing inputs',()=>{

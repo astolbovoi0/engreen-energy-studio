@@ -1,4 +1,4 @@
-import {capacityPowerMode,capacityCRate} from './bau-configuration.ts';
+import {capacityPowerMode,capacityCRate,inactiveProjectPowerTarget} from './bau-configuration.ts';
 import {existingDefaults,newCostQuantity} from './existing-assets.ts';
 import {searchDefaults} from './sizing-search.ts';
 import {investmentDefaults,preliminary,detailedOnlySetting,distributionCostIncluded} from './investment.ts';
@@ -26,7 +26,7 @@ export function gateEnabled(p:D,key:string):boolean {
  if(['pv','battery','diesel'].includes(key))return componentSelected(p,key)||componentSelected(p,key,'bau_components');
  return featureEnabled(p,key);
 }
-export function settingEnabled(p:D,k:string){return Object.entries(rules.settings).every(([gate,fields])=>!(k in fields)||gateEnabled(p,gate));}
+export function settingEnabled(p:D,k:string){if(inactiveProjectPowerTarget('settings.'+k))return false;return Object.entries(rules.settings).every(([gate,fields])=>!(k in fields)||gateEnabled(p,gate));}
 export function yearEnabled(p:D,k:string){
  if(k==='revenue_multiplier')return featureEnabled(p,'demand_categories')&&p.settings.revenue_mode==='Retail and export';
  if(p.demand_plan&&Object.hasOwn(rules.years.demand_categories,k))return false;
@@ -38,6 +38,7 @@ const studyKeys=new Set(['service_aggregation','diesel_min_start_pct','pv_loss_a
 export function resolveScenarioInputs(project:D,scenario:D):D {
  const p:D={...project,settings:{...project.settings},components:structuredClone(project.components),bau_components:structuredClone(project.bau_components),boq_rates:{...project.boq_rates},years:project.years.map((row:D)=>({...row})),scenarios:[{...scenario,changes:[]}]};
  for(const change of [...(scenario.changes||[])].sort((a:D,b:D)=>Number(!String(a.target).startsWith('years.*.'))-Number(!String(b.target).startsWith('years.*.')))){
+  if(inactiveProjectPowerTarget(change.target))continue;
   const parts=String(change.target).split('.');
   if(parts[0]==='years'&&parts.length===3){for(const y of p.years)if(parts[1]==='*'||String(y.year)===parts[1])y[parts[2]]=change.value;}
   else if(parts.length===1&&parts[0]==='bau_initial_capex')p.bau_initial_capex=change.value;
@@ -56,7 +57,7 @@ function sizingVariants(p:D):D[] {
  for(const c of p.scenarios||[]){
   if(!c.enabled||!(c.changes||[]).length)continue;
   const q:D={...p,settings:{...p.settings},components:Object.fromEntries(Object.entries(p.components).map(([k,v])=>[k,{...(v as D)}])),bau_components:Object.fromEntries(Object.entries(p.bau_components).map(([k,v])=>[k,{...(v as D)}]))};
-  for(const change of c.changes){const a=String(change.target).split('.');if(a[0]==='settings'&&a.length===2)q.settings[a[1]]=change.value;else if(['components','bau_components'].includes(a[0])&&a.length===3&&q[a[0]][a[1]])q[a[0]][a[1]][a[2]]=change.value;}
+  for(const change of c.changes){if(inactiveProjectPowerTarget(change.target))continue;const a=String(change.target).split('.');if(a[0]==='settings'&&a.length===2)q.settings[a[1]]=change.value;else if(['components','bau_components'].includes(a[0])&&a.length===3&&q[a[0]][a[1]])q[a[0]][a[1]][a[2]]=change.value;}
   variants.push(q);
  }
  return variants;
@@ -123,6 +124,7 @@ export function applyConfiguration(p:D):D {
  return n;
 }
 export function targetEnabled(p:D,target:string){
+ if(inactiveProjectPowerTarget(target))return false;
  const a=target.split('.');
  if(a[0]==='settings'){
   if(a[1]==='pv_degradation_pct')return gateEnabled(p,'pv');

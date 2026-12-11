@@ -355,17 +355,16 @@
         0.5,
         "Battery C-rate",
         "1/h",
-        "Used to derive power when Power mode is C-rate."
+        "Project battery power (kW) equals battery capacity (kWh) multiplied by this fixed C-rate. The optimizer varies battery capacity only."
       ],
       [
         "power_mode",
         "C-rate",
         "Battery power mode",
         "choice",
-        "C-rate links kW to kWh. Independent allows a separate selected PCS power.",
+        "Project power is always derived from battery capacity and the fixed C-rate.",
         [
-          "C-rate",
-          "Independent"
+          "C-rate"
         ]
       ],
       [

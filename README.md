@@ -20,6 +20,14 @@ Per usare il sito basta aprire questo collegamento. Il repository GitHub raccogl
 
 Le etichette dei comandi qui riportate corrispondono all'interfaccia in inglese.
 
+## Potenza della BESS e C-rate
+
+La potenza della BESS segue sempre la capacità energetica moltiplicata per il C-rate. In **Component sizes** inserisci il C-rate e la capacità, oppure i limiti di capacità da ottimizzare. Il C-rate resta fisso durante ciascun calcolo. Con 200 kWh e 0,5 C la potenza è 100 kW.
+
+La potenza del PCS viene mostrata come valore calcolato. I risultati, le modifiche manuali alle taglie, i costi per kW e le formule Excel seguono la stessa relazione. I vincoli di potenza e di riserva continuano a valere e possono richiedere più kWh al C-rate scelto.
+
+I vecchi progetti con potenza indipendente conservano le precedenti impostazioni nel messaggio di aggiornamento e richiedono di inserire il C-rate. Il BAU mantiene le capacità fisiche fisse dell’impianto esistente, incluso il PCS.
+
 ## Taglie BAU e copertura temporale della riserva
 
 Da **Component sizes → Reference equipment in the studied project → Edit BAU configuration** si modificano le capacità fisse del sistema di riferimento: FV in kWp, BESS in kWh, PCS, diesel e limite rete in kW. Il BAU viene solo simulato; i campi del progetto e gli intervalli di ottimizzazione restano separati. La tabella di riferimento e il pulsante sono visibili anche quando la conservazione delle taglie BAU è disattivata. Se la conservazione è attiva, le capacità di riferimento entrano nel calcolo delle apparecchiature esistenti secondo le regole già presenti.

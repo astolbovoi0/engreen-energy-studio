@@ -12,7 +12,7 @@ def enabled(p):
 
 def power_mode(p,scope='components'):
     mode=p['settings'].get('bau_power_mode','Follow project') if scope=='bau_components' else 'Follow project'
-    return p['settings']['power_mode'] if mode=='Follow project' else mode
+    return 'C-rate' if mode=='Follow project' else mode
 
 def c_rate(p,scope='components'):
     s=p['settings']
@@ -24,21 +24,20 @@ def reference(p):
     return z
 
 def optimized(p,key):
-    return p['settings']['study']=='Optimize' and p['components'][key]['optimize'] and not(key=='power' and p['settings']['power_mode']=='C-rate')
+    return p['settings']['study']=='Optimize' and p['components'][key]['optimize'] and key!='power'
 
 def resolve(p,z,baseline=False):
     if baseline:return dict(total=dict(z),new={k:0. for k in KEYS},retained=dict(z))
     ref=reference(p) if enabled(p) else {k:0. for k in KEYS};total={};new={};retained={}
     for key in KEYS:
-        if key=='power' and p['settings']['power_mode']=='C-rate':continue
+        if key=='power':continue
         if not system_config.selected(p,key):
             total[key]=0.
         else:total[key]=ref[key]+z[key] if enabled(p) and optimized(p,key) else z[key]
         retained[key]=min(ref[key],total[key]);new[key]=max(0,total[key]-retained[key])
-    if p['settings']['power_mode']=='C-rate':
-        total['power']=total['battery']*p['settings']['c_rate']
-        retained['power']=min(ref['power'],total['power'])
-        new['power']=max(0,total['power']-retained['power'])
+    total['power']=total['battery']*p['settings']['c_rate']
+    retained['power']=min(ref['power'],total['power'])
+    new['power']=max(0,total['power']-retained['power'])
     return dict(total=total,new=new,retained=retained)
 
 def retained_pv(p,z=None):
@@ -49,7 +48,7 @@ def cost_capacity(p,key,amount):
     """Quantity required for cost validation; unknown values remain unknown."""
     if not enabled(p):return amount
     if amount is None:return None
-    derived=key=='power' and p['settings']['power_mode']=='C-rate'
+    derived=key=='power'
     additional=optimized(p,'battery' if derived else key)
     if additional and not derived:return amount
     raw=0.

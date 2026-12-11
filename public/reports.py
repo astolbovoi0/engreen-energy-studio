@@ -161,6 +161,15 @@ def fill_inputs(w,p):
     for name,key in [('Components','components'),('BAU','bau_components')]:
         for i,k in enumerate(KEYS,7):
             for j,f in enumerate(COMP_FIELDS,1):w[name].cell(i,j,p[key][k][f])
+    # These cells are derived quantities. Component costs and lifecycle inputs
+    # still belong to PCS independently of its capacity rule.
+    for column in ('B','C','D'):
+        out=w['Components'][column+'9']
+        out.value=f'={column}8*{refs()["c_rate"]}'
+        out.fill=PatternFill('solid',fgColor=BLUE)
+        out.comment=openpyxl.comments.Comment('Calculated from battery energy and the project C-rate. Change the kWh or C-rate input to change power.','Engreen')
+    w['Components']['E9']=False
+    w['Components']['E9'].fill=PatternFill('solid',fgColor=BLUE)
     w['BAU']['B15']=p.get('bau_initial_capex',0)
     for i,y in enumerate(p['years'],7):
         for j,k in enumerate(YEAR_KEYS,1):w['Years'].cell(i,j,y[k])
@@ -204,7 +213,12 @@ def scenario_input_refs(ws,p,name):
         for j,k in enumerate(YEAR_KEYS,1):add('Years',f'{L(j)}{i}',f'Year {y["year"]} · {k}',y[k])
     for sheet,key in [('Components','components'),('BAU','bau_components')]:
         for i,k in enumerate(KEYS,7):
-            for j,f in enumerate(COMP_FIELDS,1):add(sheet,f'{L(j)}{i}',k+' · '+f,p[key][k][f])
+            for j,f in enumerate(COMP_FIELDS,1):
+                value=p[key][k][f]
+                if sheet=='Components' and k=='power':
+                    if f in ('fixed','min','max'):value='='+mapping[(sheet,f'{L(j)}8')]+'*'+R['c_rate']
+                    elif f=='optimize':value=False
+                add(sheet,f'{L(j)}{i}',k+' · '+f,value)
     add('BAU','B15','Initial CAPEX',p.get('bau_initial_capex',0))
     rate_refs={}
     for i,item in enumerate(schema()['boq_items'],7):rate_refs[item['row']]=add('BoQ rates',f'E{i}',item['label'],p['boq_rates'][str(item['row'])],item['unit'])
@@ -858,7 +872,7 @@ def export_workbook(template,result):
     bq.page_setup.orientation='landscape';bq.page_setup.paperSize=bq.PAPERSIZE_A4
     bq.page_setup.fitToWidth=1;bq.page_setup.fitToHeight=0
     bq.oddFooter.left.text='Engreen';bq.oddFooter.right.text='Page &P of &N'
-    energy['A1']='Engreen | Energy results';energy.merge_cells('A2:M3');energy['A2']='Optional Excel report. Edit Selected size cells to recalculate energy, finances and the selected investment estimate. Suggested sizes remain unchanged. Structural changes and a new optimization must be run on the site.';energy['A2'].alignment=Alignment(wrap_text=True)
+    energy['A1']='Engreen | Energy results';energy.merge_cells('A2:M3');energy['A2']='Optional Excel report. Edit green Selected size cells to recalculate energy, finances and the selected investment estimate. PCS power follows battery capacity and the fixed C-rate. Suggested sizes remain unchanged. Structural changes and a new optimization must be run on the site.';energy['A2'].alignment=Alignment(wrap_text=True)
     overview_height=max(100,len(p['years'])+80)
     epos=overview_height*len(result['results'])+20;bpos=1;fpos=1;result_maps=[];bau_refs={};bau_assets={}
     for si,run in enumerate(result['results']):
@@ -869,9 +883,11 @@ def export_workbook(template,result):
         original=run.get('suggested_sizes',z)
         for i,k in enumerate(KEYS,top+2):
             energy.cell(i,1,k);energy.cell(i,2,original[k]);energy.cell(i,3,z[k] if run['manual_override'] else f'=B{i}');energy.cell(i,4,'kWp' if k=='pv' else 'kWh' if k=='battery' else 'kW');energy.cell(i,3).fill=PatternFill('solid',fgColor=GREEN);sr[k]=f'Energy!$C${i}'
-        if p['settings']['power_mode']=='C-rate' and not run['manual_override']:energy.cell(top+4,3,f'={sr["battery"]}*{R["c_rate"]}')
+        energy.cell(top+4,3,f'={sr["battery"]}*{R["c_rate"]}')
+        energy.cell(top+4,3).fill=PatternFill('solid',fgColor=BLUE)
+        energy.cell(top+4,3).comment=openpyxl.comments.Comment('Power follows battery capacity times the fixed project C-rate, including manually selected sizes.','Engreen')
         if p['settings']['system']=='Off-grid':energy.cell(top+6,3,0)
-        nonnegative=DataValidation(type='decimal',operator='greaterThanOrEqual',formula1=0,allow_blank=False);nonnegative.error='Enter a non-negative selected size.';nonnegative.showErrorMessage=True;nonnegative.errorStyle='stop';energy.add_data_validation(nonnegative);nonnegative.add(f'C{top+2}:C{top+6}')
+        nonnegative=DataValidation(type='decimal',operator='greaterThanOrEqual',formula1=0,allow_blank=False);nonnegative.error='Enter a non-negative selected size.';nonnegative.showErrorMessage=True;nonnegative.errorStyle='stop';energy.add_data_validation(nonnegative);nonnegative.add(f'C{top+2}:C{top+3}');nonnegative.add(f'C{top+5}:C{top+6}')
         for r in range(top+2,top+7):energy.cell(r,5,f'=IF(C{r}=B{r},"Suggested size","Manual override")')
         if 'configuration' in p:
             for i,k in enumerate(KEYS,top+2):
@@ -881,7 +897,7 @@ def export_workbook(template,result):
         keep=f'AND({R["use_bau"]},{R["retain_bau_sizes"]})'
         for i,key in enumerate(KEYS,top+2):
             reference_ref=f'BAU!$B${7+KEYS.index(key)}';chosen=sr[key]
-            if key=='power' and p['settings']['power_mode']=='C-rate':
+            if key=='power':
                 if existing_assets.power_mode(p,'bau_components')=='C-rate':reference_ref=f'BAU!$B$8*{R["bau_c_rate"] if p["settings"].get("bau_power_mode")=="C-rate" else R["c_rate"]}'
                 total=f'({total_refs["battery"]})*{R["c_rate"]}';kept=f'IF({keep},MIN({reference_ref},{total}),0)';new=f'MAX(0,({total})-({kept}))'
             else:
@@ -890,7 +906,7 @@ def export_workbook(template,result):
                 kept=f'IF({keep},MIN({reference_ref},{total}),0)';new=f'MAX(0,({total})-({kept}))'
             energy.cell(i,6,'='+kept);energy.cell(i,7,'='+total);energy.cell(i,8,'='+new)
             kept_refs[key]=f'Energy!$F${i}';total_refs[key]=f'Energy!$G${i}';new_refs[key]=f'Energy!$H${i}'
-            energy.cell(i,5,'Additional size when BAU retention is on' if existing_assets.optimized(p,key) else 'Fixed final installed total')
+            energy.cell(i,5,'Derived from battery capacity and C-rate' if key=='power' else 'Additional size when BAU retention is on' if existing_assets.optimized(p,key) else 'Fixed final installed total')
         energy.cell(top+7,1,'Retained existing PV');energy.cell(top+7,3,'='+kept_refs['pv']);energy.cell(top+7,4,'kWp')
         energy.cell(top+8,1,'Total operating PV');energy.cell(top+8,3,'='+total_refs['pv']);energy.cell(top+8,4,'kWp')
         energy.cell(top+9,1,'Chart start interval');energy.cell(top+9,2,1);energy.cell(top+9,2).fill=PatternFill('solid',fgColor=GREEN)
