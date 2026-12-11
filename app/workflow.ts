@@ -9,7 +9,7 @@ import {searchDefaults,independentSearchKeys,gridSummary,COMPLETE_LIMIT} from '.
 import {preliminary,preliminaryRequired,prepareInvestment,detailedOnlySetting,inactiveInvestmentTarget} from './investment.ts';
 import {MODEL_REVISION} from './project-updates.ts';
 import {profileTimestamp} from './profile-time.ts';
-import {operatingValue} from './operating-assumptions.ts';
+import {operatingDefaults,operatingValue} from './operating-assumptions.ts';
 import {interpolationIssue} from './grand-total.ts';
 import {annualDemandIssues,legacyCategoryFields} from './demand-plan.ts';
 import {solarInputStatus} from './solar-inputs.ts';
@@ -294,7 +294,10 @@ export function issuesFor(p:D,page:string,spec:D,sections:D):Issue[] {
       if(unit==='Percent')num('settings.service_min','Minimum share of demand hours (%)',s.service_min,0,100);
       if(unit==='Hours'&&Object.hasOwn(hours,period))num('settings.service_min','Minimum hours per period',s.service_min,0,hours[period]);
     }
-    if(hasProjectReserveComponents(p))num('settings.reserve_coverage_pct','Critical-load time coverage',operatingValue(s,'reserve_coverage_pct'),0,100);
+    if(hasProjectReserveComponents(p)&&(s.reserve_design_enforced===true||s.reserve!==0)){
+      num('settings.reserve_coverage_pct','Critical-load time coverage',operatingValue(s,'reserve_coverage_pct'),0,100);
+      num('settings.reserve_extra_power_kW','Extra conservative power',operatingValue(s,'reserve_extra_power_kW'));
+    }
     if(potential(p,'battery')&&operatingValue(s,'initial_soc_mode')==='Fixed percentage'&&valid(s.initial_soc)&&s.initial_soc<100*(1-s.dod)-1e-9)add('settings.initial_soc','Initial SOC','Initial SOC is below the technical minimum.');
     if(s.system!=='Off-grid'&&valid(s.reserve)&&valid(s.dod,0,1))for(const scope of ['components',...(s.use_bau?['bau_components']:[])]){
       if(scope==='bau_components'&&(operatingValue(s,'initial_soc_mode')==='Minimum plus reserve'||hasProjectReserveComponents(p)&&operatingValue(s,'reserve_design_enforced')===true))continue;
@@ -352,7 +355,7 @@ export function issuesFor(p:D,page:string,spec:D,sections:D):Issue[] {
       }
     });
   }
-  if(page==='GA'&&(s.objective!=='Multi-objective'||s.search_method==='Genetic algorithm')){
+  if(page==='GA'&&relevantSetting(p,'population')){
     for(const key of ['population','generations','tournament',...(s.objective==='Multi-objective'?[]:['elite'])])if(!Number.isInteger(s[key])||s[key]<1)add('settings.'+key,key==='population'?'GA population':key,'Use a whole number of at least 1.');
     if(!Number.isInteger(s.seed)||s.seed<0)add('settings.seed','GA seed','Use a whole non-negative number.');
     if(s.population<4||s.objective!=='Multi-objective'&&s.elite>=s.population||s.tournament>s.population)add('settings.population','GA population',s.objective==='Multi-objective'?'Population must be at least 4 and at least the tournament size.':'Population must be at least 4, larger than elites and at least the tournament size.');
@@ -399,11 +402,23 @@ export function prepareInputs(p:D):D {
   }
   if(!s.use_bau)neutral(n,'bau_initial_capex',0);
   if(!potential(project,'pv'))s.pv_mode='No PV';
+  // An inactive field may still be blank or invalid after switching modes.
+  // Only the calculation copy needs numeric placeholders for these fields.
+  if(s.pv_mode!=='Irradiance'&&!valid(s.pv_pr,1e-9,1))s.pv_pr=1;
+  if(s.bau_power_mode==='C-rate'&&!componentSelected(n,'battery','bau_components')&&!valid(s.bau_c_rate,1e-9))s.bau_c_rate=1;
   if(!potential(project,'battery')){neutral(s,'rte',1);neutral(s,'initial_soc',100);}
   if(!potential(project,'battery')||!usesProjectCRate(n))neutral(s,'c_rate',1);
-  if(s.system==='Off-grid'){neutral(s,'export_limit',0);neutral(s,'buy_price',0);neutral(s,'sell_price',0);}
+  if(s.system==='Off-grid'){
+    // The engine forces grid availability to zero regardless of the saved calendar.
+    if(!['Always available','Profile','Random'].includes(s.grid_mode))s.grid_mode='Always available';
+    neutral(s,'export_limit',0);neutral(s,'buy_price',0);neutral(s,'sell_price',0);
+  }
+  if(s.system==='Off-grid'||s.grid_mode!=='Random')for(const c of n.scenarios)if(!valid(c.outage_hours))c.outage_hours=0;
   if(s.prices==='Profile'){neutral(s,'buy_price',0);neutral(s,'sell_price',0);}
-  if(s.om_mode!=='ADV itemized')for(const k of ['watchman_salary','technician_salary','lineman_salary','monitoring_fixed','monitoring_per_kw'])neutral(s,k,0);
+  if(s.om_mode!=='ADV itemized')for(const k of ['watchmen','watchman_salary','technicians','technician_salary','linemen','lineman_salary','monitoring_fixed','monitoring_threshold','monitoring_per_kw','repairs_pct','billing_pct'])neutral(s,k,0);
+  if(!s.reserve_design_enforced&&s.reserve===0){
+    for(const k of ['reserve_coverage_pct','reserve_extra_power_kW'])if(Object.hasOwn(s,k))s[k]=operatingDefaults[k];
+  }
   if(!featureEnabled(n,'demand_categories'))delete n.demand_plan;
   const retail=yearEnabled(n,'revenue_multiplier');
   for(const y of n.years){

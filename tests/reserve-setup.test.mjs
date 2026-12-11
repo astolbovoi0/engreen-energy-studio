@@ -52,6 +52,25 @@ test('Excel example separates entered 42 kWh from the 10-minute calculated minim
   assert.deepEqual(p, before);
 });
 
+test('profile and bus peaks stay separate from the design percentile and hidden distribution losses', () => {
+  const p = project();
+  p.profiles = [20, 100].map(priority_load_kW => ({profile: 'Base', load_kW: 120, priority_load_kW}));
+  Object.assign(p.settings, {reserve_coverage_pct: 50, load_margin: 10, distribution_loss: .04});
+  p.configuration.distribution = false;
+  const off = html(p);
+  assert.match(off, /Profile peak<\/dt><dd>100 kW/);
+  assert.match(off, /Load margin<\/dt><dd>10%/);
+  assert.match(off, /Distribution losses<\/dt><dd>Off \(0%\)/);
+  assert.match(off, /Peak at the system bus<\/dt><dd>110 kW/);
+  assert.match(off, /Minimum BESS output power<\/dt><dd>66 /);
+  p.configuration.distribution = true;
+  const on = html(p);
+  assert.match(on, /Profile peak<\/dt><dd>100 kW/);
+  assert.match(on, /Distribution losses<\/dt><dd>4%/);
+  assert.match(on, /Peak at the system bus<\/dt><dd>114\.4 kW/);
+  assert.match(on, /Minimum BESS output power<\/dt><dd>68\.64 /);
+});
+
 test('minutes edit and clearing inputs produce one-field atomic patches using original focus IDs', () => {
   const p = project(), patches = [];
   const nodes = elements(ReserveSetup({project: p, onChange: patch => patches.push(clean(patch)), onCriticalLoads() {}}));

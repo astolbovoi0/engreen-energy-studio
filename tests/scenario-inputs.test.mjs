@@ -24,6 +24,37 @@ p=project();p.settings.prices='Profile';p.settings.buy_price=null;scenario(p,'Co
 p=project();p.settings.system='Off-grid';p.years.forEach(y=>y.grid_factor=1.2);scenario(p,'Connect grid',[{target:'years.*.grid_factor',value:1.3},{target:'settings.buy_price',value:.4},{target:'settings.system',value:'Grid connected'}]);cases.push({name:'Off-grid to grid restores capacity and permits unordered dependents',project:p,raw:true});
 p=project();p.settings.power_mode='C-rate';scenario(p,'Independent PCS',[{target:'settings.power_mode',value:'Independent'}]);cases.push({name:'Obsolete independent-power target is ignored',project:p,raw:true});
 p=project();Object.assign(p.settings,{study:'Optimize',objective:'Max load served',population:4,generations:2,elite:1,tournament:2});Object.assign(p.components.pv,{min:0,max:50,optimize:false});Object.assign(p.components.battery,{min:0,max:50,optimize:true});scenario(p,'Optimize PV too',[{target:'components.pv.optimize',value:true}]);cases.push({name:'Scenario optimization restores dormant bounds',project:p,raw:true});
+p=project();
+Object.assign(p.settings,{pv_pr:null,use_bau:true,bau_power_mode:'C-rate',bau_c_rate:null,grid_mode:'Always available'});
+p.scenarios[0].outage_hours=null;
+p.profiles.forEach(row=>row.irradiance_W_m2=400);
+scenario(p,'Use irradiance and generated outages',[
+ {target:'settings.pv_mode',value:'Irradiance'},{target:'settings.pv_pr',value:.75},
+ {target:'settings.grid_mode',value:'Random'}
+]);
+p.scenarios[1].outage_hours=1;
+const hidden=prepareInputs(p);
+assert.equal(hidden.settings.pv_pr,1);
+assert.equal(hidden.settings.bau_c_rate,1);
+assert.deepEqual(hidden.scenarios.map(c=>c.outage_hours),[0,1]);
+assert.equal(resolveScenarioInputs(hidden,hidden.scenarios[1]).settings.pv_pr,.75);
+assert.equal(p.settings.pv_pr,null);
+assert.equal(p.settings.bau_c_rate,null);
+assert.equal(p.scenarios[0].outage_hours,null);
+cases.push({name:'Hidden PR, BAU battery rate and outage quota do not block the active modes',project:p});
+p=project();
+Object.assign(p.settings,{system:'Off-grid',grid_mode:'',use_bau:true,bau_power_mode:'C-rate',bau_c_rate:0});
+p.scenarios[0].outage_hours=null;
+scenario(p,'Connect using the supplied calendar',[
+ {target:'settings.system',value:'Grid connected'},{target:'settings.grid_mode',value:'Profile'}
+]);
+p.profiles.forEach(row=>row.grid_available=1);
+const disconnected=prepareInputs(p);
+assert.equal(disconnected.settings.system,'Off-grid');
+assert.equal(disconnected.settings.grid_mode,'Always available');
+assert.equal(resolveScenarioInputs(disconnected,disconnected.scenarios[1]).settings.grid_mode,'Profile');
+assert.equal(p.settings.grid_mode,'');
+cases.push({name:'Off-grid reference ignores an incomplete calendar and keeps the grid scenario intact',project:p});
 const payload=cases.map(test=>{
  const original=structuredClone(test.project),prepared=prepareInputs(test.project);
  assert.deepEqual(test.project,original,'preparation must not mutate the editing project');
@@ -35,6 +66,16 @@ const payload=cases.map(test=>{
 });
 p=project();p.components.battery.fixed=0;p.settings.rte=null;scenario(p,'Battery needs efficiency',[{target:'components.battery.fixed',value:30}]);
 const missing=prepareInputs(p);assert(missing.scenarios[1].changes.some(c=>c.target==='settings.rte'&&c.value===null),'missing active efficiency is not converted to unity');
+p=project();
+Object.assign(p.settings,{use_bau:true,bau_power_mode:'C-rate',bau_c_rate:null,pv_mode:'Irradiance',pv_pr:null,grid_mode:''});
+p.configuration.bau_components.battery=true;
+p.scenarios[0].outage_hours=null;
+const active=prepareInputs(p);
+assert.equal(active.settings.bau_c_rate,null);
+assert.equal(active.settings.pv_pr,null);
+assert.equal(active.settings.grid_mode,'');
+p.settings.grid_mode='Random';
+assert.equal(prepareInputs(p).scenarios[0].outage_hours,null,'a missing active blackout quota must never become zero');
 const python=String.raw`
 import json,sys,copy
 sys.path.insert(0,sys.argv[1]+'/public')

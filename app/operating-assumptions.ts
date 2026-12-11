@@ -21,16 +21,21 @@ export function criticalReserveRequirement(project:D){
   const loads=rows.map((row:D)=>s.priority_mode==='All'?((row.load_kW===null||row.load_kW===undefined||row.load_kW==='')?(finite(row.load_kWh)?Number(row.load_kWh)/Number(s.step):null):row.load_kW):row.priority_load_kW);
   if(loads.some((value:any)=>!finite(value)||Number(value)<0))return null;
   const extra=operatingValue(s,'reserve_extra_power_kW');
-  if(!finite(extra)||Number(extra)<0||!finite(s.load_margin)||Number(s.load_margin)<0||!finite(s.distribution_loss)||Number(s.distribution_loss)<0||Number(s.distribution_loss)>1)return null;
+  // The editor retains the last loss ratio even when distribution is off.
+  // Match applyConfiguration before validation, including legacy projects.
+  const distributionEnabled=!project.configuration||project.configuration.distribution===true;
+  const loss=distributionEnabled?s.distribution_loss:0;
+  if(!finite(extra)||Number(extra)<0||!finite(s.load_margin)||Number(s.load_margin)<0||!finite(loss)||Number(loss)<0||Number(loss)>1)return null;
   const coverage=operatingValue(s,'reserve_coverage_pct');
   if(!finite(coverage)||Number(coverage)<0||Number(coverage)>100)return null;
-  const factor=(1+Number(s.load_margin)/100)*(1+Number(s.distribution_loss));
+  const marginPct=Number(s.load_margin),lossPct=Number(loss)*100;
+  const factor=(1+marginPct/100)*(1+Number(loss));
   const sorted=loads.map(Number).sort((a:number,b:number)=>a-b);
   // Excel PERCENTILE.INC: zero-based rank (n - 1) * p, linear interpolation.
   const rank=(sorted.length-1)*Number(coverage)/100,index=Math.floor(rank);
   const design=(sorted[index]+(sorted[Math.min(index+1,sorted.length-1)]-sorted[index])*(rank-index))*factor;
-  const peak=sorted[sorted.length-1]*factor;
+  const rawPeak=sorted[sorted.length-1],peak=rawPeak*factor;
   const threshold=design+Number(extra),covered=sorted.filter((load:number)=>load*factor<=threshold+1e-9).length;
   const power=Number(s.startup_hours)>0?threshold:0,reserve=power*Number(s.startup_hours)/Math.sqrt(Number(s.rte));
-  return {peak,design,power,reserve,coverage:Number(coverage),observedCoverage:100*covered/sorted.length,coveredHours:covered*Number(s.step),totalHours:sorted.length*Number(s.step),minutes:Number(s.startup_hours)*60};
+  return {rawPeak,marginPct,distributionEnabled,lossPct,peak,design,power,reserve,coverage:Number(coverage),observedCoverage:100*covered/sorted.length,coveredHours:covered*Number(s.step),totalHours:sorted.length*Number(s.step),minutes:Number(s.startup_hours)*60};
 }

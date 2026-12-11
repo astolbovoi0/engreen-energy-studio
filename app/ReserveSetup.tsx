@@ -63,17 +63,24 @@ export default function ReserveSetup({project, onChange, onCriticalLoads, busy =
     </div>
 
     <div className="formgrid">
-      {amount('reserve_coverage_pct', 'Critical-load time coverage', '% of intervals (percentile)', 'Excel G19 probability × 100. This selects a percentile of critical demand over time, not this percentage of peak power. Missing settings in existing projects retain 100% (maximum critical power).', 1, 100)}
+      {amount('reserve_coverage_pct', 'Critical-load time coverage', '% of intervals (percentile)', 'Excel G19 probability × 100. At 100%, sizing uses the full peak at the system bus. For example, with 10, 10, 10, 10 and 100 kW, the 80th percentile is 28 kW. Older projects without this setting use 100%.', 1, 100)}
       {amount('startup_hours', 'Diesel startup delay', 'minutes', 'Time between a diesel start request and diesel availability. Fractions of an input interval are allowed; 5 minutes is 1/12 hour. The existing diesel start trigger remains in the operating rules.', 60)}
       {amount('reserve_extra_power_kW', 'Extra conservative power', 'kW', 'Optional power allowance added to the selected critical-load percentile for reserve sizing. Enter 0 for no extra margin. This does not add consumption to your load profile.')}
       {amount('reserve', 'Reserve to maintain', 'kWh', 'Stored energy kept above the technical minimum SOC. Enter your chosen reserve, as in the Excel input. It is not replaced by the calculated minimum.')}
     </div>
 
-    <p>Time coverage selects a percentile of critical demand: 80% means the 80th percentile of interval powers, not 80% of the maximum. Illustrative example only: for 10, 10, 10, 10, 100 kW, Excel gives 28 kW at the 80th percentile; 80% of the peak would be 80 kW. At 100%, the design uses the full critical peak.</p>
-
     {required ? <>
       <div className="reserve-setup-calculation">
-        <div className="reserve-setup-source"><span>{s.priority_mode === 'All' ? 'Critical demand: all load is selected.' : 'Critical demand: supplied priority-load profile.'} Peak at the system bus: <b>{number(required.peak)} kW</b>.</span><button type="button" onClick={onCriticalLoads}>Review critical loads</button></div>
+        <div className="reserve-setup-source"><span>{s.priority_mode === 'All' ? 'All demand counts as critical load.' : 'Critical demand comes from the priority-load profile.'}</span><button type="button" onClick={onCriticalLoads}>Review critical loads</button></div>
+        <dl className="reserve-peak-breakdown" aria-label="Critical peak calculation">
+          <div><dt>Profile peak</dt><dd>{number(required.rawPeak)} kW</dd></div>
+          <div><dt>Load margin</dt><dd>{number(required.marginPct)}%</dd></div>
+          <div><dt>Distribution losses</dt><dd>{required.distributionEnabled ? number(required.lossPct)+'%' : 'Off (0%)'}</dd></div>
+          <div><dt>Peak at the system bus</dt><dd>{number(required.peak)} kW</dd></div>
+        </dl>
+        <p className="reserve-setup-note">{required.coverage===100
+          ? 'At 100% coverage, sizing uses the full peak at the system bus.'
+          : 'Time coverage selects a percentile of the critical demand at the system bus. The profile peak stays the same when you change coverage.'}</p>
         <dl className="reserve-setup-values">
           <div><dt>Minimum required reserve</dt><dd>{number(required.reserve)} <span>kWh</span></dd></div>
           <div><dt>Minimum BESS output power</dt><dd>{number(required.power)} <span>kW</span></dd></div>

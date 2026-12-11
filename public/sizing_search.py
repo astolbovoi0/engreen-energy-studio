@@ -24,12 +24,13 @@ def validate(p,keys):
     if s['study']!='Optimize':return
     if s['search_method'] not in ['Genetic algorithm','Fast search','Complete search']:raise ValueError('Choose Genetic algorithm, Fast search or Complete search.')
     if s['budget_policy'] not in ['Best objective','Use available budget']:raise ValueError('Choose how the budget is used.')
-    if not pareto.enabled(s):
+    if s['search_method']=='Fast search':
         v=s['fast_evaluations']
         if isinstance(v,bool) or not isinstance(v,(int,float)) or not math.isfinite(v) or v<4 or v!=int(v):raise ValueError('Fast search evaluations must be a whole number of at least 4.')
-    for key,minimum in ([('ga_max_evaluations',4),('ga_stall_generations',0)] if not pareto.enabled(s) or s['search_method']=='Genetic algorithm' else []):
-        v=s[key]
-        if isinstance(v,bool) or not isinstance(v,(int,float)) or not math.isfinite(v) or v<minimum or v!=int(v):raise ValueError(key+' must be a whole number of at least '+str(minimum)+'.')
+    elif s['search_method']=='Genetic algorithm':
+        for key,minimum in [('ga_max_evaluations',4),('ga_stall_generations',0)]:
+            v=s[key]
+            if isinstance(v,bool) or not isinstance(v,(int,float)) or not math.isfinite(v) or v<minimum or v!=int(v):raise ValueError(key+' must be a whole number of at least '+str(minimum)+'.')
     for k in active_keys(p,keys):
         v=s[k+'_size_step']
         if isinstance(v,bool) or not isinstance(v,(int,float)) or not math.isfinite(v) or v<=0:raise ValueError(k+' size step must be positive.')
@@ -84,7 +85,8 @@ def search(p,case,keys,base,cost,budget_ok,evaluate,log=print,seeds=None,progres
     if pareto.enabled(s):return pareto.search(p,case,keys,base,cost,budget_ok,evaluate,log,seeds,progress,plan,COMPLETE_LIMIT,known)
     if progress:progress.emit('stage','Building the discrete size grid and checking affordable ranges.',phase='Preparing search')
     axes,design,info=plan(p,case,keys,base,cost,budget_ok);dims=len(axes);last=tuple(a['last'] for a in axes)
-    rng=random.Random(int(s['seed']));memo={};rejected=0;history=[];best=None;best_rank=None;scanned=0;search_stage='Preparing candidates'
+    rng=random.Random(int(s['seed'])) if s['search_method']!='Complete search' else None
+    memo={};rejected=0;history=[];best=None;best_rank=None;scanned=0;search_stage='Preparing candidates'
     limit=int(s['ga_max_evaluations']) if s['search_method']=='Genetic algorithm' else int(s['fast_evaluations']) if s['search_method']=='Fast search' else info['combinations']
     stop_reason='All grid combinations checked';last_generation=0
     if s['search_method']=='Complete search' and info['combinations']>COMPLETE_LIMIT:raise ValueError(f'Complete search has {info["combinations"]:,} combinations after budget pruning. Use larger size steps or Fast search. The complete-search limit is {COMPLETE_LIMIT:,} combinations per solution.')
@@ -139,10 +141,12 @@ def search(p,case,keys,base,cost,budget_ok,evaluate,log=print,seeds=None,progres
     initial += [repair(g) for g in itertools.product(*[(0,n) if n else (0,) for n in last])]
     if s['search_method']=='Complete search':
         search_stage='Checking every grid combination'
+        # Use the grid itself to pace progress, as in exhaustive Pareto search.
+        interval=max(100,math.ceil(info['combinations']/20))
         for n,g in enumerate(itertools.product(*(range(a['values']) for a in axes)),1):
             scanned=n-1;ev(g);scanned=n
             if progress and (n%100==0 or n==info['combinations']):progress.emit('scan',f'{n:,} of {info["combinations"]:,} grid combinations checked; {len(memo):,} designs evaluated; {rejected:,} rejected before simulation.',scanned=scanned,evaluations=len(memo),rejected=rejected,search_stage=search_stage)
-            if n%max(1,int(s['population']))==0:report(n)
+            if n%interval==0 and n<info['combinations']:report(n)
         report(info['combinations']);complete=True
     elif s['search_method']=='Genetic algorithm':
         n=min(int(s['population']),info['combinations'],limit)

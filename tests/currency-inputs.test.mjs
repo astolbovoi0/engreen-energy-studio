@@ -18,6 +18,14 @@ test('input labels and import checks follow the source category, not reporting c
   assert.match(columnImportPlan(p,wrong,['grid_price'],.25).error,/input currency/);
 });
 
+test('BAU investment and ongoing costs share the existing-assets input currency',()=>{
+  const p=project();
+  assert.equal(inputCurrency(p,'bau_initial_capex'),'USD');
+  p.currency_inputs.groups.existing_assets='EUR';
+  assert.equal(inputCurrency(p,'bau_initial_capex'),'EUR');
+  assert.equal(inputCurrency(p,'settings.bau_om_pv'),'EUR');
+});
+
 test('changing calculation currency invalidates source cross rates and points to editable fields',()=>{
   const p=project();assert.deepEqual(currencyIssues(p),[]);
   p.settings.base_currency='GBP';

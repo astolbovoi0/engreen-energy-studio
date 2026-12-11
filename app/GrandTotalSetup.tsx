@@ -61,7 +61,7 @@ function useIssue(p:D){
 export function GrandTotalSummary(props:Props&{onEdit:()=>void}){
   const {project:p,busy,onEdit}=props;
   const issue=useIssue(p);
-  const metrics=useMemo(()=>profileMetrics(p),[p.profiles,p.settings.step,p.settings.period_mode]);
+  const metrics=useMemo(()=>profileMetrics(p),[p.profiles,p.settings.step,p.settings.period_mode,p.settings.priority_mode]);
   const years=p.years.slice(0,5).map((row:D,i:number)=>({year:i+1,name:row.profile,...metrics.get(row.profile)}));
   return <section className="gt-panel" id={fieldId('growth_plan')} tabIndex={-1}>
     <h3>Grand Total · annual demand</h3>

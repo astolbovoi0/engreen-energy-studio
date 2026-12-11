@@ -19,6 +19,45 @@ test('reserve preview uses only profiles selected by economic years and matches 
   p.profiles[1].priority_load_kW=null;assert.deepEqual(operating.criticalReserveRequirement(p),r);
   p.years.push({year:2,profile:'Missing'});assert.equal(operating.criticalReserveRequirement(p),null);
 });
+test('reserve preview matches prepared inputs when distribution losses are disabled and re-enabled',()=>{
+  const p=freshProject(read('defaults.json')),sample=reserveProject();
+  Object.assign(p.configuration.components,{battery:true,diesel:true});
+  Object.assign(p.settings,sample.settings,{distribution_loss:.04});
+  p.profiles=sample.profiles;
+  p.years=sample.years;
+  for(const enabled of [false,true,false]){
+    p.configuration.distribution=enabled;
+    const prepared=applyConfiguration(p);
+    const preview=operating.criticalReserveRequirement(p);
+    assert.equal(prepared.settings.distribution_loss,enabled ? .04 : 0);
+    assert.equal(p.settings.distribution_loss,.04);
+    assert.deepEqual(preview,operating.criticalReserveRequirement(prepared));
+    const busPeak=80*1.1*(enabled?1.04:1);
+    close(preview.rawPeak,80);
+    close(preview.peak,busPeak);
+    close(preview.design,busPeak);
+    close(preview.power,busPeak+10);
+    close(preview.reserve,(busPeak+10)/12/.9);
+  }
+  p.settings.distribution_loss=null;
+  assert.equal(operating.criticalReserveRequirement(p).peak,88);
+  p.configuration.distribution=true;
+  assert.equal(operating.criticalReserveRequirement(p),null);
+});
+test('cleared controls are excluded when reserve is off and still required when switched back on',()=>{
+  const p=freshProject(read('defaults.json'));
+  Object.assign(p.configuration.components,{battery:true,diesel:true});
+  Object.assign(p.settings,{reserve:0,reserve_design_enforced:false,reserve_coverage_pct:null,reserve_extra_power_kW:null});
+  const problems=()=>issuesFor(p,'Supply',read('schema.json'),{}).map(i=>i.path).filter(path=>path.startsWith('settings.reserve_'));
+  assert.deepEqual(problems(),[]);
+  const prepared=prepareInputs(p);
+  assert.equal(prepared.settings.reserve_coverage_pct,100);
+  assert.equal(prepared.settings.reserve_extra_power_kW,0);
+  assert.equal(p.settings.reserve_coverage_pct,null);
+  p.settings.reserve_design_enforced=true;
+  assert.deepEqual(problems(),['settings.reserve_coverage_pct','settings.reserve_extra_power_kW']);
+  assert.equal(prepareInputs(p).settings.reserve_coverage_pct,null);
+});
 test('zero delay requires neither stored reserve nor BESS power for the startup bridge',()=>{
   const p=reserveProject();p.settings.startup_hours=0;const r=operating.criticalReserveRequirement(p);assert(r.peak>0);assert.equal(r.power,0);assert.equal(r.reserve,0);
 });

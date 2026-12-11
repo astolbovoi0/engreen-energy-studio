@@ -16,6 +16,55 @@ def project():
     return p
 
 class RelevantInputsTests(unittest.TestCase):
+    def test_only_active_modes_require_their_inputs(self):
+        p=project()
+        p['configuration']['components'].update(pv=True,battery=True,diesel=True)
+        p['settings'].update(use_bau=True,bau_power_mode='C-rate',pv_mode='AC factor',
+            reserve=0,reserve_design_enforced=False,om_mode='Component percentages')
+        p['years'][0].update(diesel_yield=3,diesel_price=1)
+        for row in p['profiles']:row['pv_capacity_factor']=.5
+        p['boq_rates']={k:0 for k in p['boq_rates']}
+        for k in ('battery','diesel','pv'):p['components'][k]['fixed']=10
+        def solve(data):
+            entry=model.run(data,log=lambda _:None)['results'][0]
+            return entry['result'],entry['bau']
+        expected=solve(p)
+        p['settings'].update(bau_c_rate=None,pv_pr=None,outage_period=None,
+            reserve_extra_power_kW=None,reserve_coverage_pct=None,diesel_charge_target=None,
+            monitoring_threshold=None,watchmen=None,billing_pct=None,repairs_pct=None)
+        p['scenarios'][0]['outage_hours']=None
+        original=copy.deepcopy(p)
+        self.assertEqual(solve(p),expected)
+        self.assertEqual(p,original)
+        for active,error in [
+                (dict(pv_mode='Irradiance'),'pv_pr'),
+                (dict(diesel_charge_battery=True),'diesel_charge_target'),
+                (dict(om_mode='ADV itemized'),'watchmen'),
+                (dict(grid_mode='Random'),'outage_period'),
+                (dict(grid_mode='Random',outage_period='daily'),'outage_hours'),
+                (dict(reserve_design_enforced=True),'Extra reserve power'),
+                (dict(reserve_design_enforced=True,reserve_extra_power_kW=0),'time coverage')]:
+            with self.subTest(active=active):
+                q=copy.deepcopy(p)
+                q['settings'].update(active)
+                with self.assertRaisesRegex(ValueError,error):solve(q)
+        p['configuration']['bau_components']['battery']=True
+        with self.assertRaisesRegex(ValueError,'BAU battery C-rate'):solve(p)
+
+    def test_dormant_distribution_does_not_uplift_dispatch_or_financials(self):
+        p=project()
+        p['settings'].update(distribution_loss=.04,diesel_min_start_pct=None)
+        def solve(data):return model.run(data,log=lambda _:None)['results'][0]['result']
+        no_losses=solve(p)
+        self.assertEqual(no_losses['dispatch'][0]['bus_load'],10)
+        p['settings']['distribution_loss']=.75
+        self.assertEqual(solve(p),no_losses)
+        p['settings'].update(distribution_loss=.04,investment_mode='Preliminary component costs',capex_grid=0)
+        p['configuration']['distribution']=True
+        with_losses=solve(p)
+        self.assertAlmostEqual(with_losses['dispatch'][0]['bus_load'],10.4)
+        self.assertAlmostEqual(with_losses['annual'][0]['grid_cost'],no_losses['annual'][0]['grid_cost']*1.04)
+
     def test_always_available_matches_explicit_profile(self):
         p=project();a=model.run(p,log=lambda _:None)['results'][0]['result']
         q=copy.deepcopy(p);q['settings']['grid_mode']='Profile'

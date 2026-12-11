@@ -33,6 +33,25 @@ function project(life=20){
 }
 const checks=(p,page='Years')=>issuesFor(p,page,{},{});
 
+test('annual peaks and copies ignore dormant priority data and validate it when selected',()=>{
+  const p=project();
+  p.profiles[0].priority_load_kW=20;
+  p.profiles[1].priority_load_kW='missing';
+  for(const mode of ['None','All']){
+    p.settings.priority_mode=mode;
+    const metrics=plan.profileMetrics(p).get('Base');
+    assert.equal(metrics.valid,true);
+    assert.equal(metrics.peak,12);
+    const q=plan.duplicateProfile(p,'Base',1,'Next',25);
+    assert.equal(q.profiles[3].priority_load_kW,'missing');
+    assert.equal(plan.profileMetrics(q).get('Next').peak,15);
+    assert.equal(p.profiles[0].priority_load_kW,20);
+  }
+  p.settings.priority_mode='Profile';
+  assert.equal(plan.profileMetrics(p).get('Base').valid,false);
+  assert.throws(()=>plan.duplicateProfile(p,'Base',1,'Next',25),/valid demand/);
+});
+
 test('growth copy scales interval energy, power and priority only, including saved source patterns',()=>{
   const p=plan.setGrowthMode(project(),true);
   p.profile_patterns=[{profile:'Base',rows:[p.profiles[0]]}];

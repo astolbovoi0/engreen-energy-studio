@@ -30,7 +30,7 @@ export function profileMetrics(p:D){
     m.rows++;
     if((!kw&&!kwh)||(kw&&!valid(row.load_kW))||(kwh&&!valid(row.load_kWh))||
       (kw&&kwh&&Math.abs(energy-Number(row.load_kWh))>1e-7*Math.max(1,energy))||
-      (present(row.priority_load_kW)&&(!valid(row.priority_load_kW)||Number(row.priority_load_kW)>power+1e-8))){
+      (p.settings.priority_mode==='Profile'&&present(row.priority_load_kW)&&(!valid(row.priority_load_kW)||Number(row.priority_load_kW)>power+1e-8))){
       m.valid=false;
     }else{
       m.peak=Math.max(m.peak,power);
@@ -62,7 +62,8 @@ export function duplicateProfile(p:D,source:string,index:number,name:string,perc
   const copy=(row:D)=>{
     const out:D={...row,profile};
     delete out._row;
-    for(const k of ['load_kW','load_kWh','priority_load_kW'])if(present(row[k]))out[k]=Number(row[k])*scale;
+    // Preserve dormant non-numeric entries so they can be reviewed if re-enabled.
+    for(const k of ['load_kW','load_kWh','priority_load_kW'])if(valid(row[k]))out[k]=Number(row[k])*scale;
     return out;
   };
   next.profiles=[...p.profiles,...p.profiles.filter((row:D)=>String(row.profile)===source).map(copy)];

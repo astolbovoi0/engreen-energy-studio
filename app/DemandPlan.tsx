@@ -17,7 +17,7 @@ const series=(n:number)=>Array.from({length:n},(_,i)=>i);
 const labels:Record<CategoryKey,string>={users:'Connected users',energy:'Energy allocation',tariff:'Base tariffs',fee:'Connection fees'};
 
 function useMetrics(project:D){
-  return useMemo(()=>profileMetrics(project),[project.profiles,project.settings.step,project.settings.period_mode]);
+  return useMemo(()=>profileMetrics(project),[project.profiles,project.settings.step,project.settings.period_mode,project.settings.priority_mode]);
 }
 type CopyOptions={source:string;index:number;name:string;percent:string};
 

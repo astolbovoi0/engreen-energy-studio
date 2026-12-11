@@ -103,7 +103,10 @@ def validate(p):
     if s.get('power_mode','C-rate')!='C-rate':
         raise ValueError('Project BESS power must follow capacity × C-rate. Review the project C-rate before running an older independent-power design.')
     s['power_mode']='C-rate'
-    shared_bau_rate=system_config.selected(p,'battery','bau_components') and s.get('bau_power_mode','Follow project')=='Follow project'
+    bau_battery=system_config.selected(p,'battery','bau_components')
+    shared_bau_rate=bau_battery and s.get('bau_power_mode','Follow project')=='Follow project'
+    # Do not multiply a deselected BAU battery by an old or empty custom rate.
+    if not bau_battery:s['bau_power_mode']='Follow project'
     s['c_rate']=numeric(s.get('c_rate'),'Battery C-rate',1e-9) if system_config.selected(p,'battery') or shared_bau_rate else 1.
     # These retained input cells are inactive. New kW are derived from kWh.
     p['components']['power'].update(fixed=0,min=0,max=0,optimize=False)
@@ -119,31 +122,49 @@ def validate(p):
                 for prefix in ['om','replacement','residual']:numeric(s['bau_'+prefix+'_'+key],'BAU '+key+' '+prefix)
     life=int(numeric(s['life'],'Economic life',1,100))
     if 'pv_degradation_pct' in s and not system_config.enabled(p,'pv'):s['pv_degradation_pct']=0.
+    if 'diesel_min_start_pct' in s and not system_config.enabled(p,'diesel'):s['diesel_min_start_pct']=0.
     service_levels.validate(s,numeric,truth)
     choices={'study':['Simulate','Optimize'],'power_mode':['C-rate'],'diesel_mode':['Backup','Dispatchable'],'priority_mode':['None','All','Profile'],'prices':['Profile','Constant'],'grid_mode':['Always available','Profile','Random'],'outage_period':['daily','weekly','monthly'],'revenue_mode':['Export only','Retail and export'],'om_mode':['Component percentages','ADV itemized']}
     choices.update(diesel_start_trigger=['At outage start','When needed'],startup_load_scope=['All load','Priority load only'],battery_running_scope=['All load','Priority load only','Disabled'],outage_dispatch_order=['Battery, then Diesel','Diesel, then Battery'],diesel_charge_target=['Blackout reserve','Full battery'],initial_soc_mode=['Fixed percentage','Minimum plus reserve'],annual_state_mode=['Continuous','Repeat initial state'])
+    random_outages=s['system']!='Off-grid' and s['grid_mode']=='Random'
+    if not random_outages:choices.pop('outage_period')
+    if s['system']=='Off-grid':
+        choices.pop('grid_mode')
+        choices.pop('prices')
+    if not truth(s['diesel_charge_battery']):choices.pop('diesel_charge_target')
     for key,allowed in choices.items():
         if s.get(key,OPERATING_DEFAULTS.get(key)) not in allowed:raise ValueError(f'{key}: choose one of {allowed}.')
-    for key in ['container_units','fence_length','mv_poles','mv_line','stepup','stepdown','shs','pv_spares','meter_spares','logistics','duties','vat','epc','buy_price','sell_price','watchmen','watchman_salary','technicians','technician_salary','linemen','lineman_salary','monitoring_fixed','monitoring_threshold','monitoring_per_kw','repairs_pct','billing_pct']:
+    for key in ['container_units','fence_length','mv_poles','mv_line','stepup','stepdown','shs','pv_spares','meter_spares','logistics','duties','vat','epc']:
         numeric(s[key],key)
-    for key in (['outage_seed'] if s['system']!='Off-grid' and s['grid_mode']=='Random' else [])+(['seed'] if s['study']=='Optimize' and (not pareto.enabled(s) or s['search_method']=='Genetic algorithm') else []):
+    if s['system']!='Off-grid' and s['prices']=='Constant':
+        numeric(s['buy_price'],'buy_price')
+        if system_config.enabled(p,'grid_export'):numeric(s['sell_price'],'sell_price')
+    if s['om_mode']=='ADV itemized':
+        for key in ['watchmen','watchman_salary','technicians','technician_salary','linemen','lineman_salary','monitoring_fixed','monitoring_threshold','monitoring_per_kw','repairs_pct','billing_pct']:
+            numeric(s[key],key)
+    sampled_search=s['study']=='Optimize' and s['search_method']!='Complete search'
+    for key in (['outage_seed'] if random_outages else [])+(['seed'] if sampled_search else []):
         n=numeric(s[key],key)
         if n!=int(n):raise ValueError(key+' must be an integer.')
     if life!=s['life']:raise ValueError('Economic life must be an integer.')
     if s['system'] not in ['Grid connected','Off-grid']:raise ValueError('Choose system type.')
     if s['objective'] not in ['Max NPV','Max IRR','Max load served','Multi-objective']:raise ValueError('Choose an objective.')
     if s['step'] not in [0.25,0.5,1]:raise ValueError('Time step must be 0.25, 0.5 or 1 hour.')
-    for k in ['pv_pr','rte','diesel_pf']:numeric(s[k],k,1e-9,1)
+    if s['pv_mode']=='Irradiance':numeric(s['pv_pr'],'pv_pr',1e-9,1)
+    for k in ['rte','diesel_pf']:numeric(s[k],k,1e-9,1)
     numeric(s['dod'],'Battery DoD',0,1);numeric(s['distribution_loss'],'Distribution loss',0,1)
     if s.get('initial_soc_mode','Fixed percentage')=='Fixed percentage':
         numeric(s['initial_soc'],'Initial SOC',0,100)
         if s['initial_soc'] < 100*(1-s['dod'])-1e-9:raise ValueError('Initial SOC is below the technical minimum SOC.')
     enforce_reserve=truth(s.get('reserve_design_enforced',False))
     if 'reserve_design_enforced' in s:s['reserve_design_enforced']=enforce_reserve
+    if not enforce_reserve and s['reserve']==0:
+        for key in ('reserve_extra_power_kW','reserve_coverage_pct'):
+            if key in s:s[key]=OPERATING_DEFAULTS[key]
     numeric(s.get('reserve_extra_power_kW',0),'Extra reserve power',0)
     numeric(s.get('reserve_coverage_pct',100),'Critical-load time coverage (%)',0,100)
     if s.get('bau_power_mode','Follow project') not in ['Follow project','Independent','C-rate']:raise ValueError('Choose the BAU battery power mode.')
-    if s['use_bau'] and existing_assets.power_mode(p,'bau_components')=='C-rate':numeric(existing_assets.c_rate(p,'bau_components'),'BAU battery C-rate',1e-9)
+    if bau_battery and existing_assets.power_mode(p,'bau_components')=='C-rate':numeric(existing_assets.c_rate(p,'bau_components'),'BAU battery C-rate',1e-9)
     if enforce_reserve and s['priority_mode']=='None':raise ValueError('Define priority loads before enforcing the critical-load reserve design.')
     for k in ['reserve','startup_hours','load_margin','unserved_cost','export_limit','connections','poles','main_line','branch_line','grid_emissions','diesel_emissions','community_contribution']:numeric(s[k],k)
     numeric(s['grant_other'],'Grant on remaining project costs',0,100)
@@ -222,7 +243,8 @@ def validate(p):
     if not cases:raise ValueError('Enable a scenario.')
     if len(set(c['name'] for c in cases))!=len(cases):raise ValueError('Scenario names must be unique.')
     for c in cases:
-        for k in ['pv_budget','bess_budget','total_budget','outage_hours']:numeric(c[k],c['name']+' '+k)
+        for k in ['pv_budget','bess_budget','total_budget']:numeric(c[k],c['name']+' '+k)
+        if random_outages:numeric(c['outage_hours'],c['name']+' outage_hours')
         if c['budget_mode'] not in ['None','Separate','Shared']:raise ValueError('Choose scenario budget mode.')
         if not c.get('changes'):
             for pid in {y['profile'] for y in p['years']}:validate_outage_quota(grouped[pid],s,c,pid)
@@ -240,7 +262,7 @@ def validate(p):
             if ((s['grid_mode']=='Profile' and any(not r['grid_available'] for r in mature)) or
                 (s['grid_mode']=='Random' and any(float(c['outage_hours'])>0 for c in cases))):
                 raise ValueError('Simulate every year to verify the battery reserve at each blackout start.')
-    if s['study']=='Optimize' and (not pareto.enabled(s) or s['search_method']=='Genetic algorithm'):
+    if sampled_search:
         for k in ['population','generations','tournament']+([] if pareto.enabled(s) else ['elite']):
             n=numeric(s[k],k,1)
             if n!=int(n):raise ValueError(k+' must be an integer.')

@@ -22,6 +22,31 @@ def project():
 def run(p,overrides=None):return model.run(p,overrides,log=lambda _:None)
 
 class SizingSearchTests(unittest.TestCase):
+    def test_inactive_search_controls_do_not_change_designs_scores_or_history(self):
+        common=['population','generations','elite','tournament','mutation','seed']
+        genetic=['ga_max_evaluations','ga_stall_generations']
+        for method,hidden in [('Complete search',common+genetic+['fast_evaluations']),
+                              ('Fast search',genetic),('Genetic algorithm',['fast_evaluations'])]:
+            with self.subTest(method=method):
+                p=project();p['settings']['search_method']=method
+                expected=run(p)['results']
+                p['settings'].update(dict.fromkeys(hidden,None))
+                actual=run(p)['results']
+                for before,after in zip(expected,actual,strict=True):
+                    for key in ['result','search','history']:
+                        self.assertEqual(before[key],after[key])
+                self.assertTrue(all(p['settings'][key] is None for key in hidden))
+
+    def test_active_search_controls_are_still_required(self):
+        for method,keys in [('Genetic algorithm',['ga_max_evaluations','ga_stall_generations']),
+                            ('Fast search',['fast_evaluations'])]:
+            for key in keys+['population','generations','elite','tournament','mutation','seed']:
+                with self.subTest(method=method,key=key):
+                    p=project();p['settings'].update(search_method=method)
+                    p['settings'][key]=None
+                    with self.assertRaisesRegex(ValueError,'Fast search evaluations' if key=='fast_evaluations' else key.capitalize() if key=='mutation' else key):
+                        run(p)
+
     def test_genetic_search_reproducible_and_respects_hard_cap_and_steps(self):
         p=project();p['settings'].update(search_method='Genetic algorithm',ga_max_evaluations=12,ga_stall_generations=2,population=6,generations=10,mutation=.45)
         p['components']['pv']['max']=100;p['components']['battery']['max']=100
