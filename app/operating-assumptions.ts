@@ -11,6 +11,12 @@ export const operatingDefaults:D={
 export const operatingValue=(settings:D,key:string)=>settings[key]===undefined?operatingDefaults[key]:settings[key];
 const finite=(value:any)=>value!==null&&value!==undefined&&String(value).trim()!==''&&typeof value!=='boolean'&&Number.isFinite(Number(value));
 
+// Before the separate loss control, the network selection also governed losses.
+export function distributionLossesEnabled(project:D):boolean {
+  const c=project.configuration;
+  return !c || (c.distribution_losses===undefined ? c.distribution : c.distribution_losses)===true;
+}
+
 export function criticalReserveRequirement(project:D){
   const s=project.settings,years=project.years||[];
   const basis=s.growth_enabled?years.slice(0,5).slice(-1):years;
@@ -23,7 +29,7 @@ export function criticalReserveRequirement(project:D){
   const extra=operatingValue(s,'reserve_extra_power_kW');
   // The editor retains the last loss ratio even when distribution is off.
   // Match applyConfiguration before validation, including legacy projects.
-  const distributionEnabled=!project.configuration||project.configuration.distribution===true;
+  const distributionEnabled=distributionLossesEnabled(project);
   const loss=distributionEnabled?s.distribution_loss:0;
   if(!finite(extra)||Number(extra)<0||!finite(s.load_margin)||Number(s.load_margin)<0||!finite(loss)||Number(loss)<0||Number(loss)>1)return null;
   const coverage=operatingValue(s,'reserve_coverage_pct');

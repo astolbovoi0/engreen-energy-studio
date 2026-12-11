@@ -18,6 +18,9 @@ def has_project_reserve_components(p):
     return selected(p,'battery') and selected(p,'diesel')
 
 def enabled(p,key):
+    if key=='distribution_losses' and 'distribution_losses' not in p.get('configuration',{}):
+        # Existing files used the distribution network flag for losses too.
+        key='distribution'
     if key=='grid':return p['settings']['system']!='Off-grid'
     if key in ['pv','battery','diesel']:return selected(p,key) or selected(p,key,'bau_components')
     if key=='grid_export' and p['settings']['system']=='Off-grid':return False
@@ -116,6 +119,8 @@ def apply(p):
             if 'revenue_multiplier' in y:y['revenue_multiplier']=1
     if 'configuration' not in p:return p
     c=p['configuration']
+    if 'distribution_losses' in c and not isinstance(c['distribution_losses'],bool):
+        raise ValueError('Choose whether to include distribution losses.')
     for scope in ['components','bau_components']:
         for k in ['pv','battery','diesel']:
             if not isinstance(c.get(scope,{}).get(k),bool):raise ValueError('Define whether '+k+' is included in '+scope+'.')

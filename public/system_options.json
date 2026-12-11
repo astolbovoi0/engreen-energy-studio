@@ -3,7 +3,7 @@
     {"key":"demand_categories","label":"Demand categories","help":"Track connected users by year for households, public services or any customer type. Divide delivered energy by annual kWh or percentages and optionally enter tariffs and connection fees. Leave off to use just the total load profile."},
     {"key":"capacity_revenue","label":"Additional annual revenue","help":"Include a separately entered annual payment, such as a capacity payment. This is separate from electricity sales and savings."},
     {"key":"grid_export","label":"Export electricity to the grid","help":"Enter an export limit and selling price. When off, exports and export revenue are zero."},
-    {"key":"distribution","label":"Distribution network and connections","help":"Model distribution losses, cables, poles, transformers, meters and end-user connections. Leave off for a study at the load connection point."},
+    {"key":"distribution","label":"Distribution network and connections","help":"Include cables, poles, transformers, meters and end-user connections in the cost estimate. Set distribution losses separately in Operating rules."},
     {"key":"extra_costs","label":"Additional project costs","help":"Add the detailed ADV items: engineering, civil works, containers, commissioning, spare parts, shipping and taxes. Component equipment costs remain available when this is off."},
     {"key":"emissions","label":"Emissions assessment","help":"Enter emission factors for grid electricity and diesel, if present. Leave off when emissions are outside the study."}
   ],
@@ -14,7 +14,8 @@
     "grid":{"buy_price":0,"sell_price":0,"export_limit":0,"grid_emissions":0},
     "grid_export":{"sell_price":0,"export_limit":0},
     "demand_categories":{"revenue_mode":"Export only"},
-    "distribution":{"distribution_loss":0,"connections":0,"poles":0,"main_line":0,"branch_line":0,"mv_poles":0,"mv_line":0,"stepup":0,"stepdown":0,"shs":0,"streetlight_spacing":1,"meter_spares":0},
+    "distribution_losses":{"distribution_loss":0},
+    "distribution":{"connections":0,"poles":0,"main_line":0,"branch_line":0,"mv_poles":0,"mv_line":0,"stepup":0,"stepdown":0,"shs":0,"streetlight_spacing":1,"meter_spares":0},
     "extra_costs":{"container_units":0,"fence_length":0,"pv_spares":0,"logistics":0,"duties":0,"vat":0,"epc":0,"shipping_capacity":1},
     "emissions":{"grid_emissions":0,"diesel_emissions":0}
   },

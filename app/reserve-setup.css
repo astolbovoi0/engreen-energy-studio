@@ -11,6 +11,7 @@
 .reserve-peak-breakdown dd{margin:.25rem 0 0;font-size:1rem;font-weight:600;color:var(--ink);overflow-wrap:anywhere}
 .reserve-peak-breakdown>div:first-child dd,.reserve-peak-breakdown>div:last-child dd{font-weight:700;color:#006c63}
 @media(max-width:1050px){.reserve-peak-breakdown{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.reserve-peak-breakdown button.reserve-loss-edit{padding:0;border:0;background:transparent;color:#006c63;font-size:.875rem;text-decoration:underline;text-underline-offset:.18em;min-height:0;box-shadow:none}
 .reserve-setup-values{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1rem;margin:1.15rem 0}
 .reserve-setup-values>div{background:#f5f8fa;border:1px solid var(--line);border-radius:.5rem;padding:1rem 1.15rem}
 .reserve-setup-values dt{font-size:.9rem;color:#425b6c}

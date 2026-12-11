@@ -15,6 +15,32 @@ def project(step=1):
     return p
 
 class TimeCoverageTests(unittest.TestCase):
+    def test_separate_distribution_losses_preserve_infrastructure_and_excel(self):
+        p=project()
+        p['configuration'].update(distribution_losses=True,distribution=False)
+        p['settings'].update(distribution_loss=.04,load_margin=10)
+        p['settings']['poles']=200
+        p['boq_rates']['51']=50
+        before=copy.deepcopy(p)
+        run=model.run(p,log=lambda _:None)
+        self.assertEqual(p,before)
+        result=run['results'][0]['result']
+        self.assertAlmostEqual(result['dispatch'][0]['bus_load'],110*1.1*1.04)
+        self.assertAlmostEqual(result['reserve_status']['critical_peak_kW'],100*1.1*1.04)
+        self.assertAlmostEqual(result['reserve_status']['critical_design_kW'],28*1.1*1.04)
+        raw=reports.export_workbook(Path(__file__).resolve().parents[1]/'public/Engreen_Master.xlsx',run)
+        q=project_io.read_workbook(io.BytesIO(raw))
+        self.assertEqual(q['configuration'],p['configuration'])
+        self.assertAlmostEqual(q['settings']['distribution_loss'],.04)
+        repeated=model.run(q,log=lambda _:None)['results'][0]['result']
+        for key,value in result['reserve_status'].items():
+            if isinstance(value,float):self.assertAlmostEqual(repeated['reserve_status'][key],value,places=10)
+            else:self.assertEqual(repeated['reserve_status'][key],value)
+        p['configuration']['distribution_losses']=False
+        without=model.run(p,log=lambda _:None)['results'][0]['result']
+        self.assertEqual(without['boq']['gross'],result['boq']['gross'])
+        self.assertAlmostEqual(without['dispatch'][0]['bus_load'],110*1.1)
+
     def test_interpolated_percentile_not_fraction_of_peak_and_same_power_at_all_steps(self):
         for step in [1,.5,.25]:
             p=project(step);grouped,_=model.validate(p);r=model.reserve_requirements(p,grouped)

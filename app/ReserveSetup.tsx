@@ -10,12 +10,13 @@ type Props = {
   project: D;
   onChange: (patch: D) => void;
   onCriticalLoads: () => void;
+  onLosses?: () => void;
   busy?: boolean;
 };
 const finite = (value: any) => value !== null && value !== undefined && String(value).trim() !== '' && typeof value !== 'boolean' && Number.isFinite(Number(value));
 const number = (value: number) => value.toLocaleString('en-GB', {maximumFractionDigits: 6});
 
-export default function ReserveSetup({project, onChange, onCriticalLoads, busy = false}: Props) {
+export default function ReserveSetup({project, onChange, onCriticalLoads, onLosses, busy = false}: Props) {
   if (!hasProjectReserveComponents(project)) return null;
   const s = project.settings;
   const enforced = operatingValue(s, 'reserve_design_enforced') === true;
@@ -75,7 +76,7 @@ export default function ReserveSetup({project, onChange, onCriticalLoads, busy =
         <dl className="reserve-peak-breakdown" aria-label="Critical peak calculation">
           <div><dt>Profile peak</dt><dd>{number(required.rawPeak)} kW</dd></div>
           <div><dt>Load margin</dt><dd>{number(required.marginPct)}%</dd></div>
-          <div><dt>Distribution losses</dt><dd>{required.distributionEnabled ? number(required.lossPct)+'%' : 'Off (0%)'}</dd></div>
+          <div><dt>Distribution losses</dt><dd>{required.distributionEnabled ? number(required.lossPct)+'%' : 'Off (0%)'}</dd>{onLosses&&<dd><button type="button" className="reserve-loss-edit" disabled={busy} onClick={onLosses}>{required.distributionEnabled?'Edit losses':'Add losses'}</button></dd>}</div>
           <div><dt>Peak at the system bus</dt><dd>{number(required.peak)} kW</dd></div>
         </dl>
         <p className="reserve-setup-note">{required.coverage===100

@@ -154,6 +154,9 @@ def fill_inputs(w,p):
         for scope,label in [('components','Project'),('bau_components','BAU')]:
             for k,name in [('pv','Solar PV'),('battery','BESS'),('diesel','Diesel generator')]:setup.append([label+' · '+name,p['configuration'][scope][k],scope,k,'BAU selections apply only when the BAU comparison is enabled.' if scope=='bau_components' else 'Included equipment; prices and sizes must be entered explicitly.'])
         for f in system_config.RULES['features']:setup.append([f['label'],p['configuration'][f['key']],'feature',f['key'],f['help']])
+        if 'distribution_losses' in p['configuration']:
+            setup.append(['Distribution losses',p['configuration']['distribution_losses'],'feature','distribution_losses',
+                          'Apply the distribution loss ratio to demand after the load margin. Network infrastructure costs are separate.'])
         choice=DataValidation(type='list',formula1='"TRUE,FALSE"',allow_blank=False);choice.showErrorMessage=True;setup.add_data_validation(choice);choice.add(f'B5:B{setup.max_row}')
         for col,width in [('A',34),('B',14),('C',24),('D',25),('E',78)]:setup.column_dimensions[col].width=width
         for row in setup.iter_rows(min_row=5):row[1].fill=PatternFill('solid',fgColor=GREEN);row[4].alignment=Alignment(wrap_text=True)

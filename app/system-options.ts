@@ -5,7 +5,7 @@ import {investmentDefaults,preliminary,detailedOnlySetting,distributionCostInclu
 import rules from '../public/system_options.json' with {type:'json'};
 import serviceDefaults from '../public/service_options.json' with {type:'json'};
 import dieselDefaults from '../public/diesel_options.json' with {type:'json'};
-import {operatingDefaults} from './operating-assumptions.ts';
+import {distributionLossesEnabled,operatingDefaults} from './operating-assumptions.ts';
 type D=Record<string,any>;
 export const featureOptions=rules.features;
 export function componentSelected(p:D,k:string,scope='components'):boolean {
@@ -18,6 +18,7 @@ export function hasProjectReserveComponents(p:D):boolean {
  return componentSelected(p,'battery')&&componentSelected(p,'diesel');
 }
 export function featureEnabled(p:D,key:string):boolean {
+ if(key==='distribution_losses')return distributionLossesEnabled(p);
  if(key==='grid_export'&&p.settings.system==='Off-grid')return false;
  return !p.configuration||p.configuration[key]===true;
 }

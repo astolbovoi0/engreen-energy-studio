@@ -33,6 +33,7 @@ import CalculationProgress from './CalculationProgress';
 import {operatingValue} from './operating-assumptions';
 import {solarInputStatus} from './solar-inputs';
 import ReserveSetup from './ReserveSetup';
+import DistributionLosses from './DistributionLosses';
 import SavedProjectManager from './SavedProjectManager';
 import {deleteSavedProjects,restoreSavedProjects} from './saved-project-storage';
 import Welcome from './Welcome';
@@ -675,7 +676,7 @@ export default function Home() {
     function group(name:string,only=''){
         const all=(Object.values(spec!.groups) as any[][]).flat();
         const unifiedReserve=name==='Supply'&&hasProjectReserveComponents(p!);
-        const visibleInput=(key:string)=>relevantSetting(p!,key)&&!['dispatch_order','outage_dispatch_order'].includes(key)&&!(name==='Energy prices'&&['display_currency','fx_rate','fx_date','fx_source'].includes(key))&&!(unifiedReserve&&['reserve','startup_hours','reserve_design_enforced','reserve_extra_power_kW','reserve_coverage_pct'].includes(key))&&!(name==='Grid & outages'&&key==='grid_mode')&&!(name==='Energy prices'&&key==='prices');
+        const visibleInput=(key:string)=>relevantSetting(p!,key)&&!['dispatch_order','outage_dispatch_order','distribution_loss'].includes(key)&&!(name==='Energy prices'&&['display_currency','fx_rate','fx_date','fx_source'].includes(key))&&!(unifiedReserve&&['reserve','startup_hours','reserve_design_enforced','reserve_extra_power_kW','reserve_coverage_pct'].includes(key))&&!(name==='Grid & outages'&&key==='grid_mode')&&!(name==='Energy prices'&&key==='prices');
         const renderSection=([title,fields]:[string,string[]])=><section className="inputgroup" key={title}><h2>{title}</h2><div className="formgrid">{fields.map(key=>all.find(row=>row[0]===key)).filter(row=>row&&visibleInput(row[0])).map(row=>{
             const [key,,rawLabel,type,rawHelp,options]=row,display=settingDisplay(key,type,inputCurrency(p!,'settings.'+key));
             const label=key==='limit_priority_unserved'?'Limit unserved critical energy (ENS)':key==='priority_unserved_pct'?'Maximum unserved critical energy':rawLabel;
@@ -786,7 +787,8 @@ export default function Home() {
  {tab==='GA'&&<SearchGuide project={p} change={change}/>}
  {tab==='Supply'&&<ServiceOptions project={p} busy={busy} change={change}/>}
  {tab==='Supply'&&<DispatchSetup project={p} busy={busy} change={change}/>}
- {tab==='Supply'&&<ReserveSetup project={p} busy={busy} onChange={patch=>change({...p,settings:{...p.settings,...patch}})} onCriticalLoads={()=>FocusPath('settings.priority_mode')}/>}
+ {tab==='Supply'&&<DistributionLosses project={p} busy={busy} change={change}/>}
+ {tab==='Supply'&&<ReserveSetup project={p} busy={busy} onLosses={()=>FocusPath(featureEnabled(p,'distribution_losses')?'settings.distribution_loss':'feature.distribution_losses')} onChange={patch=>change({...p,settings:{...p.settings,...patch}})} onCriticalLoads={()=>FocusPath('settings.priority_mode')}/>}
  {formSections[tab] && tab!=='Investment costs' && <section className="card">{group(tab)}</section>}
  {tab==='Grid & outages'&&p.settings.grid_mode==='Profile'&&<section className="card"><h2>One supplied blackout calendar</h2><p>The interval availability values are used unchanged for BAU, the project and every candidate. When an annual profile is reused, the same calendar is reused with it. No random calendar is regenerated in Profile mode.</p></section>}
  {tab === 'Load profiles' && <><GrandTotalSetup project={p} busy={busy} engine={engine} onUsers={()=>{YearGroup('Demand and users');navigate('Years');FocusPath('demand_plan')}} change={next=>{change(next);InputPage(0);ProfileEditorOpen(false);Notice(next.grand_total?'Annual profiles linked. Review demand after year 5 and add connected users if needed.':'All profiles retained. Annual assignments can now be edited separately.')}}/>

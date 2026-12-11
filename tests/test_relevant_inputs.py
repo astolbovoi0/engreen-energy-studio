@@ -65,6 +65,33 @@ class RelevantInputsTests(unittest.TestCase):
         self.assertAlmostEqual(with_losses['dispatch'][0]['bus_load'],10.4)
         self.assertAlmostEqual(with_losses['annual'][0]['grid_cost'],no_losses['annual'][0]['grid_cost']*1.04)
 
+    def test_network_costs_and_physical_losses_are_independent(self):
+        p=project()
+        p['settings'].update(distribution_loss=.025,investment_mode='Preliminary component costs',
+                             capex_grid=800,capex_other=0,use_bau=True)
+        p['bau_components']['grid']['fixed']=100
+        for network in (False,True):
+            for losses in (False,True):
+                with self.subTest(network=network,losses=losses):
+                    p['configuration'].update(distribution=network,distribution_losses=losses)
+                    entry=model.run(p,log=lambda _:None)['results'][0]
+                    self.assertEqual(entry['result']['boq']['gross'],800)
+                    for side in ('result','bau'):
+                        self.assertAlmostEqual(entry[side]['dispatch'][0]['bus_load'],10.25 if losses else 10)
+        p['settings']['distribution_loss']=None
+        with self.assertRaisesRegex(ValueError,'Distribution loss'):model.run(p,log=lambda _:None)
+        p['configuration']['distribution_losses']=False
+        self.assertEqual(model.run(p,log=lambda _:None)['results'][0]['result']['dispatch'][0]['bus_load'],10)
+
+    def test_distribution_loss_scenarios_without_network(self):
+        p=project()
+        p['configuration']['distribution_losses']=True
+        p['settings']['distribution_loss']=0
+        p['scenarios'].append(dict(p['scenarios'][0],name='Losses',changes=[{'target':'settings.distribution_loss','value':.05}]))
+        cases=model.run(p,log=lambda _:None)['results']
+        self.assertEqual([e['result']['dispatch'][0]['bus_load'] for e in cases],[10,10.5])
+        self.assertEqual(cases[0]['result']['boq']['gross'],cases[1]['result']['boq']['gross'])
+
     def test_always_available_matches_explicit_profile(self):
         p=project();a=model.run(p,log=lambda _:None)['results'][0]['result']
         q=copy.deepcopy(p);q['settings']['grid_mode']='Profile'

@@ -7,8 +7,9 @@ import React from 'react';
 import * as jsxRuntime from 'react/jsx-runtime';
 import {renderToStaticMarkup} from 'react-dom/server';
 import * as operating from '../app/operating-assumptions.ts';
-import {applyConfiguration,targetEnabled,hasProjectReserveComponents} from '../app/system-options.ts';
-import {freshProject,issuesFor,relevantSetting,prepareInputs} from '../app/workflow.ts';
+import {withConfiguration,applyConfiguration,targetEnabled,hasProjectReserveComponents} from '../app/system-options.ts';
+import {freshProject,issuesFor,relevantSetting,prepareInputs,fieldId} from '../app/workflow.ts';
+import {makeSnapshot,restoreSnapshot} from '../app/project-state.ts';
 
 const read=name=>JSON.parse(fs.readFileSync(new URL('../public/'+name,import.meta.url),'utf8'));
 const close=(actual,expected)=>assert(Math.abs(actual-expected)<1e-10,`${actual} != ${expected}`);
@@ -22,6 +23,7 @@ test('reserve preview uses only profiles selected by economic years and matches 
 test('reserve preview matches prepared inputs when distribution losses are disabled and re-enabled',()=>{
   const p=freshProject(read('defaults.json')),sample=reserveProject();
   Object.assign(p.configuration.components,{battery:true,diesel:true});
+  delete p.configuration.distribution_losses; // Old projects had a single network switch.
   Object.assign(p.settings,sample.settings,{distribution_loss:.04});
   p.profiles=sample.profiles;
   p.years=sample.years;
@@ -44,6 +46,67 @@ test('reserve preview matches prepared inputs when distribution losses are disab
   p.configuration.distribution=true;
   assert.equal(operating.criticalReserveRequirement(p),null);
 });
+test('loss input works without network costs and preserves the stored rate when disabled',()=>{
+  const source=fs.readFileSync(new URL('../app/DistributionLosses.tsx',import.meta.url),'utf8');
+  const compiled=ts.transpileModule(source,{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX}}).outputText;
+  const module={exports:{}};
+  const dependencies={'react/jsx-runtime':jsxRuntime,'./operating-assumptions':operating,'./system-options':{withConfiguration},'./workflow':{fieldId},'./distribution-losses.css':{}};
+  vm.runInNewContext(compiled,{module,exports:module.exports,require:name=>dependencies[name]});
+  const panel=module.exports.default;
+  let project=freshProject(read('defaults.json'));
+  const props=()=>({project,change:next=>{project=JSON.parse(JSON.stringify(next));}});
+  const display=()=>renderToStaticMarkup(React.createElement(panel,props()));
+  function input(node,type){
+    if(node?.type==='input'&&node.props.type===type)return node;
+    for(const child of React.Children.toArray(node?.props?.children)){
+      const hit=input(child,type);if(hit)return hit;
+    }
+  }
+  const toggle=checked=>input(panel(props()),'checkbox').props.onChange({target:{checked}});
+  const edit=value=>input(panel(props()),'number').props.onChange({target:{value}});
+  assert.equal(project.settings.distribution_loss,0);
+  assert.match(display(),/No distribution losses are applied/);
+  assert.doesNotMatch(display(),/type="number"/);
+  toggle(true);edit('3.75');
+  assert.match(display(),/103.75 kW/);
+  assert.equal(project.configuration.distribution,false);
+  assert.equal(prepareInputs(project).settings.distribution_loss,.0375);
+  assert.equal(targetEnabled(project,'settings.distribution_loss'),true);
+  assert.equal(targetEnabled(project,'settings.poles'),false);
+  toggle(false);
+  assert.equal(prepareInputs(project).settings.distribution_loss,0);
+  assert.match(display(),/restore 3.75%/);
+  project=restoreSnapshot(makeSnapshot(project)).project;
+  assert.equal(project.configuration.distribution_losses,false);
+  toggle(true);
+  assert.equal(project.settings.distribution_loss,.0375);
+  assert.match(display(),/value="3.75"/);
+  const problems=()=>issuesFor(project,'Supply',read('schema.json'),{Supply:[['Distribution',['distribution_loss']]]}).filter(x=>x.path==='settings.distribution_loss');
+  for(const value of ['','-1','100.01']){
+    edit(value);assert.match(display(),/aria-invalid="true"/);assert.equal(problems().length,1);
+    toggle(false);assert.deepEqual(problems(),[]);toggle(true);
+  }
+  edit('0');assert.deepEqual(problems(),[]);
+});
+
+test('losses affect the reserve once with or without network items and reset independently',()=>{
+  const p=freshProject(read('defaults.json')),sample=reserveProject();
+  Object.assign(p.configuration.components,{battery:true,diesel:true});
+  Object.assign(p.settings,sample.settings,{distribution_loss:.04});
+  p.profiles=sample.profiles;p.years=sample.years;
+  for(const mode of ['Preliminary component costs','Detailed BoQ'])for(const network of [true,false])for(const enabled of [false,true]){
+    p.settings.investment_mode=mode;
+    Object.assign(p.configuration,{distribution:network,distribution_losses:enabled});
+    const r=operating.criticalReserveRequirement(p);
+    close(r.peak,88*(enabled?1.04:1));
+    close(r.power,r.peak+10);
+    assert.deepEqual(r,operating.criticalReserveRequirement(prepareInputs(p)));
+    assert.equal(relevantSetting(p,'distribution_loss'),enabled);
+    assert.equal(targetEnabled(p,'settings.distribution_loss'),enabled);
+    assert.equal(relevantSetting(p,'poles'),network&&mode==='Detailed BoQ');
+  }
+});
+
 test('cleared controls are excluded when reserve is off and still required when switched back on',()=>{
   const p=freshProject(read('defaults.json'));
   Object.assign(p.configuration.components,{battery:true,diesel:true});

@@ -1,0 +1,5 @@
+.distribution-losses .loss-controls{display:grid;grid-template-columns:minmax(0,1fr) minmax(12rem,25%);align-items:center;gap:1rem 2rem}
+.distribution-losses .loss-controls p{margin:.45rem 0 0;color:var(--ink)}
+.distribution-losses .loss-help{font-size:.94rem;line-height:1.55;margin:1rem 0 0;color:#435e6e}
+.distribution-losses .field .loss-error{color:#a73529;margin:0}
+@media(max-width:800px){.distribution-losses .loss-controls{grid-template-columns:1fr}}
