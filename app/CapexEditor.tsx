@@ -2,6 +2,7 @@
 import {useState} from 'react';
 import {Plus,Trash2} from 'lucide-react';
 import {blankCostLine,capexPreview,scopes,units} from './capex-lines';
+import {optimizedAddition} from './existing-assets';
 import {fieldId} from './workflow';
 import {type Bound} from './boq-guide';
 import InfoPopover from './InfoPopover';
@@ -32,6 +33,7 @@ export default function CapexEditor({project:p,change,busy,invalidPaths}:Props){
   const update=(i:number,patch:D)=>change({...p,capex_lines:rows.map((row,n)=>n===i?{...row,...patch}:row)});
   const props=(path:string,label:string)=>({id:fieldId(path),'aria-label':label,'aria-invalid':invalidPaths.has(path),disabled:busy});
   const previewRange=p.settings.study==='Optimize';
+  const previewSize=bound==='max'?'Maximum size':'Minimum size';
   return <section className="card capex-editor">
     <div className="cx-head">
       <div className="heading-with-info"><h2>CAPEX breakdown</h2>
@@ -54,7 +56,7 @@ export default function CapexEditor({project:p,change,busy,invalidPaths}:Props){
       <span aria-hidden="true">=</span>
       <div><span>Gross CAPEX {currency&&'· '+currency}</span><b>{money(gross)}</b></div>
     </div>
-    {previewRange&&<p>These amounts show the selected size limits. The optimizer recalculates CAPEX for every design.</p>}
+    {previewRange&&<p>Switching the preview leaves your sizing limits unchanged. The optimizer recalculates CAPEX for every design using your unit prices.</p>}
     {gross===null&&<p className="cx-alert">Complete missing prices, quantities, sizes or exchange rates to see the total. A dash means the amount is unknown.</p>}
     <div className="cx-head">
       <h3>Cost items {currency&&'· '+currency}</h3>
@@ -90,19 +92,30 @@ export default function CapexEditor({project:p,change,busy,invalidPaths}:Props){
     </div>}
     {rows.length>0&&<p>Fixed costs use quantity × rate. Choose a component to price per unit of new capacity. Project costs apply to the whole investment.</p>}
     {rows.some(row=>row.basis==='percent')&&<p>Percentages use the subtotal for the project or selected component, excluding all percentage rows.</p>}
-    <div className="cx-head"><h3>Base costs</h3>
+    <div className="cx-head">
+      <div className="heading-with-info"><h3>Base costs</h3>
+        <InfoPopover title="How to price new capacity">
+          <p>Use a quote for a similar size to estimate your unit price. Divide the quoted cost by the capacity it covers.</p>
+          <p>For example, a quote of EUR 150,000 for 300 kWp of new solar PV gives a base price of 500 EUR/kWp. At that rate, 200 kWp would cost EUR 100,000.</p>
+          <p>The reference quantity excludes equipment you keep.{previewRange&&' The preview uses the selected limit for components being optimized. Fixed sizes stay the same.'}</p>
+        </InfoPopover>
+      </div>
       {missing.length>0&&<button type="button" disabled={busy} onClick={fillEmpty}>Set blank base prices to 0</button>}
     </div>
-    <p>Enter 0 for costs already covered by your items. Only new equipment is counted.</p>
+    <p id="cx-price-guide">Use the <strong>reference quantity</strong> to choose a base price per unit of new capacity. For lump sums, enter the full amount. Enter 0 for costs already covered by your items.</p>
     <div className="cx-list">
-      <div className="cx-base cx-header" aria-hidden="true"><span>Component</span><span>New quantity</span><span>Base price</span><span>Amount {currency}</span></div>
+      <div className="cx-base cx-header" aria-hidden="true"><span>Component</span><span>Reference quantity</span><span>Base price</span><span>Estimated cost {currency}</span></div>
       {base.map(({component,key,quantity,code,cost})=>{
         const unit=units[component],name=baseNames[component]||scopes[component];
+        const variable=unit&&optimizedAddition(p,component==='power'?'battery':component);
         return <div className="cx-base" key={key}>
           <b>{name}</b>
-          <div className="cx-read"><span>New quantity</span>{qty(quantity,unit)}</div>
-          <label><span>Base price</span><div><input {...props('settings.'+key,name+' base price')} type="number" step="any" min="0" value={p.settings[key]??''} placeholder="—" onChange={e=>change({...p,settings:{...p.settings,[key]:number(e.target.value)}})}/><small>{code}{unit?'/'+unit:''}</small></div></label>
-          <div className="cx-read"><span>Amount {currency}</span><strong>{money(cost)}</strong></div>
+          <div className="cx-read" id={'cx-reference-'+key}>
+            <span>Reference quantity</span>{!unit&&quantity===1?'Lump sum':qty(quantity,unit)}
+            {previewRange&&unit&&<small>{variable?previewSize:'Fixed size'}</small>}
+          </div>
+          <label><span>Base price</span><div><input {...props('settings.'+key,name+' base price')} aria-describedby={'cx-reference-'+key+' cx-unit-'+key+' cx-price-guide'} type="number" step="any" min="0" value={p.settings[key]??''} placeholder="—" onChange={e=>change({...p,settings:{...p.settings,[key]:number(e.target.value)}})}/><small id={'cx-unit-'+key}>{code}{unit?'/'+unit:''}</small></div></label>
+          <div className="cx-read"><span>Estimated cost {currency}</span><strong>{money(cost)}</strong></div>
         </div>;
       })}
     </div>
