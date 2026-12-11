@@ -5,6 +5,19 @@ import system_config
 SOLAR = ('pv', 'battery', 'power')
 
 
+def factored(year, field, amounts, retained=()):
+    """Price (component, amount) pairs. Zero overrides the common factor."""
+    common = year[field]
+    if any(field+'_'+key in year for key, _ in amounts) or any(field+'_'+key in year for key, _ in retained):
+        return sum(amount * year.get(field+'_'+key, common)
+                   for group in (amounts, retained) for key, amount in group)
+    # Preserve the aggregation order for projects with shared factors.
+    total = sum(amount for _, amount in amounts)
+    for _, amount in retained:
+        total += amount
+    return total * common
+
+
 def calculate(p, z, annual, boq, rows, baseline, old_basis):
     """Discount useful solar generation at the PV bus exactly once.
 
@@ -32,31 +45,38 @@ def calculate(p, z, annual, boq, rows, baseline, old_basis):
             retained[key] = split['retained'][key] / reference[key]
     basis = sum(assets[k] for k in SOLAR)
     cost = 0. if baseline else basis
+    split_repairs = None
     if independent:
-        direct_om = 0.
+        direct_om = []
     elif s['om_mode'] == 'Component percentages':
-        direct_om = sum(assets[k] * components[k]['om'] / 100 for k in SOLAR)
+        direct_om = [(k, assets[k] * components[k]['om'] / 100) for k in SOLAR]
     else:
         # Payroll and billing are shared or commercial costs. Only monitoring
         # and repairs attributable to PV / BESS are direct production costs.
         pv = split['total']['pv']
         monitoring = s['monitoring_fixed'] if pv < s['monitoring_threshold'] else pv * s['monitoring_per_kw']
-        direct_om = monitoring + basis * s['repairs_pct'] / 100
+        direct_om = [('pv', monitoring + basis * s['repairs_pct'] / 100)]
+        split_repairs = [('pv', monitoring)] + [(k, assets[k] * s['repairs_pct'] / 100) for k in SOLAR]
     for y, flow in zip(p['years'], rows):
         n = y['year']
-        om = direct_om
-        renewal = residual = 0.
+        maintenance = direct_om
+        if split_repairs and any('om_factor_'+k in y for k in SOLAR):
+            maintenance = split_repairs
+        renewals, old_om, old_renewals = [], [], []
+        residual = 0.
         if not independent:
             for k in SOLAR:
                 c = components[k]
                 if c['replacement_year'] == n:
-                    renewal += assets[k] * c['replacement_pct'] / 100
+                    renewals.append((k, assets[k] * c['replacement_pct'] / 100))
                 if n == s['life']:
                     residual += assets[k] * c['residual'] / 100
         for key, fraction in retained.items():
-            maintenance, replacement, credit = existing_assets.lifecycle(p, key, n, old_basis)
-            om += maintenance * fraction
-            renewal += replacement * fraction
+            upkeep, replacement, credit = existing_assets.lifecycle(p, key, n, old_basis)
+            old_om.append((key, upkeep * fraction))
+            old_renewals.append((key, replacement * fraction))
             residual += credit * fraction
-        cost += (om * y['om_factor'] + renewal * y['replacement_factor'] - residual) * flow['factor']
+        om = factored(y, 'om_factor', maintenance, old_om)
+        renewal = factored(y, 'replacement_factor', renewals, old_renewals)
+        cost += (om + renewal - residual) * flow['factor']
     return cost / energy

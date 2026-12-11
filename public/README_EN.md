@@ -60,6 +60,12 @@ Navigation groups the work into Project & goals, Demand & users, Energy system, 
 
 In Annual assumptions, one value applies to all years by default. `Set values by year` opens individual values for that parameter only. Imported annual differences stay intact. Turning customization off explicitly applies the Year 1 value to all years.
 
+### O&M and replacements by component
+
+Open **Demand & users → Annual assumptions → Financial assumptions**. In **O&M and replacement factors**, blank cells follow the **Default** row. A component value replaces the default. Use **1.03** for a 3% increase over the base cost or **0** to remove that cost. Select **By year** to vary one component’s factors over time and **Use defaults** to reset both. Replacements apply only in scheduled years.
+
+The project and BAU apply the same factors to their respective costs. In **ADV itemized**, monitoring follows the PV factor and repairs follow each component’s cost share. Payroll, billing and unallocated repairs use **Default**. Initial CAPEX stays unchanged. Existing projects keep their previous factors.
+
 ## General scenarios and sensitivity
 
 Every scenario has a name, enabled flag, budget/outage controls and a list of variable/value changes from the base project. Unspecified values are inherited. Supported changes cover operating rules, tariffs, reliability targets, component sizes/ranges/grants/O&M, BoQ prices and quantities, GA settings, and annual users/profiles/economic values. Each enabled scenario is evaluated independently using its resolved input set; BAU is recomputed consistently for that set.

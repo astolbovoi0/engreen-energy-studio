@@ -12,7 +12,8 @@ from openpyxl.utils import get_column_letter as L
 from openpyxl.worksheet.datavalidation import DataValidation
 from openpyxl.worksheet.pagebreak import Break
 from model import KEYS,YEAR_KEYS,SUBTOTALS
-from project_io import schema,PROFILE_FIELDS,COMP_FIELDS,CASE_FIELDS,CAPEX_FIELDS
+from project_io import (schema,PROFILE_FIELDS,COMP_FIELDS,CASE_FIELDS,CAPEX_FIELDS,
+                        FACTOR_COLUMNS,FACTOR_TITLE,factor_label,factor_base)
 import system_config,investment,sizing_search,existing_assets,currency_inputs
 
 BLUE='DCEAF7';GREEN='DDEEDB';YELLOW='FFF1B8'
@@ -92,6 +93,30 @@ def write_capex_inputs(w,p):
     ws.page_setup.fitToHeight=0
     ws.print_title_rows='1:4'
 
+
+def has_component_factors(p):
+    return any(key in year for year in p['years'] for key in FACTOR_COLUMNS)
+
+def write_component_factors(ws,p):
+    if not has_component_factors(p):return
+    ws['AA5']=FACTOR_TITLE
+    ws['AA5'].font=Font(bold=True,color='163B58')
+    ws['AB5']='Green values replace the annual factor. Blue cells follow columns U and V. Clear a value to use the annual factor. A zero suppresses that cost.'
+    ws.merge_cells('AB5:AJ5')
+    positive=DataValidation(type='decimal',operator='greaterThanOrEqual',formula1=0,allow_blank=True)
+    positive.showErrorMessage=True
+    positive.error='Enter a multiplier of zero or more, or clear it to use the annual factor.'
+    ws.add_data_validation(positive)
+    positive.add(f'AA7:AJ{6+len(p["years"])}')
+    for key,col in FACTOR_COLUMNS.items():
+        label=ws.cell(6,col,factor_label(key))
+        label._style=copy.copy(ws['U6']._style)
+        label.alignment=Alignment(wrap_text=True,vertical='center')
+        ws.column_dimensions[L(col)].width=26
+        for i,y in enumerate(p['years'],7):
+            cell=ws.cell(i,col,y.get(key,'='+factor_base(key,i)))
+            cell.fill=PatternFill('solid',fgColor=GREEN if key in y else BLUE)
+            cell.number_format='0.00##'
 
 def fill_inputs(w,p):
     write_capex_inputs(w,p)
@@ -173,6 +198,7 @@ def fill_inputs(w,p):
     w['BAU']['B15']=p.get('bau_initial_capex',0)
     for i,y in enumerate(p['years'],7):
         for j,k in enumerate(YEAR_KEYS,1):w['Years'].cell(i,j,y[k])
+    write_component_factors(w['Years'],p)
     for i,row in enumerate(p['profiles'],7):
         row['_row']=i
         for j,k in enumerate(PROFILE_FIELDS,1):w['Profiles'].cell(i,j,row.get(k))
@@ -204,6 +230,7 @@ def scenario_input_refs(ws,p,name):
     for sheet,fields in schema()['groups'].items():
         for i,f in enumerate(fields,7):R[f[0]]=add(sheet,f'B{i}',f[2],setting_value(p,f[0]),f[3])
     previous=None;previous_demand=None
+    detailed=has_component_factors(p)
     for i,y in enumerate(p['years'],7):
         multiplier=1 if not previous else f'={previous}*(1-{R["pv_degradation_pct"]}/100)'
         previous=add('Years',f'Y{i}',f'Year {y["year"]} · PV output factor',multiplier)
@@ -211,6 +238,10 @@ def scenario_input_refs(ws,p,name):
         previous_demand=add('Years',f'Z{i}',f'Year {y["year"]} · demand factor',growth)
         add('Years',f'X{i}',f'Year {y["year"]} · retail price multiplier',y.get('revenue_multiplier',1))
         for j,k in enumerate(YEAR_KEYS,1):add('Years',f'{L(j)}{i}',f'Year {y["year"]} · {k}',y[k])
+        if detailed:
+            for key,col in FACTOR_COLUMNS.items():
+                value=y.get(key,'='+mapping[('Years',factor_base(key,i))])
+                add('Years',f'{L(col)}{i}',f'Year {y["year"]} · {factor_label(key)}',value,'×')
     for sheet,key in [('Components','components'),('BAU','bau_components')]:
         for i,k in enumerate(KEYS,7):
             for j,f in enumerate(COMP_FIELDS,1):
@@ -572,6 +603,7 @@ def business_plan(ws,start,p,size_refs,R,br,yranges,baseline=False,bau_npv=None,
     ws.cell(at(93),4,'='+local('D',87))
     for r,v in labels.items():ws.cell(at(r),2,v)
     ws.cell(at(35),4,0);ws.cell(at(36),4,'='+local('D',26));ws.cell(at(37),4,1);ws.cell(at(66),4,'=-'+local('D',31));ws.cell(at(67),4,'=-'+local('D',26));ws.cell(at(68),4,'='+local('D',66));ws.cell(at(69),4,'='+local('D',67))
+    detailed=has_component_factors(p)
     for y in p['years']:
         n=y['year'];c=L(n+4);prev=L(n+3);yr=n+6;first,last=yranges[n];af=er('I',first);dt=R['step'];S=lambda col:f'SUM(Energy!{col}{first}:{col}{last})';served=f'{S("AE")}*{dt}*{af}';load=f'{S("J")}*{dt}*{af}'
         def put(r,f):ws.cell(at(r),n+4,'='+f)
@@ -591,8 +623,32 @@ def business_plan(ws,start,p,size_refs,R,br,yranges,baseline=False,bau_npv=None,
             else:
                 put(47,f'IF({R["revenue_mode"]}="Retail and export",{local(c,74)}*Demand!J{totals}*Years!X{yr},0)')
                 put(51,f'IF({R["revenue_mode"]}="Retail and export",Demand!K{totals},0)')
-        component_om='+'.join(f'{assets[k]}*{comp}!F{i}/100' for i,k in enumerate(KEYS,7))
-        item_om=f'{R["watchmen"]}*{R["watchman_salary"]}+{R["technicians"]}*{R["technician_salary"]}+{R["linemen"]}*{R["lineman_salary"]}+IF({size_refs["pv"]}<{R["monitoring_threshold"]},{R["monitoring_fixed"]},{size_refs["pv"]}*{R["monitoring_per_kw"]})+{local("D",26)}*{R["repairs_pct"]}/100+SUM({local(c,47)}:{local(c,49)})*{R["billing_pct"]}/100'
+        # Legacy schedules use the annual multiplier once on the subtotal.
+        # With component entries, weight each new or retained asset separately.
+        def weighted(amount,kind,key):
+            if not detailed or kind=='residual':return amount
+            field=kind+'_factor_'+key
+            addr=f'Years!{L(FACTOR_COLUMNS[field])}{yr}'
+            return f'{amount}*IF({addr}="",Years!{factor_base(field,yr)},{addr})'
+        def combined(amount,column):
+            return amount if detailed else f'({amount})*Years!{column}{yr}'
+        def percentage_om(keys):
+            return '+'.join(weighted(f'{assets[k]}*{comp}!F{i}/100','om',k) for i,k in enumerate(keys,7))
+        def replacement_cost(keys):
+            if baseline and existing_assets.independent(p):return '0'
+            return '+'.join(weighted(f'IF({comp}!H{i}={n},{assets[k]}*{comp}!I{i}/100,0)','replacement',k) for i,k in enumerate(keys,7))
+        monitoring=weighted(f'IF({size_refs["pv"]}<{R["monitoring_threshold"]},{R["monitoring_fixed"]},{size_refs["pv"]}*{R["monitoring_per_kw"]})','om','pv')
+        shared=f'{R["watchmen"]}*{R["watchman_salary"]}+{R["technicians"]}*{R["technician_salary"]}+{R["linemen"]}*{R["lineman_salary"]}+SUM({local(c,47)}:{local(c,49)})*{R["billing_pct"]}/100'
+        gross=local('D',26)
+        if detailed:
+            # A declared BAU opening value can be lower than the asset bases.
+            # Scale only the allocated repairs, keeping the remainder at U.
+            basis=f'SUM({local("O",7)}:{local("O",11)})'
+            allocated='+'.join(weighted(assets[k],'om',k) for k in KEYS)
+            repair_base=f'MAX(0,{gross}-{basis})*Years!U{yr}+IF({gross}<{basis},{gross}/{basis},1)*({allocated})'
+            shared=f'({shared})*Years!U{yr}'
+        else:repair_base=gross
+        item_om=f'{shared}+{monitoring}+({repair_base})*{R["repairs_pct"]}/100'
         old_keys=[k for k in KEYS if system_config.selected(p,k,'bau_components')] if baseline and existing_assets.independent(p) else [k for k in KEYS if system_config.selected(p,k,'bau_components')] if not baseline and existing_assets.enabled(p) else []
         extra={kind:[] for kind in ['om','replacement','residual']}
         for key in old_keys:
@@ -604,27 +660,26 @@ def business_plan(ws,start,p,size_refs,R,br,yranges,baseline=False,bau_npv=None,
             else:
                 asset=(existing_refs or {})[key];extra['om'].append(f'({asset})*BAU!F{i}/100*({fraction})');extra['replacement'].append(f'IF(BAU!H{i}={n},({asset})*BAU!I{i}/100*({fraction}),0)');extra['residual'].append(f'({asset})*BAU!J{i}/100*({fraction})')
         solar_keys=KEYS[:3]
-        def carried(kind):
-            return '+'.join(x for k,x in zip(old_keys,extra[kind]) if k in solar_keys) or '0'
+        def carried(kind,keys):
+            return '+'.join(weighted(x,kind,k) for k,x in zip(old_keys,extra[kind]) if k in keys) or '0'
         explicit=baseline and existing_assets.independent(p)
-        solar_om='+'.join(f'{assets[k]}*{comp}!F{i}/100' for i,k in enumerate(solar_keys,7))
-        monitoring=f'IF({size_refs["pv"]}<{R["monitoring_threshold"]},{R["monitoring_fixed"]},{size_refs["pv"]}*{R["monitoring_per_kw"]})'
-        repairs=f'SUM({local("O",7)}:{local("O",9)})*{R["repairs_pct"]}/100'
-        solar_base='0' if explicit else f'IF({R["om_mode"]}="Component percentages",{solar_om},{monitoring}+{repairs})'
-        solar_renew='0' if explicit else '+'.join(f'IF({comp}!H{i}={n},{assets[k]}*{comp}!I{i}/100,0)' for i,k in enumerate(solar_keys,7))
+        solar_basis='+'.join(weighted(assets[k],'om',k) for k in solar_keys)
+        repairs=f'({solar_basis})*{R["repairs_pct"]}/100'
+        solar_base='0' if explicit else f'IF({R["om_mode"]}="Component percentages",{percentage_om(solar_keys)},{monitoring}+{repairs})'
         solar_salvage='0' if explicit else '+'.join(f'{assets[k]}*{comp}!J{i}/100' for i,k in enumerate(solar_keys,7))
         put(88,f'{S("L")}*{dt}*{af}')
         put(89,f'{S("Q")}*{dt}*{af}')
-        put(90,f'({solar_base}+{carried("om")})*Years!U{yr}')
-        put(91,f'({solar_renew}+{carried("replacement")})*Years!V{yr}')
-        put(92,solar_salvage+'+'+carried('residual') if n==s['life'] else '0')
+        put(90,combined(solar_base+'+'+carried('om',solar_keys),'U'))
+        put(91,combined(replacement_cost(solar_keys)+'+'+carried('replacement',solar_keys),'V'))
+        put(92,solar_salvage+'+'+carried('residual',solar_keys) if n==s['life'] else '0')
         put(93,f'({local(c,90)}+{local(c,91)}-{local(c,92)})*{local(c,37)}')
         put(94,f'({local(c,88)}-{local(c,89)})*{local(c,37)}')
-        old_om='+'.join(extra['om']) or '0'
-        base_om='0' if baseline and existing_assets.independent(p) else f'IF({R["om_mode"]}="Component percentages",({component_om}),({item_om}))'
-        put(73,f'({base_om}+{old_om})*Years!U{yr}');put(56,f'SUM({local(c,71)}:{local(c,73)})');put(57,f'{local(c,54)}+{local(c,55)}-{local(c,56)}');put(58,f'{S("AQ")}*{af}')
-        old_rep='+'.join(extra['replacement']) or '0';old_res='+'.join(extra['residual']) or '0'
-        put(61,f'({old_rep}+'+'('+'+'.join(f'IF({comp}!H{i}={n},{assets[k]}*{comp}!I{i}/100,0)' for i,k in enumerate(KEYS,7))+f'))*Years!V{yr}');put(62,old_res+'+'+'+'.join(f'{assets[k]}*{comp}!J{i}/100' for i,k in enumerate(KEYS,7)) if n==s['life'] else '0');put(66,f'{local(c,57)}-{local(c,58)}-{local(c,61)}+{local(c,62)}');put(67,local(c,66));put(68,f'{local(prev,68)}+{local(c,66)}');put(69,f'{local(prev,69)}+{local(c,67)}');put(74,served);put(75,f'{local(c,74)}*{local(c,37)}');put(76,f'({local(c,56)}+{local(c,61)}-{local(c,62)})*{local(c,37)}');put(77,f'{local(c,66)}*{local(c,37)}')
+        base_om='0' if explicit else f'IF({R["om_mode"]}="Component percentages",({percentage_om(KEYS)}),({item_om}))'
+        put(73,combined(base_om+'+'+carried('om',KEYS),'U'))
+        put(56,f'SUM({local(c,71)}:{local(c,73)})');put(57,f'{local(c,54)}+{local(c,55)}-{local(c,56)}');put(58,f'{S("AQ")}*{af}')
+        put(61,combined(carried('replacement',KEYS)+'+'+replacement_cost(KEYS),'V'))
+        old_res=carried('residual',KEYS)
+        put(62,old_res+'+'+'+'.join(f'{assets[k]}*{comp}!J{i}/100' for i,k in enumerate(KEYS,7)) if n==s['life'] else '0');put(66,f'{local(c,57)}-{local(c,58)}-{local(c,61)}+{local(c,62)}');put(67,local(c,66));put(68,f'{local(prev,68)}+{local(c,66)}');put(69,f'{local(prev,69)}+{local(c,67)}');put(74,served);put(75,f'{local(c,74)}*{local(c,37)}');put(76,f'({local(c,56)}+{local(c,61)}-{local(c,62)})*{local(c,37)}');put(77,f'{local(c,66)}*{local(c,37)}')
     last=L(s['life']+4)
     kpis={4:('Absolute IRR full CAPEX (detail)',f'IFERROR(IRR({local("D",67)}:{local(last,67)}),"n.a.")'),5:('Absolute IRR net investment (detail)',f'IFERROR(IRR({local("D",66)}:{local(last,66)}),"n.a.")'),6:('Absolute NPV',f'-{local("D",31)}+SUM({local("E",77)}:{local(last,77)})'),8:('Cost per design connection',f'IF({R["connections"]}=0,"n.a.",{local("D",31)}/{R["connections"]})')}
     solar_output=f'SUM({local("E",94)}:{local(last,94)})'

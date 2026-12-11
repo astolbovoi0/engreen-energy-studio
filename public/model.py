@@ -13,6 +13,8 @@ from progress import Progress,sizes_text
 from datetime import datetime, timedelta
 
 KEYS=['pv','battery','power','diesel','grid']
+# These optional overrides must not shift the positional fields in older files.
+COMPONENT_FACTOR_KEYS=[field+'_'+key for field in ('om_factor','replacement_factor') for key in KEYS]
 YEAR_KEYS=['year','profile','households','businesses','anchors','hh_share','business_share','anchor_share','discount','grid_factor','export_factor','diesel_price','diesel_yield','hh_tariff','business_tariff','anchor_tariff','hh_fee','business_fee','anchor_fee','capacity_revenue','om_factor','replacement_factor','unserved_factor']
 SUBTOTALS={17:[15,16],29:list(range(21,29))+[30],38:list(range(33,38)),46:[43,44],60:list(range(50,60)),70:list(range(64,70)),78:[75,76,77],83:[81,82],91:list(range(86,91))}
 OPERATING_DEFAULTS={'initial_soc_mode':'Fixed percentage','annual_state_mode':'Continuous','reserve_design_enforced':False,'reserve_extra_power_kW':0,'reserve_coverage_pct':100}
@@ -184,6 +186,8 @@ def validate(p):
         if y['profile'] not in grouped:raise ValueError(f'Year {i}: profile {y["profile"]!r} not found.')
         for k in YEAR_KEYS:
             if k not in ['year','profile']:y[k]=numeric(y[k],f'Year {i}: {k}',-99.9 if k=='discount' else 0)
+        for k in COMPONENT_FACTOR_KEYS:
+            if k in y:y[k]=numeric(y[k],f'Year {i}: {k}')
         if system_config.enabled(p,'demand_categories') and not customer_plan.active(p) and abs(y['hh_share']+y['business_share']+y['anchor_share']-100)>1e-6:raise ValueError(f'Year {i}: category shares must add to 100%.')
         for k,share in [('households','hh_share'),('businesses','business_share'),('anchors','anchor_share')]:
             if y[k]==0 and y[share]>0:raise ValueError(f'Year {i}: positive energy share with zero {k}.')
@@ -505,28 +509,47 @@ def _representative_finance(projection,z,anchor,b,baseline=False):
     return _financial_schedule(projection,z,[anchor]*len(projection['years']),b,baseline)
 
 
+def _itemized_om(s,year,assets,gross,pv,retail):
+    """Only monitoring and asset-related repairs have a component basis."""
+    payroll=s['watchmen']*s['watchman_salary']+s['technicians']*s['technician_salary']+s['linemen']*s['lineman_salary']
+    monitoring=s['monitoring_fixed'] if pv<s['monitoring_threshold'] else pv*s['monitoring_per_kw']
+    billing=retail*s['billing_pct']/100
+    common=year['om_factor']
+    if not any('om_factor_'+k in year for k in KEYS):
+        return (payroll+monitoring+gross*s['repairs_pct']/100+billing)*common
+    # BAU opening cost may be below the component valuations. Prorate
+    # its repair basis instead of subtracting a negative shared amount.
+    assigned=sum(assets.values())
+    share=gross/assigned if gross<assigned else 1.
+    weighted=lcoe.factored(year,'om_factor',list(assets.items()))
+    repairs=(weighted*share+max(0,gross-assigned)*common)*s['repairs_pct']/100
+    return (payroll+billing)*common+monitoring*year.get('om_factor_pv',common)+repairs
+
+
 def _financial_schedule(p,z,annual,b,baseline):
     s=p['settings'];comp=p['bau_components'] if baseline else p['components'];assets=b['assets'];gross=b['gross'];equity=b['equity'];df=1.;rows=[];costpv=gross;netcostpv=equity;energy_pv=0.;npv=-equity
     resolved=existing_assets.resolve(p,z,baseline);physical=resolved['total'];ref=existing_assets.reference(p)
     old_basis=b if baseline else existing_assets.zero_basis(p) if existing_assets.independent(p) else boq(p,sizes(p,'bau_components'),True) if any(resolved['retained'].values()) else existing_assets.zero_basis(p)
+    maintenance=[(k,assets[k]*comp[k]['om']/100) for k in KEYS]
     for y,a in zip(p['years'],annual):
         df/=1+y['discount']/100
         categories=customer_plan.sales(p,y,a['served'])
         retail=sum(row['retail'] for row in categories)
         fees=sum(row['connection_fees'] for row in categories)
         fuel=a['diesel']/y['diesel_yield'];dieselcost=fuel*y['diesel_price'];uns=a['unserved']*s['unserved_cost']*y['unserved_factor']
-        if s['om_mode']=='Component percentages':om=sum(assets[k]*comp[k]['om']/100 for k in KEYS)*y['om_factor']
-        else:
-            monitoring=s['monitoring_fixed'] if physical['pv']<s['monitoring_threshold'] else physical['pv']*s['monitoring_per_kw']
-            om=(s['watchmen']*s['watchman_salary']+s['technicians']*s['technician_salary']+s['linemen']*s['lineman_salary']+monitoring+gross*s['repairs_pct']/100+retail*s['billing_pct']/100)*y['om_factor']
-        replacement=sum(assets[k]*comp[k]['replacement_pct']/100 for k in KEYS if comp[k]['replacement_year']==y['year'])*y['replacement_factor']
+        if s['om_mode']=='Component percentages':om=lcoe.factored(y,'om_factor',maintenance)
+        else:om=_itemized_om(s,y,assets,gross,physical['pv'],retail)
+        renewal=[(k,assets[k]*comp[k]['replacement_pct']/100) for k in KEYS if comp[k]['replacement_year']==y['year']]
+        replacement=lcoe.factored(y,'replacement_factor',renewal)
         residual=sum(assets[k]*comp[k]['residual']/100 for k in KEYS) if y['year']==s['life'] else 0.
         if baseline and existing_assets.independent(p):om=replacement=residual=0.
         old_keys=[k for k in KEYS if system_config.selected(p,k,'bau_components')] if baseline and existing_assets.independent(p) else [k for k in KEYS if resolved['retained'][k]>0] if not baseline else []
         for key in old_keys:
             old_om,old_replacement,old_residual=existing_assets.lifecycle(p,key,y['year'],old_basis)
             fraction=1. if baseline else resolved['retained'][key]/ref[key] if ref[key]>0 else 0.
-            om+=old_om*y['om_factor']*fraction;replacement+=old_replacement*y['replacement_factor']*fraction;residual+=old_residual*fraction
+            om+=old_om*y.get('om_factor_'+key,y['om_factor'])*fraction
+            replacement+=old_replacement*y.get('replacement_factor_'+key,y['replacement_factor'])*fraction
+            residual+=old_residual*fraction
         revenue=retail+fees+a['export_revenue']+y['capacity_revenue'];opex=a['grid_cost']+dieselcost+om;cash=revenue-opex-uns-replacement+residual
         costpv+=(opex+replacement-residual)*df;netcostpv+=(opex+replacement-residual)*df;energy_pv+=a['served']*df;npv+=cash*df
         rows.append(dict(year=y['year'],discount=y['discount'],factor=df,categories=categories,revenue_multiplier=y.get("revenue_multiplier",1),retail=retail,connection_fees=fees,export_revenue=a['export_revenue'],capacity_revenue=y['capacity_revenue'],revenue=revenue,grid_cost=a['grid_cost'],diesel_cost=dieselcost,fuel_litres=fuel,om=om,opex=opex,unserved_cost=uns,replacement=replacement,residual=residual,cash=cash,discounted_cash=cash*df,discounted_energy=a['served']*df,discounted_cost=(opex+replacement-residual)*df,emissions=a['grid']*s['grid_emissions']+fuel*s['diesel_emissions']))
@@ -689,7 +712,7 @@ def scenario_project(base,case):
             p[parts[0]][parts[1]][parts[2]]=truth(value) if parts[2]=='optimize' else numeric(value,target)
         elif len(parts)==2 and parts[0]=='boq_rates' and parts[1] in p['boq_rates'] and parts[1] not in ['75','76']:
             p['boq_rates'][parts[1]]=numeric(value,target)
-        elif len(parts)==3 and parts[0]=='years' and parts[2] in YEAR_KEYS+['revenue_multiplier'] and parts[2]!='year':
+        elif len(parts)==3 and parts[0]=='years' and parts[2] in YEAR_KEYS+COMPONENT_FACTOR_KEYS+['revenue_multiplier'] and parts[2]!='year':
             match=[y for y in p['years'] if parts[1]=='*' or str(y['year'])==parts[1]]
             if not match:raise ValueError(f'{target}: year is outside the economic horizon.')
             for y in match:y[parts[2]]=str(value) if parts[2]=='profile' else numeric(value,target,-99.9 if parts[2]=='discount' else 0)

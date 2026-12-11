@@ -60,6 +60,12 @@ La navigazione è divisa in Project & goals, Demand & users, Energy system, Cost
 
 Annual assumptions richiede un solo valore per tutto l'orizzonte. Attivando Set values by year per un parametro compaiono i valori dei singoli anni. Eventuali differenze di un progetto importato vengono mantenute. Disattivare l'opzione significa applicare il valore del primo anno a tutti gli anni.
 
+### O&M e sostituzioni per componente
+
+Apri **Demand & users → Annual assumptions → Financial assumptions**. Nella tabella **O&M and replacement factors**, una casella vuota usa il valore della riga **Default**. Un valore specifico lo sostituisce. Con **1,03** aumenti il costo base del 3%, con **0** lo azzeri. Usa **By year** per variare i fattori di un componente nel tempo e **Use defaults** per ripristinarli entrambi. Le sostituzioni incidono solo negli anni previsti.
+
+Progetto e BAU applicano gli stessi fattori ai rispettivi costi. In **ADV itemized** il monitoraggio segue il fattore FV e le riparazioni seguono la quota di costo di ciascun componente. Personale, fatturazione e riparazioni non attribuite usano **Default**. Il CAPEX iniziale resta invariato. I progetti esistenti mantengono i fattori già impostati.
+
 ## Scenari generali e sensitivity
 
 Ogni scenario ha un nome, limiti budget/blackout e un elenco di variabili da cambiare rispetto al progetto base. I valori non indicati sono ereditati. Si possono cambiare insieme regole operative, riserva, prezzi, taglie/range/grant/O&M dei componenti, voci BoQ, impostazioni GA e parametri annuali di utenti, profili ed economia.

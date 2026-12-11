@@ -99,6 +99,12 @@ In **Optimize** la ricerca confronta le taglie sul solo anno 5, o sull’ultimo 
 - In **Project setup** attiva **Prepare a detailed BoQ for CAPEX**. In **Costs & funding → Bill of quantities** compila i prezzi per sezione e verifica il CAPEX progressivo. Un prezzo mancante resta in sospeso. Nella ricerca delle taglie i costi di anteprima si riferiscono ai limiti selezionati. Il preventivo finale usa le taglie del risultato.
 - Imposta il WACC annuo in **Financial assumptions**. Il PBP attualizzato è il primo fine anno con flusso finanziario cumulato attualizzato rispetto al BAU pari o superiore a zero, quando esiste un esborso incrementale iniziale. Il VAN economico comprende anche il valore assegnato all’energia non servita.
 
+## O&M e sostituzioni per componente
+
+Apri **Demand & users → Annual assumptions → Financial assumptions**. Nella tabella **O&M and replacement factors**, una casella vuota usa il valore della riga **Default**. Un valore specifico lo sostituisce. Con **1,03** aumenti il costo base del 3%, con **0** lo azzeri. Usa **By year** per variare i fattori di un componente nel tempo e **Use defaults** per ripristinarli entrambi. Le sostituzioni incidono solo negli anni previsti.
+
+Progetto e BAU applicano gli stessi fattori ai rispettivi costi. In **ADV itemized** il monitoraggio segue il fattore FV e le riparazioni seguono la quota di costo di ciascun componente. Personale, fatturazione e riparazioni non attribuite usano **Default**. Il CAPEX iniziale resta invariato. I progetti esistenti mantengono i fattori già impostati.
+
 ## Comporre il CAPEX
 
 In **Project setup** lascia disattivata l’opzione **Prepare a detailed BoQ for CAPEX**. Apri **Costs & funding → Investment costs** e usa **Add cost item** per inserire ogni voce. Il **CAPEX lordo** è la somma dei costi base e delle righe attive. Per comporlo interamente da zero, imposta a zero i prezzi base. Togli la spunta a **Use** per escludere una voce conservandone i dati.

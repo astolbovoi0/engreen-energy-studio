@@ -3,7 +3,7 @@ import base64, copy, csv, hashlib, io, json, math, re, urllib.request, urllib.pa
 from pathlib import Path
 from datetime import datetime,timedelta,timezone
 import openpyxl
-from model import YEAR_KEYS,KEYS,truth,numeric
+from model import YEAR_KEYS,KEYS,COMPONENT_FACTOR_KEYS,truth,numeric
 
 # Column names are suggestions only: the import preview shows every mapping.
 IMPORT_ALIASES={
@@ -23,6 +23,35 @@ PROFILE_FIELDS=['profile','timestamp','load_kW','load_kWh','pv_capacity_factor',
 COMP_FIELDS=['key','fixed','min','max','optimize','om','grant','replacement_year','replacement_pct','residual']
 CAPEX_FIELDS=['label','component','basis','quantity','rate','enabled','id']
 CASE_FIELDS=['enabled','name','budget_mode','pv_budget','bess_budget','total_budget','outage_hours']
+
+# A:W are positional legacy fields, X:Z are used by demand.write_study.
+# Only explicit component entries belong in the input JSON. The blue Excel
+# links follow the common factor for that year, even if it is edited later.
+FACTOR_TITLE='Component multipliers'
+FACTOR_COLUMNS={key:col for col,key in enumerate(COMPONENT_FACTOR_KEYS,27)}
+def factor_label(key):
+    measure,asset=key.rsplit('_',1)
+    label={'pv':'PV','battery':'BESS energy','power':'BESS power (PCS)','diesel':'Diesel','grid':'Grid'}[asset]
+    return label+(' · O&M factor' if measure=='om_factor' else ' · replacement factor')
+
+def factor_base(key,row):
+    return ('U' if key.startswith('om_') else 'V')+str(row)
+
+def read_years(ws):
+    detailed=ws['AA5'].value==FACTOR_TITLE
+    if detailed and any(ws.cell(6,col).value!=factor_label(key) for key,col in FACTOR_COLUMNS.items()):
+        raise ValueError('Years sheet has unrecognized component multipliers. Restore the column headings and order in AA:AJ.')
+    years=[]
+    for cells in ws.iter_rows(min_row=7,max_col=len(YEAR_KEYS)):
+        if cells[0].value is None:continue
+        year={k:c.value for k,c in zip(YEAR_KEYS,cells)}
+        if detailed:
+            for key,col in FACTOR_COLUMNS.items():
+                cell=ws.cell(cells[0].row,col)
+                if cell.value in (None,'','='+factor_base(key,cell.row)):continue
+                year[key]=numeric(cell.value,'Years!'+cell.coordinate+' '+factor_label(key))
+        years.append(year)
+    return years
 
 def schema():return json.loads(Path(__file__).with_name('schema.json').read_text(encoding='utf-8'))
 def new_project():
@@ -101,7 +130,7 @@ def read_workbook(path):
             a=[c.value for c in row];p[key][a[0]]=dict(zip(COMP_FIELDS,a))
     if 'retain_bau_sizes' not in seen_settings:p['settings']['retain_bau_sizes']=p['settings'].get('retain_bau_pv',False) is True
     p['bau_initial_capex']=w['BAU']['B15'].value
-    p['years']=[dict(zip(YEAR_KEYS,[c.value for c in row])) for row in w['Years'].iter_rows(min_row=7,max_col=len(YEAR_KEYS)) if row[0].value is not None]
+    p['years']=read_years(w['Years'])
     import demand
     demand.read_study(w,p)
     p['scenarios']=[dict(zip(CASE_FIELDS,[c.value for c in row])) for row in w['Scenarios'].iter_rows(min_row=7,max_col=len(CASE_FIELDS)) if row[0].value is not None]

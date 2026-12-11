@@ -1,3 +1,4 @@
+import {factorNames} from './component-factors.ts';
 import {capexIssues} from './capex-lines.ts';
 import {estimateBlockers,badStart} from './dispatch-policy.ts';
 import {capacityPowerMode,capacityCRate,inactiveProjectPowerTarget,usesProjectCRate} from './bau-configuration.ts';
@@ -238,6 +239,12 @@ export function issuesFor(p:D,page:string,spec:D,sections:D):Issue[] {
     p.years.forEach((y:D,i:number)=>{
       for(const k of Object.keys(y).filter(k=>k!=='year')){
         if(!yearEnabled(p,k))continue;
+        const factorLabel=factorNames.get(k);
+        if(factorLabel||k==='om_factor'||k==='replacement_factor'){
+          if(typeof y[k]!=='number'||!valid(y[k]))add('years.'+i+'.'+k,factorLabel||(k==='om_factor'?'Default O&M factor':'Default replacement factor'),
+            'Year '+(i+1)+': enter a non-negative multiplier.'+(factorLabel?' Clear the value to use the default.':''),{yearGroup:'Financial assumptions'});
+          continue;
+        }
         if(k==='revenue_multiplier'){
           if(y[k]!==undefined&&(typeof y[k]!=='number'||!valid(y[k])))add('years.'+i+'.'+k,'Revenue multiplier','Year '+(i+1)+': use 1 for an unchanged tariff or a non-negative multiplier.',{yearGroup:'Prices and revenues'});
           continue;
@@ -253,7 +260,7 @@ export function issuesFor(p:D,page:string,spec:D,sections:D):Issue[] {
           if(!p.demand_plan&&!valid(y[k]))categoryIssue('Review '+k.replaceAll('_',' ')+' for year '+(i+1)+'. Enter a value or use 0 for none.');
           continue;
         }
-        const group=['discount','om_factor','replacement_factor','unserved_factor'].includes(k)?'Financial assumptions':'Prices and revenues';
+        const group=['discount','unserved_factor'].includes(k)?'Financial assumptions':'Prices and revenues';
         if(!valid(y[k],k==='discount'?-99.9:0))add('years.'+i+'.'+k,k.replaceAll('_',' '),`Year ${i+1}: enter a valid value. Zero must be explicit.`,{yearGroup:group});
       }
       if(categories&&!p.demand_plan){

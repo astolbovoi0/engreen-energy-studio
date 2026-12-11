@@ -163,6 +163,10 @@ def _categories(run):
     return list(zip(*data))
 
 
+def _component_factors(years, base):
+    return any(base+'_'+key in year for year in years for key in ASSETS)
+
+
 def _inputs(t, run, groups, links, fix, refs):
     p = run['inputs']
     settings, years = p['settings'],p['years']
@@ -198,6 +202,15 @@ def _inputs(t, run, groups, links, fix, refs):
         t.row('ens_price','Base value of unserved energy',currency+'/kWh',zero=settings['unserved_cost'],fmt=PRICE,source=True)
         t.row('unserved_rate','Unit value of unserved energy',currency+'/kWh',
               lambda n: f'={t.ref("ens_price")}*{t.ref("unserved_factor",n)}',fmt=PRICE)
+        for base, label in [('om_factor','O&M'), ('replacement_factor','Replacement')]:
+            if not _component_factors(years,base):
+                continue
+            t.band(label+' multipliers by component')
+            t.note('Blue values set the multiplier for this component and year. Formula cells follow the common multiplier above. Zero removes the cost for that year.')
+            for key, name in ASSETS.items():
+                field=base+'_'+key
+                t.row(field,name+' · '+label+' multiplier','×',
+                      lambda n: years[n-1].get(field,'='+t.ref(base,n)),fmt=FACTOR,source=True)
     plan = p.get('demand_plan') or {}
     counts = plan.get('basis')=='Users'
     weighted = groups and not refs and plan.get('basis')=='kWh'
@@ -353,12 +366,75 @@ def _capital(ws, run, investment=None):
     line(42,['Annual O&M before indexation','=C40+C41','=D40' if bau else None],total=True)
     line(43,['Residual value','=SUM(L3:L5)+SUM(M14:M16)' if bau and existing_assets.enabled(p) else '=SUM(L3:L5)',
              '=SUM(J14:J16)' if bau else None],total=True)
+    if itemized and _component_factors(p['years'],'om_factor'):
+        # The opening BAU amount can be less than the value of the assets.
+        # Allocate repairs up to gross CAPEX and keep any excess CAPEX shared.
+        use_bau=bau and not explicit
+        line(44,['Repairs allocation','Project','BAU' if use_bau else ''],True)
+        line(45,['Allocated asset basis','=SUM(C3:C7)','=SUM(C14:C18)' if use_bau else None])
+        line(46,['Unallocated CAPEX','=MAX(0,C9-C45)','=MAX(0,C11-D45)' if use_bau else None])
+        line(47,['Share of asset basis for repairs','=IF(C45>C9,C9/C45,1)','=IF(D45>C11,C11/D45,1)' if use_bau else None])
+        line(48,['Repairs on unallocated CAPEX','=C46*C33','=D46*C33' if use_bau else None])
+        ws['C47'].number_format=ws['D47'].number_format=RATE
     ws.print_area=f'B1:M{ws.max_row}'
     return link
 
 
+def _component_total(d, side, group, n, solar=False):
+    # PV, BESS and PCS occupy the first three rows of each component block.
+    start=d.ref((side,group,'pv'),n)
+    end=d.ref((side,group,'power' if solar else 'grid'),n)
+    return f'SUM({start}:{end})'
+
+
+def _component_om(d,t,assets,side,money,itemized,retained):
+    """Create the annual O&M breakdown and return direct solar O&M for LCOE."""
+    baseline=side=='bau'
+    column='D' if baseline else 'C'
+    def ref(key,n):
+        return d.ref((side,key),n)
+    def row(key,label,values,**kw):
+        d.row((side,key),label,money,values,**kw)
+    def total(group,n,solar=False):
+        return _component_total(d,side,group,n,solar)
+    def block(group,label,basis):
+        for i,(key,name) in enumerate(ASSETS.items()):
+            cost=basis(i)
+            d.row((side,group,key),name+' · '+label,money,
+                  lambda n: '='+cost+'*'+t.link('om_factor_'+key,n))
+    if not itemized:
+        def base(i):
+            direct=assets('E'+str(i+14) if baseline else 'G'+str(i+3))
+            return '('+direct+'+'+assets('L'+str(i+14))+')' if retained else direct
+        block('maintenance','O&M',base)
+        row('om','Operations and maintenance',lambda n:'='+total('maintenance',n),total=True)
+        return lambda n:'='+total('maintenance',n,True)
+
+    block('repairs','repairs on asset basis',lambda i:assets('C'+str(i+(14 if baseline else 3)))+'*'+assets('C33'))
+    row('allocated_repairs','Repairs allocated to components',
+        lambda n:'='+total('repairs',n)+'*'+assets(column+'47'))
+    row('monitoring','PV monitoring',lambda n:'='+assets(column+'32')+'*'+t.link('om_factor_pv',n))
+    row('shared','Payroll, billing and other repairs',lambda n:
+        '=('+assets('E25')+'+'+ref('billing',n)+'+'+assets(column+'48')+')*'+t.link('om_factor',n))
+    if retained:
+        block('retained','retained O&M',lambda i:assets('L'+str(i+14)))
+    def maintenance(n,solar=False):
+        # Solar production costs use the full direct asset basis even if the
+        # unallocated opening BAU investment is zero.
+        terms=[ref('monitoring',n)]
+        if solar:
+            terms.append(total('repairs',n,True))
+        else:
+            terms.extend([ref('allocated_repairs',n),ref('shared',n)])
+        if retained:
+            terms.append(total('retained',n,solar))
+        return '='+'+'.join(terms)
+    row('om','Operations and maintenance',maintenance,total=True)
+    return lambda n:maintenance(n,True)
+
+
 def _lifecycle(d, t, run, assets, side):
-    """Calculate replacements before applying the single annual multiplier."""
+    """Calculate scheduled costs and apply each effective annual factor once."""
     p=run['inputs']
     s, bau = p['settings'], bool(run.get('bau'))
     money = s['base_currency']
@@ -380,8 +456,20 @@ def _lifecycle(d, t, run, assets, side):
             replacement('Existing '+name+' replacement','F'+str(i),'H'+str(i),None if baseline else 'K'+str(i))
     d.row((side,'replacement_base'),'Replacement costs before multiplier',money,
           lambda n: f'=SUM({col(n+4)}{first}:{col(n+4)}{last})')
-    d.row((side,'replacement'),'Replacement costs',money,
-          lambda n: f'={d.ref((side,"replacement_base"),n)}*{t.link("replacement_factor",n)}',total=True)
+    if _component_factors(p['years'],'replacement_factor'):
+        for key,name in ASSETS.items():
+            def indexed(n):
+                amounts=[]
+                if not baseline:
+                    amounts.append(d.ref((side,'New '+name+' replacement'),n))
+                if baseline or retained:
+                    amounts.append(d.ref((side,'Existing '+name+' replacement'),n))
+                return '=('+'+'.join(amounts)+')*'+t.link('replacement_factor_'+key,n)
+            d.row((side,'renewal',key),name+' · replacement after multiplier',money,indexed)
+        annual_replacement=lambda n:'='+_component_total(d,side,'renewal',n)
+    else:
+        annual_replacement=lambda n:f'={d.ref((side,"replacement_base"),n)}*{t.link("replacement_factor",n)}'
+    d.row((side,'replacement'),'Replacement costs',money,annual_replacement,total=True)
     residual = assets('J19' if baseline else 'L9')
     if retained:
         residual+='+'+assets('M19')
@@ -394,6 +482,8 @@ def _lifecycle(d, t, run, assets, side):
     if retained:
         fixed+='+'+assets('L19')
     d.row((side,'fixed'),'O&M before billing and multiplier',money,lambda n:'='+fixed)
+    if _component_factors(p['years'],'om_factor'):
+        return _component_om(d,t,assets,side,money,(side,'billing') in d.rows,retained)
     def om(n):
         base=d.ref((side,'fixed'),n)
         if (side,'billing') in d.rows:
@@ -494,7 +584,7 @@ def _details(d, t, run, groups, side, assets, links, energy=None):
         row('litres','Fuel consumption',lambda n:f'={R("diesel",n)}/{t.link("diesel_yield",n)}','L')
         row('diesel_cost','Fuel expenditure',lambda n:f'={R("litres",n)}*{t.link("diesel_price",n)}')
         row('ens','Unserved energy valuation',lambda n:f'={R("unserved",n)}*{t.link("unserved_rate",n)}')
-        _lifecycle(d,t,run,assets,side)
+        solar_om=_lifecycle(d,t,run,assets,side)
     # The LCOE denominator stays at the PV production boundary. Storage
     # discharge (including diesel-charged energy) must never be added again.
     quantity('pv','PV generation',bp_row=88)
@@ -510,13 +600,15 @@ def _details(d, t, run, groups, side, assets, links, energy=None):
         row('solar_capex','New PV, BESS and PCS investment',zero='='+assets(solar_column+'39'))
         retained=not baseline and run.get('bau') and existing_assets.enabled(run['inputs'])
         residual=assets(solar_column+'43')
-        row('solar_om','Direct PV + BESS O&M',lambda n:'='+assets(solar_column+'42')+'*'+t.link('om_factor',n))
+        row('solar_om','Direct PV + BESS O&M',solar_om or (lambda n:'='+assets(solar_column+'42')+'*'+t.link('om_factor',n)))
         labels=[]
         for existing in [False,True]:
             if (existing and (baseline or retained)) or (not existing and not baseline):
                 labels.extend(('Existing ' if existing else 'New ')+name+' replacement'
                               for name in ('PV','BESS','PCS'))
         def renew(n):
+            if (side,'renewal','pv') in d.rows:
+                return '='+_component_total(d,side,'renewal',n,True)
             terms='+'.join(R(label,n) for label in labels)
             return '=(' + terms + ')*'+t.link('replacement_factor',n)
         row('solar_renew','PV + BESS replacements',renew)

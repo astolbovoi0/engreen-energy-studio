@@ -1,3 +1,4 @@
+import {factorRows,factorKey,factorKinds,factorLabels,effectiveFactor} from './component-factors.ts';
 import {inputCurrency} from './currency-inputs.ts';
 import {relevantSetting, type Issue} from './workflow.ts';
 import {componentSelected,targetEnabled, rateRequired, profileFields, resolveScenarioInputs} from './system-options.ts';
@@ -29,6 +30,12 @@ export function availableScenarioVariables(project:D,spec:D,sections:D,pageNames
   }
   for(const item of spec.boq_items)if(![75,76].includes(item.row)&&rateRequired(p,item.row))variables.push({target:'boq_rates.'+item.row,label:item.label,group:'Equipment prices',type:'number',base:p.boq_rates[item.row],reference:project.boq_rates[item.row],unit:inputCurrency(p,'boq_rates.'+item.row)+'/'+item.unit,scale:1});
   for(const key of yearKeys.filter(k=>k!=='year'))variables.push({target:'years.*.'+key,label:spec.year_columns[yearKeys.indexOf(key)],group:'Annual assumptions',type:key==='profile'?'text':'number',base:p.years[0][key],reference:project.years[0][key],unit:annualUnit(key,inputCurrency(p,'years.*.'+key)),scale:1,help:key==='profile'?'Choose a profile supplied under Shared inputs & profiles.':'Apply to every year or select one economic year.'});
+  for(const {id,label} of factorRows(p))for(const kind of factorKinds){
+    const key=factorKey(kind,id);
+    variables.push({target:'years.*.'+key,label:label+' · '+factorLabels[kind],group:'Annual assumptions',
+      type:'number',base:effectiveFactor(p.years[0],kind,id),reference:effectiveFactor(project.years[0],kind,id),
+      unit:'multiplier',scale:1,help:'Replace the default multiplier for this component in all years or a single year.'});
+  }
   variables.push({target:'years.*.revenue_multiplier',label:'Sales tariff multiplier',group:'Annual assumptions',type:'number',base:p.years[0].revenue_multiplier??1,reference:project.years[0].revenue_multiplier??1,unit:'multiplier',scale:1,help:'Apply to electricity sold to users, independently of grid costs and inflation.'});
   variables.push({target:'settings.pv_degradation_pct',label:'Annual PV degradation',group:'Operating rules',type:'number',base:p.settings.pv_degradation_pct??0,reference:project.settings.pv_degradation_pct??0,unit:'%',scale:1});
   if(componentSelected(p,'diesel')||componentSelected(p,'diesel','bau_components'))variables.push({target:'settings.diesel_min_start_pct',label:'Minimum load for diesel start (%)',group:'Operating rules',type:'number',base:p.settings.diesel_min_start_pct??0,reference:project.settings.diesel_min_start_pct??0,unit:'%',scale:1});
