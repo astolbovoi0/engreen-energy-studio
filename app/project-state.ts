@@ -15,7 +15,7 @@ export type LinkedChange = {
   source:D;
 };
 const componentKeys = ['pv','battery','power','diesel','grid'];
-const metadataKeys = new Set(['sources','accepted_defaults','annual_custom_fields','profile_patterns','analysis_workspace','linked_data','history','ui','saved_at','created_at','updated_at','state_binding','model_revision','update_history','calendar_history']);
+const metadataKeys = new Set(['boq_document','sources','accepted_defaults','annual_custom_fields','profile_patterns','analysis_workspace','linked_data','history','ui','saved_at','created_at','updated_at','state_binding','model_revision','update_history','calendar_history']);
 const pvgisKeys = ['latitude','longitude','tilt','azimuth','loss','weather_year','database','utc_offset','leap_day'];
 const labels:D = {latitude:'Latitude',longitude:'Longitude',tilt:'Panel tilt',azimuth:'Panel orientation',loss:'System losses',weather_year:'Weather year',database:'Weather database',utc_offset:'Local time offset',leap_day:'Leap-day rule',calendar:'Profile calendar',base:'Cost currency',target:'Report currency'};
 const copy = <T,>(value:T):T => structuredClone(value);

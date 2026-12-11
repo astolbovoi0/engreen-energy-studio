@@ -96,12 +96,12 @@ In **Optimize** la ricerca confronta le taglie sul solo anno 5, o sull’ultimo 
 - In modalità continua lo stato finale dell’anno 5 è lo stato iniziale dell’ultimo anno simulato. In presenza di crescita della domanda dopo il quinto anno, la crescita composta determina l’ultimo anno e i flussi intermedi restano stime lineari. Per verificare il servizio di ogni periodo, riserva a inizio blackout di rete, profili diversi dopo il quinto anno o un cambio di dispatch successivo, scegliere la simulazione di tutti gli anni.
 - In **Operating rules → Dispatch priority** trascina le fonti o usa i pulsanti per cambiare l’ordine in rete e durante il funzionamento del diesel. Il FV serve il carico per primo. Puoi bloccare l’ordine corrente del BAU prima di cambiare il progetto e impostare un secondo ordine da un anno a scelta. Il cambio programmato riguarda solo il progetto.
 - **Warnings** confronta alternative a parità di taglie e calendario. Puoi mantenere la strategia o salvare il caso corrente e ricalcolare una variante con taglie fisse dall’anno scelto. Se hai già impostato un cambio, il confronto riguarda solo la priorità iniziale.
-- In **Project setup** attiva **Prepare a detailed BoQ**. In **Costs & funding → Bill of quantities** compila i prezzi per sezione e verifica il CAPEX progressivo. Un prezzo mancante resta in sospeso. Nella ricerca delle taglie i costi di anteprima si riferiscono ai limiti selezionati. Il preventivo finale usa le taglie del risultato.
+- In **Project setup** attiva **Prepare a detailed BoQ for CAPEX**. In **Costs & funding → Bill of quantities** compila i prezzi per sezione e verifica il CAPEX progressivo. Un prezzo mancante resta in sospeso. Nella ricerca delle taglie i costi di anteprima si riferiscono ai limiti selezionati. Il preventivo finale usa le taglie del risultato.
 - Imposta il WACC annuo in **Financial assumptions**. Il PBP attualizzato è il primo fine anno con flusso finanziario cumulato attualizzato rispetto al BAU pari o superiore a zero, quando esiste un esborso incrementale iniziale. Il VAN economico comprende anche il valore assegnato all’energia non servita.
 
 ## Comporre il CAPEX
 
-In **Project setup** lascia disattivata l’opzione **Prepare a detailed BoQ**. Apri **Costs & funding → Investment costs** e usa **Add cost item** per inserire ogni voce. Il **CAPEX lordo** è la somma dei costi base e delle righe attive. Per comporlo interamente da zero, imposta a zero i prezzi base. Togli la spunta a **Use** per escludere una voce conservandone i dati.
+In **Project setup** lascia disattivata l’opzione **Prepare a detailed BoQ for CAPEX**. Apri **Costs & funding → Investment costs** e usa **Add cost item** per inserire ogni voce. Il **CAPEX lordo** è la somma dei costi base e delle righe attive. Per comporlo interamente da zero, imposta a zero i prezzi base. Togli la spunta a **Use** per escludere una voce conservandone i dati.
 
 - **Fixed** moltiplica quantità e prezzo. Per un importo unico lascia la quantità a 1.
 - **Per unit** moltiplica il prezzo per la nuova capacità del componente selezionato. Il calcolo si aggiorna per ogni taglia valutata.
@@ -123,6 +123,15 @@ I cambi degli input si inseriscono come **1 unità della valuta di origine = X u
 
 Cambiare una sigla di valuta mantiene i numeri inseriti: occorre quindi rivedere importi e cambi associati. I tassi sono assunzioni costanti per l'intero studio. La valuta dei risultati modifica gli importi monetari; energia, potenze, percentuali e IRR restano invariati.
 
+## BoQ facoltativa in due valute
+
+Apri **BoQ workbook** dal menu del progetto. La bozza si salva con il progetto. Prezzi e quantità sono indipendenti dal CAPEX e non modificano la simulazione.
+
+1. In **Details** verifica titolo e località. Scegli due valute diverse con codici di tre lettere. Inserisci un cambio positivo indicando quante unità della seconda valuta corrispondono a una della prima, ad esempio quanti ZAR per 1 EUR.
+2. Inserisci le quantità oppure usa **Copy equipment sizes** quando disponibile. Il pulsante copia le nuove taglie dal risultato selezionato o dai valori fissi disponibili, escludendo gli impianti esistenti mantenuti. Verifica FV (kW), batterie (kWh) e generatore (kVA). Puoi modificare separatamente le quantità di moduli, strutture e inverter.
+3. Compila le sezioni con i prezzi unitari nella valuta di riferimento. **Se non hai un costo, inserisci 0.** La voce resterà nel file. Se cambi valuta, reimposta il cambio e ricontrolla i prezzi già inseriti, che rimangono invariati.
+4. In **Review** verifica subtotali e totale nelle due valute e seleziona **Download BoQ Excel**. Le formule aggiornano i totali anche se modifichi quantità, prezzi o cambio in Excel.
+
 ## Salvataggi ed esportazioni
 
 **I progetti sono conservati nel browser utilizzato.** La bozza automatica e le versioni create con **Save a version** compaiono in **Open saved project**. Ogni nuovo accesso parte dalla home; il progetto viene riaperto quando lo scegli.
@@ -138,6 +147,7 @@ Per conservare una copia trasferibile o continuare su un altro dispositivo, usa 
 | **Energy only** | Flussi energetici e servizio di progetto e BAU, se presente. |
 | **Financial only** | Flussi di cassa e ipotesi finanziarie. Gli IRR riportano i risultati del motore e richiedono un nuovo calcolo dopo modifiche. |
 | **BoQ only** | Quantità, prezzi, subtotali e CAPEX. Con i costi preliminari diventa **CAPEX only**. |
+| **BoQ workbook in two currencies** | Computo separato con tutte le voci, anche a zero, e i totali affiancati nelle due valute. |
 | **Detailed Excel with interval formulas** | Confronto fra scenari e formule per intervallo quando tutti gli intervalli simulati sono disponibili in memoria e lo studio non usa stime. |
 | **Download dispatch Excel (.xlsx)** | Tutti gli intervalli del caso selezionato, organizzati per anno economico, con colonne numeriche, unità, filtri, impostazioni di stampa e guida ai campi. |
 

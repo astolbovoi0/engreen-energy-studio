@@ -179,10 +179,19 @@ Total and priority unserved-energy limits have independent enable checkboxes. Di
 
 ## Preliminary financial analysis or detailed BoQ
 
-Project setup has Prepare a detailed BoQ. New site projects start with this unchecked; existing studies retain their detailed cost method and original inputs. Preliminary component costs always calculate CAPEX, grants, NPV, LCOE, O&M, replacements, residual value and cash flows. Enter all-in installed costs per PV kWp, BESS kWh, separate PCS kW and diesel electrical kW, plus a lump sum for grid connection/distribution and optional other initial costs. Installation, taxes and logistics belong in these estimates; no detailed ADV prices, infrastructure quantities, power-factor conversion or extra item percentages are requested or added. Explicit zero is allowed; active missing costs remain errors. Separate and shared optimization budgets use these cost bases. BAU lifecycle assets use the same rate assumptions and its upfront investment is entered separately.
+Project setup has Prepare a detailed BoQ for CAPEX. New site projects start with this unchecked; existing studies retain their detailed cost method and original inputs. Preliminary component costs always calculate CAPEX, grants, NPV, LCOE, O&M, replacements, residual value and cash flows. Enter all-in installed costs per PV kWp, BESS kWh, separate PCS kW and diesel electrical kW, plus a lump sum for grid connection/distribution and optional other initial costs. Installation, taxes and logistics belong in these estimates; no detailed ADV prices, infrastructure quantities, power-factor conversion or extra item percentages are requested or added. Explicit zero is allowed; active missing costs remain errors. Separate and shared optimization budgets use these cost bases. BAU lifecycle assets use the same rate assumptions and its upfront investment is entered separately.
 
 Selecting Detailed BoQ restores the item prices, quantities and tax bases. Switching methods keeps both input sets but does not infer or convert one estimate from the other. Cost-method scenario assumptions are retained and inactive when the other method is chosen. The method is selected for the whole project. A preliminary Excel export contains a native Investment summary and the financial KPIs; it does not contain a computed BoQ sheet. Original detailed price inputs are retained in a hidden input sheet for reuse. Selected capacities and unit costs recalculate the native financial formulas. A detailed report retains the ADV BoQ format. Review and rerun after changing investment method or structural inputs.
 
+
+## BoQ facoltativa in due valute
+
+Apri **BoQ workbook** dal menu del progetto. La bozza si salva con il progetto. Prezzi e quantità sono indipendenti dal CAPEX e non modificano la simulazione.
+
+1. In **Details** verifica titolo e località. Scegli due valute diverse con codici di tre lettere. Inserisci un cambio positivo indicando quante unità della seconda valuta corrispondono a una della prima, ad esempio quanti ZAR per 1 EUR.
+2. Inserisci le quantità oppure usa **Copy equipment sizes** quando disponibile. Il pulsante copia le nuove taglie dal risultato selezionato o dai valori fissi disponibili, escludendo gli impianti esistenti mantenuti. Verifica FV (kW), batterie (kWh) e generatore (kVA). Puoi modificare separatamente le quantità di moduli, strutture e inverter.
+3. Compila le sezioni con i prezzi unitari nella valuta di riferimento. **Se non hai un costo, inserisci 0.** La voce resterà nel file. Se cambi valuta, reimposta il cambio e ricontrolla i prezzi già inseriti, che rimangono invariati.
+4. In **Review** verifica subtotali e totale nelle due valute e seleziona **Download BoQ Excel**. Le formule aggiornano i totali anche se modifichi quantità, prezzi o cambio in Excel.
 
 ## Discrete sizing and budget comparison
 

@@ -2,7 +2,7 @@ import {needsDetailedYears} from './dispatch-policy';
 import {preliminary} from './investment';
 import type {ReportKind} from './report-download';
 type D=Record<string,any>;
-export default function ReportMenu({result,entry,busy,onAnnual,onDetails,onArchive}:{result:D,entry:D,busy:boolean,onAnnual:(kind:ReportKind)=>void,onDetails:()=>void,onArchive:()=>void}){
+export default function ReportMenu({result,entry,busy,onAnnual,onDetails,onArchive,onBoq}:{result:D,entry:D,busy:boolean,onAnnual:(kind:ReportKind)=>void,onDetails:()=>void,onArchive:()=>void,onBoq:()=>void}){
  const years=entry.result.annual||[],est=years.filter((y:D)=>y.estimated);
  const quick=preliminary(entry.inputs||result.project);
  return <>
@@ -14,8 +14,9 @@ export default function ReportMenu({result,entry,busy,onAnnual,onDetails,onArchi
     <button disabled={busy} onClick={()=>onAnnual('energy')}>Energy only</button>
     <button disabled={busy} onClick={()=>onAnnual('finance')}>Financial only</button>
     <button disabled={busy} onClick={()=>onAnnual('boq')}>{quick?'CAPEX only':'BoQ only'}</button>
+    <button disabled={busy} onClick={onBoq}>BoQ workbook in two currencies</button>
    </div>
-   <p>All {years.length} project years. The combined workbook links energy, investment and cash flows.{quick?' This scenario uses preliminary costs. Select Prepare a detailed BoQ in Project setup for an itemised bill.':''}</p>
+   <p>All {years.length} project years. The combined workbook links energy, investment and cash flows. The separate BoQ workbook lets you itemise the selected design without changing the investment estimate.</p>
    {result.dispatch_window&&<><button disabled={busy} onClick={onArchive}>Annual report and all simulated dispatch years (.zip)</button>
    <p>One dispatch workbook per simulated year for this scenario. This can take several minutes. For just one year, open Energy.</p></>}
    {!needsDetailedYears(result)&&<button disabled={busy} onClick={onDetails}>Detailed Excel with interval formulas · all scenarios</button>}

@@ -381,6 +381,7 @@ export function allIssues(p:D,spec:D,sections:D):Issue[]{
 export function prepareInputs(p:D):D {
   const prepareCase=(project:D):D=>{
   const n=applyConfiguration(structuredClone(project)),s=n.settings;
+  delete n.boq_document;
   for(const [key,value] of Object.entries({...searchDefaults,...existingDefaults}))if(s[key]===undefined)s[key]=value;
   const neutral=(obj:D,k:string,v:number)=>{if(blank(obj[k]))obj[k]=v;};
   for(const scope of ['components','bau_components'])for(const k of keys){

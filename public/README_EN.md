@@ -196,7 +196,7 @@ Average service is fully served hours divided by hours with demand. Missed perio
 
 ## Preliminary financial analysis or detailed BoQ
 
-In Project setup, leave **Prepare a detailed BoQ** unchecked to use **Costs & funding → Investment costs**. New projects start in this mode. Existing projects keep their original settings and prices.
+In Project setup, leave **Prepare a detailed BoQ for CAPEX** unchecked to use **Costs & funding → Investment costs**. New projects start in this mode. Existing projects keep their original settings and prices.
 
 Gross CAPEX equals base costs plus active items. To enter your entire estimate from scratch, set the relevant base prices to zero. A blank required price is incomplete. Select **Add cost item** and enter a description and rate in the calculation currency. Clear **Use** to exclude an item while keeping its inputs.
 
@@ -210,6 +210,15 @@ For a preliminary calculation, the Business Plan shows the active items. In the 
 
 Selecting Detailed BoQ restores the item prices, quantities and tax bases. Switching methods keeps both input sets but does not infer or convert one estimate from the other. Cost-method scenario assumptions are retained and inactive when the other method is chosen. The method is selected for the whole project. A preliminary Excel export contains a native Investment summary and the financial KPIs; it does not contain a computed BoQ sheet. Original detailed price inputs are retained in a hidden input sheet for reuse. Selected capacities and unit costs recalculate the native financial formulas. A detailed report retains the ADV BoQ format. Review and rerun after changing investment method or structural inputs.
 
+
+## Optional BoQ workbook in two currencies
+
+Open **BoQ workbook** from the project menu. The draft is saved with the project. Its prices and quantities are independent of CAPEX and leave the simulation unchanged.
+
+1. In **Details**, check the project title and location. Choose two different three-letter currency codes. Enter a positive exchange rate as the number of units of the second currency per unit of the reference currency, for example ZAR per EUR.
+2. Enter quantities or use **Copy equipment sizes** when available. It copies new capacity from the selected result or available fixed inputs, excluding retained equipment. Check PV (kW), battery storage (kWh) and generator capacity (kVA). You can edit the quantities for modules, mounting structures and inverters separately.
+3. Enter unit prices in the reference currency. **If you don't have a cost, enter 0.** The item stays in the workbook. If you change currencies, re-enter the exchange rate and check the existing prices, which stay unchanged.
+4. In **Review**, check section subtotals and the overall total in both currencies, then select **Download BoQ Excel**. Formulas update the totals when you edit quantities, prices or the exchange rate in Excel.
 
 ## Discrete sizing and budget comparison
 

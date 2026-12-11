@@ -237,3 +237,17 @@ test('a temporary incomplete currency selection preserves a real earlier quote f
   const issue=linkedChanges(trackLinkedInputs(incomplete,completed))[0];
   assert.equal(issue.kind,'fx');assert.equal(issue.before.target,'EUR');assert.equal(issue.after.target,'GBP');
 });
+
+test('the optional Excel BoQ travels with a saved project without changing the run or CAPEX',()=>{
+  const p=project(),run=bindRunResult(result(p),p);
+  const quote={title:'Project',base:'USD',second:'ZAR',fx:18,lines:{21:{qty:60,rate:0}}};
+  const next={...p,boq_document:quote};
+  const saved=restoreSnapshot(JSON.parse(JSON.stringify(makeSnapshot(next,run))));
+  assert.deepEqual(saved.project.boq_document,quote);
+  assert.equal(saved.fresh,true);
+  assert.deepEqual(prepareInputs(next),prepareInputs(p));
+  saved.project.boq_document.lines[21].rate=88;
+  assert.equal(resultFreshness(saved.project,run).fresh,true);
+  saved.project.components.pv.fixed=900;
+  assert.equal(resultFreshness(saved.project,run).fresh,false);
+});
