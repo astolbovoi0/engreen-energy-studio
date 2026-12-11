@@ -3,6 +3,7 @@
 import {Fragment,useId,useRef,useState} from 'react';
 import {FileSpreadsheet,PencilLine} from 'lucide-react';
 import {boqSections,calculateBoq,type BoqDraft,type BoqItem} from './boq-document';
+import {currencyCodeHint} from './currency-inputs';
 import './boq-document.css';
 
 type Props={
@@ -88,7 +89,7 @@ export default function BoqDocument({draft:d,change,onDownload,busy,sourceLabel,
   </>;
   const currency=(key:'base'|'second',label:string)=><label>{label}
     <input maxLength={3} list={listId} value={d[key]} aria-label={label} required disabled={busy}
-      autoComplete="off" autoCapitalize="characters" spellCheck={false} placeholder="3-letter code"
+      autoComplete="off" autoCapitalize="characters" spellCheck={false} placeholder="3-letter code" aria-describedby={listId+'-hint'}
       aria-invalid={reviewed&&!codeOK(d[key])||key==='second'&&!!d.second&&d.base===d.second}
       onChange={event=>{
         const code=event.target.value.toUpperCase().replace(/[^A-Z]/g,'');
@@ -163,6 +164,7 @@ export default function BoqDocument({draft:d,change,onDownload,busy,sourceLabel,
           onChange={e=>update({location:e.target.value})}/></label>
       </div>
       <h3>Which currencies should appear side by side?</h3>
+      <p id={listId+'-hint'}>{currencyCodeHint}</p>
       <datalist id={listId}>{currencies.map(code=><option key={code} value={code}/>)}</datalist>
       <div className="bd-fx">
         {currency('base','Reference currency')}

@@ -1,6 +1,7 @@
 import options from '../public/currency_options.json' with {type:'json'};
 type D=Record<string,any>;
 export const currencyGroups=options.groups;
+export const currencyCodeHint='Use a three-letter currency code (ISO 4217), such as EUR, USD or ZAR.';
 const code=(value:unknown)=>String(value??'').trim().toUpperCase();
 export function currencyGroup(path:string):string|undefined {
   const [scope,...parts]=path.split('.'),key=parts.at(-1);
