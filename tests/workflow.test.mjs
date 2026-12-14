@@ -12,7 +12,7 @@ assert.equal(p.settings.reserve,0);
 assert.equal(p.settings.limit_unserved,false);
 assert.equal(p.settings.limit_priority_unserved,false);
 assert.equal(p.settings.max_unserved_pct,null);
-assert.equal(p.settings.priority_unserved_pct,0);
+assert.equal(p.settings.priority_unserved_pct,null,'critical ENS percentage remains blank until the user enables it');
 assert.equal(p.settings.service_aggregation,'Average');
 assert.equal(p.settings.pv_loss_allocation,'Year 5 shares');
 assert.equal(p.settings.startup_hours,5/60,'new projects start with an editable five-minute diesel delay');
