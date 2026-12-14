@@ -7,6 +7,7 @@ import React from 'react';
 import * as jsxRuntime from 'react/jsx-runtime';
 import {renderToStaticMarkup} from 'react-dom/server';
 import * as plan from '../app/demand-plan.ts';
+import * as simulation from '../app/simulation-pathways.ts';
 import * as system from '../app/system-options.ts';
 import {inputCurrency} from '../app/currency-inputs.ts';
 import {criticalReserveRequirement} from '../app/operating-assumptions.ts';
@@ -222,7 +223,7 @@ test('rendered demand form exposes a clear opt-in, sizing year, existing connect
   const source=read('../app/DemandPlan.tsx');
   const compiled=ts.transpileModule(source,{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX}}).outputText;
   const module={exports:{}},imports={'react/jsx-runtime':jsxRuntime,react:React,'./workflow':{fieldId},'./system-options':system,
-    './demand-plan':plan,'./currency-inputs':{inputCurrency},'./InfoPopover':{default:()=>null},'./demand-plan.css':{}};
+    './demand-plan':plan,'./simulation-pathways':simulation,'./currency-inputs':{inputCurrency},'./InfoPopover':{default:()=>null},'./demand-plan.css':{}};
   vm.runInNewContext(compiled,{module,exports:module.exports,require:key=>imports[key]});
   const p=plan.setGrowthMode(project(),true);
   const html=key=>renderToStaticMarkup(React.createElement(module.exports[key],{project:p,change(){}}));
