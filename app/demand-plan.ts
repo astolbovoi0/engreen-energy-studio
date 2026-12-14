@@ -94,7 +94,10 @@ export function growthChangeWouldReplaceData(p:D){
 export function setGrowthMode(p:D,enabled:boolean):D{
   const fields=new Set<string>(p.annual_custom_fields||[]);
   if(enabled)fields.add('profile');
-  const next:D={...p,settings:{...p.settings,growth_enabled:enabled,inputs_reviewed:false},annual_custom_fields:[...fields]};
+  // A setting hidden in a different pathway must not become an active
+  // interpolation merely because the user switches the demand mode.
+  const estimate_energy=p.settings.growth_enabled===enabled?p.settings.estimate_energy:false;
+  const next:D={...p,settings:{...p.settings,growth_enabled:enabled,estimate_energy,inputs_reviewed:false},annual_custom_fields:[...fields]};
   if(enabled&&p.years.length>5){
     next.years=p.years.map((year:D,i:number)=>{
       if(i<5)return year;

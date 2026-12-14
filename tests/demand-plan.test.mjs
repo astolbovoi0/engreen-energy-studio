@@ -235,3 +235,16 @@ test('rendered demand form exposes a clear opt-in, sizing year, existing connect
   assert.match(html('DemandCategories'),/Add demand categories/);
   assert.doesNotMatch(html('DemandCategories'),/opening users/);
 });
+
+test('switching annual pathways does not silently reactivate a hidden estimation preference',()=>{
+ const p=project();p.settings.growth_enabled=false;p.settings.estimate_energy=true;
+ const on=plan.setGrowthMode(p,true);
+ assert.equal(on.settings.growth_enabled,true);
+ assert.equal(on.settings.estimate_energy,false);
+ on.settings.estimate_energy=true;
+ const off=plan.setGrowthMode(on,false);
+ assert.equal(off.settings.growth_enabled,false);
+ assert.equal(off.settings.estimate_energy,false);
+ const again=plan.setGrowthMode(off,true);
+ assert.equal(again.settings.estimate_energy,false);
+});
