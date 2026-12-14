@@ -15,7 +15,7 @@ type Props={
 const pageLabels:Record<string,string>={
   Project:'Project setup',Years:'Annual assumptions',Supply:'Operating rules',Components:'Component sizes',
   BAU:'Baseline (BAU)',PVGIS:'Solar production','BoQ inputs':'Infrastructure & taxes',
-  'Energy prices':'Prices & funding','BoQ rates':'Bill of quantities','Operating costs':'Operation & lifecycle costs',
+  'Energy prices':'Prices & funding','BoQ rates':'Bill of quantities','Operating costs':'Operation & lifecycle costs','Annual adjustments':'Yearly financial adjustments',
   GA:'Optimization settings',Scenarios:'Scenarios & sensitivity',Review:'Review & run',
   Dashboard:'Results overview',Compare:'Compare results'
 };
@@ -32,7 +32,7 @@ export function studyJourneyStages(project:D,pages:string[],hasResults:boolean):
     {id:'project',label:'Project',pages:['Project']},
     {id:'load',label:'Load',pages:['Load profiles','Years']},
     {id:'system',label:'System & operation',pages:['Components','PVGIS','Supply','Grid & outages','BAU']},
-    {id:'costs',label:'Costs',pages:['Energy prices','Investment costs','BoQ inputs','BoQ rates','Operating costs']},
+    {id:'costs',label:'Costs',pages:['Energy prices','Investment costs','BoQ inputs','BoQ rates','Operating costs','Annual adjustments']},
     {id:'review',label:available.includes('GA')?'Search & review':'Review & run',pages:['Scenarios','GA','Review']}
   ];
   const known=new Set(definitions.flatMap(stage=>stage.pages));
