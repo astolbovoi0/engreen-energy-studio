@@ -1,5 +1,6 @@
 import {inactiveProjectPowerTarget} from './bau-configuration.ts';
 import {prepareInputs} from './workflow.ts';
+import {canEstimateYears,sizingReferenceYear} from './simulation-pathways.ts';
 import {MODEL_REVISION,upgradeProject} from './project-updates.ts';
 import {preliminary,detailedOnlySetting} from './investment.ts';
 import {withConfiguration} from './system-options.ts';
@@ -107,6 +108,17 @@ function checkFreshness(project:D,result:D|undefined,selected:Selections|undefin
     if(binding.selected_signature!==computed || (selected&&selectionSignature(selected)!==computed))return {fresh:false,reason:'sizes-changed',message:'The selected sizes have not all been recalculated. The displayed results still use the previous sizes.'};
   } catch {
     return {fresh:false,reason:'unverified',message:'The saved input link cannot be verified. Review the project and recalculate.'};
+  }
+  // Preserve old saved inputs, but never mark a result from the former
+  // default Y5/years-6–19 approximation as current under the new pathways.
+  for(const entry of result.results||[]){
+    const inputs=entry.inputs||result.project||project;
+    const annual=entry.result?.annual||[];
+    if(!canEstimateYears(inputs)&&annual.some((y:D)=>y.estimated===true))
+      return {fresh:false,reason:'model-updated',message:'This result estimated years that the selected annual pathway now simulates in full. Your saved inputs are unchanged; recalculate before using these results.'};
+    if(inputs.settings?.study==='Optimize'&&entry.search?.sizing_year!=null
+       &&Number(entry.search.sizing_year)!==sizingReferenceYear(inputs))
+      return {fresh:false,reason:'model-updated',message:'Sizing now uses a different representative year for this annual pathway. Your saved inputs are unchanged; recalculate the optimization.'};
   }
   return {fresh:true,reason:'current',message:'Results match the current inputs and selected sizes.'};
 }
