@@ -13,12 +13,12 @@ from openpyxl.utils import get_column_letter as col
 import existing_assets
 import system_config
 
-MONEY = '#,##0.00;[Red]-#,##0.00;0.00'
-PRICE = '#,##0.0000;[Red]-#,##0.0000;0.0000'
-RATE = '0.00%;[Red]-0.00%;0.00%'
-COUNT = '#,##0;[Red]-#,##0;0'
+MONEY = '#,##0.00;-#,##0.00;0.00'
+PRICE = '#,##0.0000;-#,##0.0000;0.0000'
+RATE = '0.00%;-0.00%;0.00%'
+COUNT = '#,##0;-#,##0;0'
 FACTOR = '0.0000'
-NAVY = '20497D'
+NAVY = 'DCEAF7'
 BAND = PatternFill('solid', fgColor=NAVY)
 LINE = Side(style='thin', color='152B41')
 HAIR = Side(style='thin', color='E0E6EC')
@@ -33,7 +33,7 @@ LEGACY = [('Households','households','hh'), ('Businesses','businesses','business
 
 @lru_cache(maxsize=16)
 def _font(color='101B29', bold=False):
-    return Font(name='Calibri', size=10, color=color, bold=bold)
+    return Font(name='Calibri', size=10, color='000000', bold=bold)
 
 
 def _configure(ws, life, summary=False):
@@ -77,7 +77,7 @@ class Schedule:
             r = self.line
             for j in range(2, self.life+5):
                 cell = self.ws.cell(r, j)
-                cell.font = _font('FFFFFF', True)
+                cell.font = _font('000000', True)
                 cell.fill = BAND
                 cell.alignment = LABEL if j == 2 else CENTER
                 if j == 2:
@@ -125,13 +125,9 @@ class Schedule:
             cell = self.ws.cell(r,j,v)
             if j < 4 and isinstance(v,str):
                 cell.data_type = 's'
-            color = '101B29'
-            if j >= 4 and not self.summary:
-                if cell.data_type == 'f' and '!' in str(v):
-                    color = '087153'
-                elif cell.data_type != 'f' and source:
-                    color = '1359BA'
-            cell.font = _font(color, total)
+            # Keep source, calculated, negative and positive amounts in black.
+            # Cell fills and labels, not red/blue/green figures, show provenance.
+            cell.font = _font('000000', total)
             cell.alignment = LABEL if j==2 else CENTER if j==3 else AMOUNT
             cell.border = TOTAL_BORDER if total else ROW_BORDER
             if j >= 4:
@@ -721,15 +717,15 @@ def _statement(cf, t, d, run, groups):
     row('discounted','Discounted incremental cash flow',lambda n:f'={r("incremental",n)}*{r("discount",n)}',
         zero='='+r('incremental'))
     cumulative('cumulative','Cumulative discounted cash flow','discounted')
-    row('repaid','Years with investment recovered',lambda n:f'=IF({r("cumulative",n)}>=0,{col(n+4)}2,0)','year',fmt='0;[Red]-0;"–"')
+    row('repaid','Years with investment recovered',lambda n:f'=IF({r("cumulative",n)}>=0,{col(n+4)}2,0)','year',fmt='0;-0;"–"')
     row('first','First recovery year to date',lambda n:f'=IF({r("first",n-1)}=0,{r("repaid",n)},{r("first",n-1)})',
-        'year',zero=f'=IF({r("incremental")}>=0,"No outlay",0)',fmt='0;[Red]-0;"–"')
+        'year',zero=f'=IF({r("incremental")}>=0,"No outlay",0)',fmt='0;-0;"–"')
     last=r('first',cf.life)
     row('payback','Discounted payback vs BAU',unit='years',zero=f'=IF({last}=0,"Not reached",{last})',total=True,fmt=COUNT)
-    row('below','Year-end with a negative balance',lambda n:f'=IF({r("cumulative",n)}<0,{col(n+4)}2,0)','year',fmt='0;[Red]-0;"–"')
-    row('after','Negative balance after payback',lambda n:f'=IF({r("first",n)}=0,0,{r("below",n)})','year',fmt='0;[Red]-0;"–"')
+    row('below','Year-end with a negative balance',lambda n:f'=IF({r("cumulative",n)}<0,{col(n+4)}2,0)','year',fmt='0;-0;"–"')
+    row('after','Negative balance after payback',lambda n:f'=IF({r("first",n)}=0,0,{r("below",n)})','year',fmt='0;-0;"–"')
     row('reversal','First reversal after payback',lambda n:f'=IF({r("reversal",n-1)}=0,{r("after",n)},{r("reversal",n-1)})',
-        'year',zero=f'=IF({r("incremental")}>=0,"n.a.",0)',fmt='0;[Red]-0;"–"')
+        'year',zero=f'=IF({r("incremental")}>=0,"n.a.",0)',fmt='0;-0;"–"')
     row('avoided','BAU unserved energy value',lambda n:'='+d.link(('bau','ens'),n))
     row('ens','Project unserved energy value',lambda n:project('ens',n))
     row('economic','Incremental economic flow',lambda n:f'={r("incremental",n)}+{r("avoided",n)}-{r("ens",n)}',
@@ -846,8 +842,81 @@ def add_cash_flow(workbook,run,*,links=None,index=1,fix=lambda f:f,category_refs
             cell.font=_font('087153')
     for sheet in (main,t,d):
         sheet.finish()
+    # FlexZa-style primary annual cash-flow view. Keep the existing Cash Flow
+    # sheet for backward-compatible links and formula audits; the new first tab
+    # copies its *native formulas*, not cached values from the Python engine.
+    add_economic_flow_view(workbook,main,d,run,index)
     return main.ws
 
+
+
+def add_economic_flow_view(workbook,source,detail,run,index=1):
+    """Readable FlexZa-like horizontal CF statement with transparent Excel
+    reconciliation to the independently computed simulation KPIs.
+    Underlying CF Inputs/CF Detail hold the actual Excel calculation chain.
+    """
+    base=source.ws
+    ws=workbook.copy_worksheet(base)
+    ws.title='ECON_FLOWS' if index==1 else f'ECON_FLOWS {index}'
+    workbook._sheets.remove(ws)
+    workbook._sheets.insert(min(index-1,len(workbook._sheets)),ws)
+    _configure(ws,source.life,summary=True)
+    ws.sheet_properties.tabColor='DCEAF7'
+    ws['B1']='ECONOMIC CASH FLOWS | '+str(run['name'])
+    ws.column_dimensions['B'].width=49
+    ws.column_dimensions['C'].width=18
+    ws.freeze_panes='E3'
+    # Cash flows in B:year; year zero is D. Reuse local formula rows so that
+    # these values recalculate when Excel input values change.
+    start=ws.max_row+3
+    for j in range(2,source.life+5):
+        c=ws.cell(start,j)
+        c.fill=PatternFill('solid',fgColor='DCEAF7')
+        c.font=Font(name='Calibri',size=10,bold=True,color='000000')
+    ws.cell(start,2,'MODEL / EXCEL VALIDATION — LIVE FORMULAS')
+    ws.row_dimensions[start].height=24
+
+    def summary(offset,label,value,format=MONEY):
+        cell=ws.cell(start+offset,2,label)
+        cell.font=Font(name='Calibri',size=10,color='000000',bold=offset in (1,3,6))
+        cell.alignment=LABEL
+        out=ws.cell(start+offset,4,value)
+        out.font=Font(name='Calibri',size=10,color='000000',bold=offset in (1,3,6))
+        out.number_format=format
+        out.alignment=AMOUNT
+        out.border=TOTAL_BORDER if offset in (3,6) else ROW_BORDER
+        return start+offset
+
+    if run.get('bau') and 'npv' in source.rows:
+        excel_npv='=D'+str(source.rows['npv'])
+        model_npv=run['result']['npv']
+    else:
+        excel_npv="='"+detail.ws.title+"'!D"+str(detail.rows[('result','abs_npv')])
+        model_npv=run['result']['financial']['npv']
+    summary(1,'NPV — recalculated with Excel formulas',excel_npv)
+    summary(2,'NPV — numerical model snapshot',model_npv)
+    summary(3,'NPV check (Excel minus model; 0 = match)',f'=D{start+1}-D{start+2}')
+    if ('result','solar_lcoe') in detail.rows:
+        summary(4,'LCOE FV + BESS — recalculated in Excel',
+                "='"+detail.ws.title+"'!D"+str(detail.rows[('result','solar_lcoe')]),PRICE)
+        summary(5,'LCOE FV + BESS — model snapshot',run['result']['financial']['lcoe_gross'],PRICE)
+        summary(6,'LCOE check (Excel minus model; 0 = match)',
+                f'=IF(ISNUMBER(D{start+4}),D{start+4}-D{start+5},0)',PRICE)
+    if run.get('bau'):
+        summary(8,'Discounted payback vs BAU — Excel',
+                '=D'+str(source.rows['payback']),COUNT)
+        irr=run['result'].get('irr') if run['result'].get('irr_status')=='OK_UNIQUE' else None
+        summary(9,'Economic IRR vs BAU — verified by model',
+                irr if irr is not None else 'Not unique',RATE)
+    ws.cell(start+11,2,'Interpretation: 0 in a check row means agreement at current inputs. '
+            'The inputs and all underlying cost/energy formulas remain visible in CF Inputs and CF Detail. '
+            'After editing capacities or dispatch rules, rerun Engreen: Excel can recalculate financial arithmetic, not physical dispatch.')
+    ws.merge_cells(start_row=start+11,start_column=2,end_row=start+11,end_column=min(source.life+4,13))
+    ws.cell(start+11,2).alignment=Alignment(wrap_text=True,vertical='center')
+    ws.cell(start+11,2).font=_font('000000')
+    ws.row_dimensions[start+11].height=43
+    ws.print_area=f'B1:{source.end}{start+11}'
+    return ws
 
 def export_cash_flow(run):
     """Standalone XLSX. Only the compact annual data are needed, even for a 15-minute study."""

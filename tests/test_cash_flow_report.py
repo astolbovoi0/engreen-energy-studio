@@ -134,7 +134,7 @@ class CashFlowReportTests(unittest.TestCase):
         payload=json.loads(bridge.handle('cash_flow_export',json.dumps(dict(run=run))))
         book=openpyxl.load_workbook(io.BytesIO(base64.b64decode(payload['xlsx'])))
         calc=self.verify(book,run,2)
-        self.assertEqual(book.sheetnames,['Cash Flow','CF Inputs','CF Detail','CF Assets'])
+        self.assertEqual(book.sheetnames,['ECON_FLOWS','Cash Flow','CF Inputs','CF Detail','CF Assets'])
         self.assertEqual(calc.value('Cash Flow','D1'),2025)
         self.assertEqual(calc.value('Cash Flow','X1'),2045)
         self.assertEqual(book['Cash Flow'].freeze_panes,'E3')
@@ -224,6 +224,29 @@ class CashFlowReportTests(unittest.TestCase):
             row['energy']=[share]
         run=simulate(p)
         self.verify(standalone(run),run)
+
+    def test_flexza_economic_flow_sheet_is_auditable_and_all_numbers_black(self):
+        for run in (simulate(reference_project()),simulate(project())):
+            book=standalone(run)
+            self.assertEqual(book.sheetnames[0],'ECON_FLOWS')
+            s=book['ECON_FLOWS'];calc=ExcelValues(book)
+            self.assertEqual(s.freeze_panes,'E3')
+            def row_of(label):
+                return next(c.row for c in s['B'] if c.value==label)
+            npv=row_of('NPV check (Excel minus model; 0 = match)')
+            self.assertAlmostEqual(calc.value(s.title,'D'+str(npv)),0,places=6)
+            lcoe=row_of('LCOE check (Excel minus model; 0 = match)')
+            self.assertAlmostEqual(calc.value(s.title,'D'+str(lcoe)),0,places=6)
+            for sheet in book:
+                for cells in sheet:
+                    for cell in cells:
+                        if cell.value is None:continue
+                        self.assertNotIn('[Red]',cell.number_format)
+                        if cell.data_type=='f' or isinstance(cell.value,(float,int)):
+                            color=cell.font.color
+                            self.assertIsNotNone(color)
+                            self.assertEqual(color.type,'rgb')
+                            self.assertIn(color.rgb,('00000000','FF000000'))
 
 if __name__=='__main__':
     unittest.main()

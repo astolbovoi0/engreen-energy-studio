@@ -232,7 +232,7 @@ def detailed_sheet(ws,run):
     for i in range(15,91):
         c=ws.cell(i,6)
         if c.data_type=='n' and c.value is not None:
-            c.font=cf._font('1359BA')
+            c.font=cf._font('000000')
             c.number_format=cf.PRICE
     return costs
 

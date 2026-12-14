@@ -272,7 +272,7 @@ def format_boq(ws,start,p,R):
     """Use the ADV section hierarchy and seven-column quantity/cost layout."""
     at=lambda r:boq_row(start,r)
     line=Side(style='thin',color='D5E2DA')
-    money='#,##0.00;[Red](#,##0.00);0.00'
+    money='#,##0.00;(#,##0.00);0.00'
     for row in ws.iter_rows(min_row=start,max_row=at(93),min_col=2,max_col=8):
         for c in row:
             c.font=Font(name='Calibri',size=11,color='000000')
@@ -426,7 +426,7 @@ def write_preliminary_investment(ws,start,p,size_refs,R,baseline=False):
     for col,width in [('A',39),('B',20),('C',16),('D',23),('E',24),('F',14),('G',23),('H',24)]:ws.column_dimensions[col].width=width
     for row in ws.iter_rows(min_row=start,max_row=at(18),min_col=3,max_col=8):
         for cell in row:
-            if cell.data_type=='f':cell.number_format='#,##0.00;[Red](#,##0.00);0.00'
+            if cell.data_type=='f':cell.number_format='#,##0.00;(#,##0.00);0.00'
     height=23
     if not baseline and any(line['enabled'] for line in p.get('capex_lines',[])):
         ws.cell(at(2),1).value=('Gross cost includes additional charges listed below. Edit rates and fixed quantities on CAPEX lines. '
@@ -749,7 +749,7 @@ def write_search_comparison(w,result,maps):
             row+=3
         for line in ws:
             for cell in line:
-                if cell.data_type=='f':cell.number_format='#,##0.0000;[Red](#,##0.0000);0.0000'
+                if cell.data_type=='f':cell.number_format='#,##0.0000;(#,##0.0000);0.0000'
         ws.page_setup.orientation='landscape';ws.page_setup.fitToWidth=1;ws.page_setup.fitToHeight=0;ws.sheet_properties.pageSetUpPr.fitToPage=True
     searches=[run for run in result['results'] if run.get('search')]
     if searches:
@@ -805,7 +805,7 @@ def write_pareto_frontiers(w,result,maps):
             for column,value in enumerate(values,1):
                 ws.cell(row,column,value)
                 if isinstance(value,str):ws.cell(row,column).data_type='s'
-                if isinstance(value,(int,float)) and not isinstance(value,bool):ws.cell(row,column).number_format='#,##0.00;[Red](#,##0.00);0.00'
+                if isinstance(value,(int,float)) and not isinstance(value,bool):ws.cell(row,column).number_format='#,##0.00;(#,##0.00);0.00'
             if m:
                 checks=[]
                 for position,key in enumerate(KEYS):
@@ -814,7 +814,7 @@ def write_pareto_frontiers(w,result,maps):
                 ws.cell(row,2,'=IF(AND('+','.join(checks)+'),"Displayed","")')
             else:ws.cell(row,2,'Displayed' if all(point.get('sizes',{}).get(key)==run['result']['sizes'].get(key) for key in KEYS) else '')
             for column,objective in enumerate(objectives,7):
-                if objective['key']=='lcoe_net':ws.cell(row,column).number_format='#,##0.0000;[Red](#,##0.0000);0.0000'
+                if objective['key']=='lcoe_net':ws.cell(row,column).number_format='#,##0.0000;(#,##0.0000);0.0000'
                 elif objective['key']=='irr_vs_bau_pct':ws.cell(row,column).number_format='0.00'
                 elif objective['key']=='served_pct':ws.cell(row,column).number_format='0.000'
         ws.auto_filter.ref=f'A9:{L(len(labels))}{max(9,ws.max_row)}';ws.freeze_panes='C10'
@@ -861,7 +861,7 @@ def write_investment_returns(w,result,maps):
             ws.cell(at,7,f'=D{at}+F{at}-E{at}' if bau_abs else '=""')
             if valid_snapshots:
                 ws.cell(at,8,saved_e[year]);ws.cell(at,9,saved_f[year]);ws.cell(at,10,f'=IF(AND(ABS(D{at}-H{at})<=1E-6,ABS(G{at}-I{at})<=1E-6),1,0)')
-            for c in range(2,10):ws.cell(at,c).number_format='#,##0.00;[Red](#,##0.00);0.00'
+            for c in range(2,10):ws.cell(at,c).number_format='#,##0.00;(#,##0.00);0.00'
         for offset,key,label,explanation in [(5,'irr','Economic IRR versus BAU','Includes the assigned value of unserved energy; this is the optimization IRR.'),(6,'financial_irr','Financial IRR versus BAU','Excludes unserved-energy valuation; revenues and modeled cash costs remain.')]:
             at=start+offset;status=r.get(key+'_status') or ('NOT_CALCULATED' if bau_abs else 'NO_BAU_REFERENCE')
             if not bau_abs or r.get('irr_basis')!='Versus BAU':status='NO_BAU_REFERENCE' if not bau_abs else 'NOT_CALCULATED'
@@ -900,7 +900,7 @@ def write_currency_assumptions(w,result):
     for row in ws.iter_rows(min_row=12):
         for cell in row:
             cell.alignment=Alignment(wrap_text=True,vertical='top')
-            if isinstance(cell.value,(int,float)):cell.number_format='#,##0.000000;[Red](#,##0.000000);0.000000'
+            if isinstance(cell.value,(int,float)):cell.number_format='#,##0.000000;(#,##0.000000);0.000000'
     ws.sheet_properties.pageSetUpPr.fitToPage=True;ws.page_setup.orientation='landscape';ws.page_setup.fitToWidth=1;ws.page_setup.fitToHeight=0;ws.print_title_rows='11:11'
 
 def export_workbook(template,result):
@@ -1054,7 +1054,7 @@ def export_workbook(template,result):
         else:
             bp.cell(pbp_row,8,'BAU required')
         for column in (6,8):
-            bp.cell(pbp_row,column).font=Font(name='Calibri',bold=True,color='087166')
+            bp.cell(pbp_row,column).font=Font(name='Calibri',bold=True,color='000000')
             bp.cell(pbp_row,column).fill=PatternFill('solid',fgColor=GREEN)
 
     if epos>1048576:raise ValueError('Combined dispatch exceeds the Excel row limit. Export fewer scenarios per workbook.')
@@ -1063,7 +1063,13 @@ def export_workbook(template,result):
             for c in row:
                 if c.value is not None:
                     if not c.font.bold:c.font=Font(name='Calibri',size=11,color='000000')
-                    if ws!=bq and (c.data_type=='f' or isinstance(c.value,(int,float))):c.number_format='#,##0.00;[Red](#,##0.00);0.00'
+                    # The user's financial report uses black figures, including
+                    # negative results; never encode the sign by turning red.
+                    if c.data_type=='f' or isinstance(c.value,(int,float)):
+                        if c.font.color is None or c.font.color.type!='rgb' or c.font.color.rgb not in ('00000000','FF000000'):
+                            f=copy.copy(c.font);f.color='000000';c.font=f
+                        c.number_format=c.number_format.replace('[Red]','')
+                        if ws!=bq:c.number_format='#,##0.00;(#,##0.00);0.00'
         ws.sheet_properties.pageSetUpPr.fitToPage=True
     if bpos>1:bq.print_area=f'B1:H{bpos-8}'
     else:
