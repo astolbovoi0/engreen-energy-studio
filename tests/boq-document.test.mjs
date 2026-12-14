@@ -142,7 +142,7 @@ test('new studies have no mandatory ENS limits unless user deliberately opts in'
 });
 
 test('unselected BoQ sections ask no price, count zero, and retain saved values for later selection',()=>{
- const d=draft();
+ const d=example();
  d.enabledSections=['A.2'];
  d.lines[21].qty=5;d.lines[21].rate=100;
  d.lines[60].qty=10;d.lines[60].rate=10000;
