@@ -65,9 +65,9 @@ class SummaryExports(unittest.TestCase):
                 self.assertAlmostEqual(value(calc,'Grid purchases',year,sheet),a['grid'])
                 self.assertAlmostEqual(value(calc,'Fully served hours in profile period',year,sheet),a['service_hours'])
         combined=workbook(run,'combined')
-        self.assertEqual(combined.sheetnames,['Energy','BAU Energy','BoQ','Cash Flow','CF Inputs','CF Detail','CF Assets'])
+        self.assertEqual(combined.sheetnames,['Energy','BAU Energy','BoQ','Cash Flow','CF Inputs','CF Detail','CF Assets','CF Validation'])
         self.assertAlmostEqual(value(Values(combined),'Economic NPV vs BAU'),run['result']['npv'],places=6)
-        self.assertLess(sum(w.max_row for w in combined),500)
+        self.assertLess(sum(w.max_row for w in combined),650,'including explicit year-by-year validation sheet')
 
     def test_annual_interpolation_is_visible_and_links_to_finances(self):
         p=mini_grid(20)
@@ -78,7 +78,7 @@ class SummaryExports(unittest.TestCase):
             reports.export_workbook(PUBLIC/'Engreen_Master.xlsx',data)
         book=workbook(run,'combined')
         finance=standalone(run)
-        self.assertEqual(finance.sheetnames,['Cash Flow','CF Inputs','CF Detail','CF Assets'])
+        self.assertEqual(finance.sheetnames,['Cash Flow','CF Inputs','CF Detail','CF Assets','CF Validation'])
         for w in [book,finance]:
             calc=Values(w)
             self.assertAlmostEqual(value(calc,'Economic NPV vs BAU'),run['result']['npv'],places=6)
@@ -123,7 +123,7 @@ class SummaryExports(unittest.TestCase):
                 expected=simulate(p)['result']
                 book['BoQ']['F21'].value+=200
                 updated=Values(book)
-                self.assertAlmostEqual(value(updated,'Full CAPEX cash flow'),-2*expected['boq']['gross'])
+                self.assertAlmostEqual(value(updated,'Cash flow without contributions'),-2*expected['boq']['gross'])
                 self.assertAlmostEqual(value(updated,'Economic NPV vs BAU'),2*expected['npv'],places=6)
 
     def test_preliminary_costs_charge_only_new_assets_and_no_bau_is_supported(self):

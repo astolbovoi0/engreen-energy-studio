@@ -10,13 +10,13 @@ export default function ReportMenu({result,entry,busy,boqEnabled=false,onAnnual,
   <details className="excel-menu" open>
    <summary>Excel downloads · {entry.name}</summary>
    <div className="actions">
-    <button disabled={busy} className="primary" onClick={()=>onAnnual('combined')}>Combined annual report</button>
+    <button disabled={busy} className="primary" onClick={()=>onAnnual('combined')}>Excel · Energy + Cash Flow + Validation</button>
     <button disabled={busy} onClick={()=>onAnnual('energy')}>Energy only</button>
-    <button disabled={busy} onClick={()=>onAnnual('finance')}>Financial only</button>
+    <button disabled={busy} onClick={()=>onAnnual('finance')}>Cash Flow + Excel validation</button>
     <button disabled={busy} onClick={()=>onAnnual('boq')}>{quick?'CAPEX only':'BoQ only'}</button>
     {boqEnabled&&<button disabled={busy} onClick={onBoq}>BoQ workbook in two currencies</button>}
    </div>
-   <p>All {years.length} project years. The combined workbook links energy, investment and cash flows.{boqEnabled?' The optional separate BoQ can itemise the selected design without changing the optimization CAPEX.':''}</p>
+   <p>Cash flows show year 0 through year {years.length}, with separate CAPEX, electricity revenue, grid, diesel, O&amp;M, ENS, replacement and BAU lines. <b>CF Validation</b> rebuilds annual cash flows, NPV and PV+BESS LCOE using Excel formulas, comparing them to the model. All numeric values are black, including negatives.{boqEnabled?' The optional separate BoQ can itemise the selected design without changing the optimization CAPEX.':''}</p>
    {result.dispatch_window&&<><button disabled={busy} onClick={onArchive}>Annual report and all simulated dispatch years (.zip)</button>
    <p>One dispatch workbook per simulated year for this scenario. This can take several minutes. For just one year, open Energy.</p></>}
    {!needsDetailedYears(result)&&<button disabled={busy} onClick={onDetails}>Detailed Excel with interval formulas · all scenarios</button>}

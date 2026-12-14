@@ -101,14 +101,14 @@ class CashFlowReportTests(unittest.TestCase):
         def check(label,expected,n=0):
             self.assertAlmostEqual(value(calc,label,n),fx*expected,places=6,msg=(label,n))
         check('Net investment',-fin['net_capex'])
-        check('Full CAPEX cash flow',-fin['gross_capex'])
+        check('Cash flow without contributions',-fin['gross_capex'])
         check('Grant',result['boq']['grants'])
         balance=-fin['net_capex']
         for n,year in enumerate(fin['years'],1):
             check('EBITDA',year['revenue']-year['opex'],n)
-            check('Subsidized cash flow',year['cash']+year['unserved_cost'],n)
+            check('Cash flow with contributions',year['cash']+year['unserved_cost'],n)
             balance+=year['cash']+year['unserved_cost']
-            check('Cumulative cash flow with support',balance,n)
+            check('Cumulative cash flow with contributions',balance,n)
             self.assertAlmostEqual(value(calc,'Discount factor',n),year['factor'])
         if run.get('bau'):
             check('Economic NPV vs BAU',result['npv'])
@@ -134,7 +134,7 @@ class CashFlowReportTests(unittest.TestCase):
         payload=json.loads(bridge.handle('cash_flow_export',json.dumps(dict(run=run))))
         book=openpyxl.load_workbook(io.BytesIO(base64.b64decode(payload['xlsx'])))
         calc=self.verify(book,run,2)
-        self.assertEqual(book.sheetnames,['Cash Flow','CF Inputs','CF Detail','CF Assets'])
+        self.assertEqual(book.sheetnames,['Cash Flow','CF Inputs','CF Detail','CF Assets','CF Validation'])
         self.assertEqual(calc.value('Cash Flow','D1'),2025)
         self.assertEqual(calc.value('Cash Flow','X1'),2045)
         self.assertEqual(book['Cash Flow'].freeze_panes,'E3')
@@ -145,6 +145,48 @@ class CashFlowReportTests(unittest.TestCase):
         self.assertEqual(value(calc,'Active connections',20),31)
         self.assertEqual(value(calc,'Active connections',5),31)
         self.assertAlmostEqual(value(calc,'Fully served hours · total load',1),run['result']['annual'][0]['service_pct']/100)
+
+    def test_flexza_style_cf_rebuilds_every_year_and_keeps_all_numbers_black(self):
+        for run in (simulate(reference_project()),simulate(mini_grid(6))):
+            book=standalone(run)
+            self.assertEqual(book.sheetnames[-1],'CF Validation')
+            calc=self.verify(book,run)
+            money=run['inputs']['settings']['base_currency']
+            for sheet in book:
+                for cells in sheet:
+                    for cell in cells:
+                        if cell.data_type!='f' and not isinstance(cell.value,(int,float)):
+                            continue
+                        self.assertNotIn('[Red]',cell.number_format,
+                                         (sheet.title,cell.coordinate))
+                        if cell.row>2 and cell.value is not None:
+                            self.assertEqual(cell.font.color.type,'rgb',
+                                             (sheet.title,cell.coordinate))
+                            self.assertEqual(cell.font.color.rgb[-6:],'000000',
+                                             (sheet.title,cell.coordinate))
+            check=lambda label,n=0:value(calc,label,n,'CF Validation')
+            self.assertAlmostEqual(check('Project NPV difference | should be zero'),0,places=6)
+            for year in range(0,len(run['result']['annual'])+1):
+                self.assertAlmostEqual(check('Excel minus engine | yearly check',year),0,places=6)
+                if run.get('bau'):
+                    self.assertAlmostEqual(check('NPV difference | should be zero'),0,places=6)
+                    self.assertAlmostEqual(value(calc,'OPEX (grid + diesel + O&M)',max(1,year)),
+                                           sum(value(calc,label,max(1,year)) for label in
+                                               ['Grid purchases','Diesel fuel','Fixed and variable O&M']),
+                                           places=6)
+            if run['result']['financial'].get('lcoe_gross') is not None:
+                self.assertAlmostEqual(check('LCOE difference | should be zero'),0,places=6)
+            # A linked, editable price/rate must recalculate the independent Excel
+            # model, causing the fixed snapshot to differ until Engreen is rerun.
+            i=2
+            before=check('Project NPV difference | should be zero')
+            book['CF Inputs'][address(book,'Fuel price',i,'CF Inputs')]=2*(
+                run['inputs']['years'][i-1]['diesel_price'] or 1)
+            recalc=ExcelValues(book)
+            if run['result']['annual'][i-1]['diesel']>0:
+                self.assertNotAlmostEqual(value(recalc,'Project NPV difference | should be zero',0,'CF Validation'),
+                                          before,places=4)
+
 
     def test_linked_assumptions_are_editable_and_year_five_repeats(self):
         run=simulate(mini_grid())

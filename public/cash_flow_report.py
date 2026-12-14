@@ -13,10 +13,10 @@ from openpyxl.utils import get_column_letter as col
 import existing_assets
 import system_config
 
-MONEY = '#,##0.00;[Red]-#,##0.00;0.00'
-PRICE = '#,##0.0000;[Red]-#,##0.0000;0.0000'
-RATE = '0.00%;[Red]-0.00%;0.00%'
-COUNT = '#,##0;[Red]-#,##0;0'
+MONEY = '#,##0.00;-#,##0.00;0.00'
+PRICE = '#,##0.0000;-#,##0.0000;0.0000'
+RATE = '0.00%;-0.00%;0.00%'
+COUNT = '#,##0;-#,##0;0'
 FACTOR = '0.0000'
 NAVY = '20497D'
 BAND = PatternFill('solid', fgColor=NAVY)
@@ -77,12 +77,13 @@ class Schedule:
             r = self.line
             for j in range(2, self.life+5):
                 cell = self.ws.cell(r, j)
-                cell.font = _font('FFFFFF', True)
-                cell.fill = BAND
+                # The year numbers must be black, including in the headings.
+                cell.font = _font('FFFFFF' if line == 0 else '000000', True)
+                cell.fill = BAND if line == 0 else PatternFill('solid', fgColor='EDF2F6')
                 cell.alignment = LABEL if j == 2 else CENTER
                 if j == 2:
                     cell.value = caption
-                elif j >= 4 and (line or self.calendar):
+                elif j >= 4 and (line or (r == 1 and self.calendar)):
                     if r > 2:
                         cell.value = f'={col(j)}{line+1}'
                     elif line == 1:
@@ -125,13 +126,8 @@ class Schedule:
             cell = self.ws.cell(r,j,v)
             if j < 4 and isinstance(v,str):
                 cell.data_type = 's'
-            color = '101B29'
-            if j >= 4 and not self.summary:
-                if cell.data_type == 'f' and '!' in str(v):
-                    color = '087153'
-                elif cell.data_type != 'f' and source:
-                    color = '1359BA'
-            cell.font = _font(color, total)
+            # Fixed, imported and calculated figures all use black ink.
+            cell.font = _font('000000' if j >= 4 else '101B29', total)
             cell.alignment = LABEL if j==2 else CENTER if j==3 else AMOUNT
             cell.border = TOTAL_BORDER if total else ROW_BORDER
             if j >= 4:
@@ -171,7 +167,7 @@ def _inputs(t, run, groups, links, fix, refs):
     p = run['inputs']
     settings, years = p['settings'],p['years']
     currency = settings['base_currency']
-    t.note('Blue amounts are inputs. Green formulas link to source cells. Annual price multipliers apply once to base prices. Sales tariffs are independent of inflation.')
+    t.note('Input amounts and linked formulas have separate labels. All numeric amounts are black. Price multipliers apply once; sales tariffs are independent of inflation.')
     def annual(key, label, unit, letter, fmt=FACTOR, percent=False):
         def value(n):
             addr = refs[n-1].get(key) if refs else None
@@ -206,7 +202,7 @@ def _inputs(t, run, groups, links, fix, refs):
             if not _component_factors(years,base):
                 continue
             t.band(label+' multipliers by component')
-            t.note('Blue values set the multiplier for this component and year. Formula cells follow the common multiplier above. Zero removes the cost for that year.')
+            t.note('Component-specific input multipliers apply by year. Formula cells follow the common multiplier above. Zero removes the cost for that year.')
             for key, name in ASSETS.items():
                 field=base+'_'+key
                 t.row(field,name+' · '+label+' multiplier','×',
@@ -284,7 +280,7 @@ def _capital(ws, run, investment=None):
         ws.row_dimensions[i].height = 29 if header else 17
         for j,v in enumerate(cells,2):
             cell = ws.cell(i,j,v)
-            color = 'FFFFFF' if header else '1359BA' if isinstance(v,(int,float)) and j>2 else '101B29'
+            color = 'FFFFFF' if header else '000000' if (isinstance(v,(int,float)) and j>2 or str(v).startswith('=')) else '101B29'
             cell.font = _font(color,header or total)
             if header:
                 cell.fill=BAND
@@ -312,7 +308,7 @@ def _capital(ws, run, investment=None):
             ws[f'C{i}']='='+investment['assets'][key]
         ws['C8']='='+investment['gross']+'-SUM(C3:C7)'
         for i in range(3,9):
-            ws[f'C{i}'].font=_font('087153')
+            ws[f'C{i}'].font=_font('000000')
     line(9,['Total','=SUM(C3:C8)',None,'=SUM(E3:E8)',None,'=SUM(G3:G7)',None,None,None,None,'=SUM(L3:L7)'],total=True)
     line(10,['Community contribution',s['community_contribution']])
     if bau:
@@ -695,8 +691,20 @@ def _statement(cf, t, d, run, groups):
     else:
         row('sales','Total revenues before capacity payment',lambda n:'='+r('export',n),total=True)
     row('capacity','Capacity or additional annual payment',lambda n:'='+t.link('capacity_revenue',n))
-    row('opex','OPEX',lambda n:project('opex',n))
-    row('ebitda','EBITDA',lambda n:f'={r("sales",n)}+{r("capacity",n)}-{r("opex",n)}',total=True)
+    # Make the first cash-flow sheet as legible as FLEXZA's ECON_FLOWS.
+    # ENS is a non-cash economic valuation, kept separate from real OPEX.
+    for key,label in [('grid_cost','Grid purchases'),('diesel_cost','Diesel fuel'),
+                      ('om_cost','Fixed and variable O&M'),
+                      ('ens_cost','Unserved energy valuation (not cash)')]:
+        source={'grid_cost':'grid_cost','diesel_cost':'diesel_cost',
+                'om_cost':'om','ens_cost':'ens'}[key]
+        row(key,label,lambda n,k=source:project(k,n))
+    row('opex','OPEX (grid + diesel + O&M)',lambda n:
+        f'=SUM({r("grid_cost",n)}:{r("om_cost",n)})',total=True)
+    row('ebitda','EBITDA',lambda n:
+        f'={r("sales",n)}+{r("capacity",n)}-{r("opex",n)}',total=True)
+    row('economic_margin','Economic operating margin (incl. ENS)',
+        lambda n:f'={r("ebitda",n)}-{r("ens_cost",n)}',total=True)
     cf.band('Investment and cash flow')
     row('investment','Total CAPEX',zero='=-'+r('total'))
     row('grant','Grant',zero=project('grant'))
@@ -704,11 +712,13 @@ def _statement(cf, t, d, run, groups):
     row('net','Net investment',zero=f'=SUM({r("investment")}:{r("community")})',total=True)
     row('replacement','Replacement costs',lambda n:project('replacement',n))
     row('residual','Residual value',lambda n:project('residual',n))
-    row('financial','Subsidized cash flow',lambda n:f'={r("ebitda",n)}-{r("replacement",n)}+{r("residual",n)}',
+    row('economic_before_capex','Economic CF before investment',lambda n:
+        f'={r("economic_margin",n)}-{r("replacement",n)}+{r("residual",n)}',total=True)
+    row('financial','Cash flow with contributions',lambda n:f'={r("ebitda",n)}-{r("replacement",n)}+{r("residual",n)}',
         zero='='+r('net'),total=True)
-    row('full','Full CAPEX cash flow',lambda n:'='+r('financial',n),zero='='+r('investment'),total=True)
-    cumulative('sub_total','Cumulative cash flow with support','financial')
-    cumulative('unsub_total','Cumulative cash flow without support','full')
+    row('full','Cash flow without contributions',lambda n:'='+r('financial',n),zero='='+r('investment'),total=True)
+    cumulative('sub_total','Cumulative cash flow with contributions','financial')
+    cumulative('unsub_total','Cumulative cash flow without contributions','full')
     row('wacc','WACC / discount rate',lambda n:'='+t.link('discount',n),'%',fmt=RATE)
     row('discount','Discount factor',lambda n:f'={r("discount",n-1)}/(1+{r("wacc",n)})','×',zero=1,fmt=FACTOR)
     if not run.get('bau'):
@@ -721,15 +731,15 @@ def _statement(cf, t, d, run, groups):
     row('discounted','Discounted incremental cash flow',lambda n:f'={r("incremental",n)}*{r("discount",n)}',
         zero='='+r('incremental'))
     cumulative('cumulative','Cumulative discounted cash flow','discounted')
-    row('repaid','Years with investment recovered',lambda n:f'=IF({r("cumulative",n)}>=0,{col(n+4)}2,0)','year',fmt='0;[Red]-0;"–"')
+    row('repaid','Years with investment recovered',lambda n:f'=IF({r("cumulative",n)}>=0,{col(n+4)}2,0)','year',fmt='0;-0;"–"')
     row('first','First recovery year to date',lambda n:f'=IF({r("first",n-1)}=0,{r("repaid",n)},{r("first",n-1)})',
-        'year',zero=f'=IF({r("incremental")}>=0,"No outlay",0)',fmt='0;[Red]-0;"–"')
+        'year',zero=f'=IF({r("incremental")}>=0,"No outlay",0)',fmt='0;-0;"–"')
     last=r('first',cf.life)
     row('payback','Discounted payback vs BAU',unit='years',zero=f'=IF({last}=0,"Not reached",{last})',total=True,fmt=COUNT)
-    row('below','Year-end with a negative balance',lambda n:f'=IF({r("cumulative",n)}<0,{col(n+4)}2,0)','year',fmt='0;[Red]-0;"–"')
-    row('after','Negative balance after payback',lambda n:f'=IF({r("first",n)}=0,0,{r("below",n)})','year',fmt='0;[Red]-0;"–"')
+    row('below','Year-end with a negative balance',lambda n:f'=IF({r("cumulative",n)}<0,{col(n+4)}2,0)','year',fmt='0;-0;"–"')
+    row('after','Negative balance after payback',lambda n:f'=IF({r("first",n)}=0,0,{r("below",n)})','year',fmt='0;-0;"–"')
     row('reversal','First reversal after payback',lambda n:f'=IF({r("reversal",n-1)}=0,{r("after",n)},{r("reversal",n-1)})',
-        'year',zero=f'=IF({r("incremental")}>=0,"n.a.",0)',fmt='0;[Red]-0;"–"')
+        'year',zero=f'=IF({r("incremental")}>=0,"n.a.",0)',fmt='0;-0;"–"')
     row('avoided','BAU unserved energy value',lambda n:'='+d.link(('bau','ens'),n))
     row('ens','Project unserved energy value',lambda n:project('ens',n))
     row('economic','Incremental economic flow',lambda n:f'={r("incremental",n)}+{r("avoided",n)}-{r("ens",n)}',
@@ -843,9 +853,11 @@ def add_cash_flow(workbook,run,*,links=None,index=1,fix=lambda f:f,category_refs
         for year in range(1,life+1):
             cell=annual.ws[annual.ref('diesel_yield',year)]
             cell.value='='+t.link('diesel_yield',year)
-            cell.font=_font('087153')
+            cell.font=_font('000000')
     for sheet in (main,t,d):
         sheet.finish()
+    from cf_validation import add_cash_flow_validation
+    add_cash_flow_validation(workbook,run,main,t,d,index=index)
     return main.ws
 
 
