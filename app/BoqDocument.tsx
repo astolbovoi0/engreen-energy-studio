@@ -43,7 +43,6 @@ const quantity=new Intl.NumberFormat('en-GB',{maximumFractionDigits:8});
 const codeOK=(value:string)=>/^[A-Z]{3}$/.test(value);
 const last=boqSections.length;
 const stageOf=(index:number)=>index<0?0:index===last?5:'ABCD'.indexOf(boqSections[index].id[0])+1;
-const firstInStage=(stage:number)=>stage===5?last:boqSections.findIndex((_,i)=>stageOf(i)===stage);
 
 // Keep an incomplete decimal while typing, including a comma on European keyboards.
 function Decimal({label,value,onValue,disabled,invalid}:{
@@ -67,7 +66,14 @@ export default function BoqDocument({draft:d,change,onDownload,busy,sourceLabel,
   const [page,setPage]=useState(-1);
   const [editing,setEditing]=useState<number|null>(null);
   const [reviewed,setReviewed]=useState(false);
-  const stage=stageOf(page),section=boqSections[page];
+  const selectedIds=d.enabledSections??boqSections.map(section=>section.id);
+  const selectedIndices=boqSections.flatMap((section,index)=>selectedIds.includes(section.id)?[index]:[]);
+  const selectedSections=selectedIndices.map(index=>boqSections[index]);
+  const firstInStage=(stage:number)=>stage===0?-1:stage===5?last:selectedIndices.find(index=>stageOf(index)===stage)??-1;
+  const stage=stageOf(page),section=selectedIndices.includes(page)?boqSections[page]:undefined;
+  const nextPage=page===-1?selectedIndices[0]??last:selectedIndices.find(index=>index>page)??last;
+  const previousPage=page===last?selectedIndices.at(-1)??-1:[...selectedIndices].reverse().find(index=>index<page)??-1;
+
   const {rows,errors}=calculateBoq(d);
   const pairOK=codeOK(d.base)&&codeOK(d.second)&&d.base!==d.second;
   const canConvert=pairOK&&d.fx!=null&&d.fx>0;
@@ -146,12 +152,12 @@ export default function BoqDocument({draft:d,change,onDownload,busy,sourceLabel,
   };
   return <section className="card boq-document" aria-label="BoQ Excel workbook" tabIndex={-1} ref={top}>
     <nav className="bd-stages" aria-label="BoQ steps">
-      {stages.map((name,i)=><button type="button" key={name} aria-current={i===stage?'step':undefined}
+      {stages.map((name,i)=>(i===0||i===5||selectedIndices.some(index=>stageOf(index)===i))&&<button type="button" key={name} aria-current={i===stage?'step':undefined}
         onClick={()=>go(firstInStage(i))}>{name}</button>)}
     </nav>
     <label className="bd-switch">BoQ step
       <select value={stage} onChange={e=>go(firstInStage(Number(e.target.value)))}>
-        {stages.map((name,i)=><option key={name} value={i}>{name}</option>)}
+        {stages.map((name,i)=>(i===0||i===5||selectedIndices.some(index=>stageOf(index)===i))&&<option key={name} value={i}>{name}</option>)}
       </select>
     </label>
     {page===-1&&<>
@@ -181,10 +187,20 @@ export default function BoqDocument({draft:d,change,onDownload,busy,sourceLabel,
       {d.second&&d.base===d.second&&<p role="alert" className="bd-flag">Choose a different second currency.</p>}
       {reviewed&&(!d.title.trim()||!d.location.trim()||!canConvert)&&<p className="bd-flag">Complete the project title, location, two currency codes and a positive exchange rate before downloading.</p>}
       {fill}
+      <fieldset className="bd-section-choice"><legend>Which BoQ sections do you want to include?</legend>
+        <p>Only selected sections appear in the following questions. Unselected sections remain at zero in the Excel template and are excluded from the total. Your saved prices are preserved if you change the selection later.</p>
+        <div className="formgrid">
+        {boqSections.map(item=><label key={item.id} className="toggle"><input type="checkbox" disabled={busy}
+          checked={selectedIds.includes(item.id)} aria-label={'Include '+item.id+' '+item.title}
+          onChange={event=>update({enabledSections:event.target.checked
+            ?[...new Set([...selectedIds,item.id])]
+            :selectedIds.filter(id=>id!==item.id)})}/>{item.id} {item.title}</label>)}
+        </div>
+      </fieldset>
     </>}
     {section&&<>
       {stage!==4&&<div className="bd-groups">
-        {boqSections.map((s,i)=>stage===stageOf(i)&&<button type="button" key={s.id} aria-pressed={i===page}
+        {boqSections.map((s,i)=>selectedIds.includes(s.id)&&stage===stageOf(i)&&<button type="button" key={s.id} aria-pressed={i===page}
           onClick={()=>go(i)}>{s.id} {s.title}</button>)}
       </div>}
       <h2>{questions[section.id]}</h2>
@@ -220,19 +236,19 @@ export default function BoqDocument({draft:d,change,onDownload,busy,sourceLabel,
       <div className="bd-sheet bd-review">
         <table aria-label="BoQ totals by section">
           <thead><tr><th scope="col">Section</th><th scope="col">{base}</th><th scope="col">{second}</th></tr></thead>
-          <tbody>{boqSections.map((s,i)=><Fragment key={s.id}>
+          <tbody>{boqSections.map((s,i)=>selectedIds.includes(s.id)&&<Fragment key={s.id}>
             {s.id==='D'&&<tr className="bd-sub"><th scope="row">Subtotal before logistics and taxes</th>{amounts(95)}</tr>}
             <tr><th scope="row"><button type="button" onClick={()=>go(i)}>{s.id} {s.title}</button></th>{amounts(s.subtotal)}</tr>
           </Fragment>)}</tbody>
           <tfoot><tr><th scope="row">Total</th>{amounts(105)}</tr></tfoot>
         </table>
       </div>
-      <p>Choose any section to revise it. Excel includes every line, even those at zero. Changing a quantity, unit price or exchange rate in Excel updates the totals.</p>
+      <p>Choose any included section to revise it. Excel keeps all template rows; excluded sections have zero totals. Changing an active quantity, unit price or exchange rate in Excel updates the totals.</p>
     </>}
     <div className="bd-actions">
-      {page>=0&&<button type="button" onClick={()=>go(page-1)}>Back</button>}
-      {page<last?<button type="button" className="primary" onClick={()=>go(page+1)}>
-        {page===last-1?'Review BoQ':'Continue to '+boqSections[page+1].title}
+      {page>=0&&<button type="button" onClick={()=>go(previousPage)}>Back</button>}
+      {page<last?<button type="button" className="primary" disabled={!selectedIndices.length||busy} onClick={()=>go(nextPage)}>
+        {nextPage===last?'Review BoQ':'Continue to '+boqSections[nextPage].title}
       </button>:<button type="button" className="primary" disabled={busy||errors.length>0} onClick={onDownload}>
         <FileSpreadsheet size={18} aria-hidden="true"/>Download BoQ Excel
       </button>}

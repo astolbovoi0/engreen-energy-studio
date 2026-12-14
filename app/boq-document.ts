@@ -14,6 +14,8 @@ export type BoqDraft = {
   second: string;
   fx: number | null;
   spares: number | null;
+  /** Optional opt-in sections. Missing in older drafts means all sections enabled. */
+  enabledSections?: string[];
   lines: Record<number, {
     qty: number | null;
     rate: number | null;
@@ -161,7 +163,10 @@ export function calculateBoq(d: BoqDraft) {
   if (!validCode(d.second)) errors.push('Enter the second currency as a three-letter code.');
   else if (d.base === d.second) errors.push('Choose two different currencies.');
   const fx = value(d.fx, 'The exchange rate', true);
-  const spares = value(d.spares, 'Spare PV modules (%)');
+  const enabled=(id:string)=>!Array.isArray(d.enabledSections)||d.enabledSections.includes(id);
+  if(Array.isArray(d.enabledSections)&&!d.enabledSections.some(id=>boqSections.some(section=>section.id===id)))
+    errors.push('Select at least one BoQ section.');
+  const spares=enabled('C.1')?value(d.spares, 'Spare PV modules (%)'):0;
   const sum = (ids: number[], field: 'total' | 'converted') => ids.reduce((n, id) => n + rows[id][field], 0);
   const sumFormula = (ids: number[], column: string) => 'SUM(' + ids.map(id => column + id).join(',') + ')';
   function subtotal(row: number, ids: number[], contiguous = false) {
@@ -178,6 +183,14 @@ export function calculateBoq(d: BoqDraft) {
   }
   for (const group of boqSections) {
     for (const {row, code} of group.items) {
+      if(!enabled(group.id)){
+        // Keep the Excel template row for traceability, but neither request
+        // its data nor include its saved value in the displayed totals.
+        rows[row]={qty:0,rate:0,total:0,converted:0};
+        formulas['G'+row]='0';
+        formulas['H'+row]='G'+row+'*$H$6';
+        continue;
+      }
       const input = d.lines?.[row];
       required(input?.description, 'a description for ' + code);
       required(input?.unit, 'a unit for ' + code);

@@ -18,6 +18,7 @@ test('the document copies a confirmed header without inheriting project prices o
   p.boq_rates[21]=300;
   p.settings.capex_pv=400;
   const draft=initialBoq(p);
+  assert.deepEqual(draft.enabledSections,[]);
   assert.deepEqual([draft.title,draft.location,draft.base,draft.second,draft.fx],['Study','Site','USD','ZAR',18]);
   assert.ok(Object.values(draft.lines).every(row=>row.rate===0));
   const changed=trackLinkedInputs(p,{...p,settings:{...p.settings,display_currency:'GBP'}});
@@ -81,6 +82,7 @@ test('selected scenario uses new capacities and its own generator power factor, 
   const previous=structuredClone(draft);
   const sizes=boqSizes(p,entry);
   assert.deepEqual(sizes,{21:5,22:5,23:5,25:50,28:100});
+  draft.enabledSections=['A.2'];
   const next=withBoqSizes(draft,{...sizes,26:20});
   assert.deepEqual(draft,previous);
   assert.equal(next.lines[26].qty,10);

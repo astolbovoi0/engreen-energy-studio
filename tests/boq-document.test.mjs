@@ -140,3 +140,24 @@ test('new studies have no mandatory ENS limits unless user deliberately opts in'
  assert.equal(seed.settings.limit_priority_unserved,false);
  assert.equal(seed.settings.limit_unserved,false);
 });
+
+test('unselected BoQ sections ask no price, count zero, and retain saved values for later selection',()=>{
+ const d=draft();
+ d.enabledSections=['A.2'];
+ d.lines[21].qty=5;d.lines[21].rate=100;
+ d.lines[60].qty=10;d.lines[60].rate=10000;
+ d.lines[99].qty=15;
+ d.lines[98].rate=null;
+ const before=structuredClone(d);
+ const {rows,formulas,errors}=calculateBoq(d);
+ assert.deepEqual(errors,[]);
+ assert.equal(rows[21].total,500);
+ assert.equal(rows[60].total,0);
+ assert.equal(rows[99].total,0);
+ assert.equal(rows[105].total,500);
+ assert.equal(formulas.G60,'0');
+ assert.equal(formulas.G99,'0');
+ assert.deepEqual(d,before,'opt-out does not destroy entered values');
+ d.enabledSections.push('B.2');
+ assert.equal(calculateBoq(d).rows[60].total,100000);
+});

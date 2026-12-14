@@ -1,4 +1,4 @@
-import {newBoqDraft,type BoqDraft} from './boq-document.ts';
+import {newBoqDraft,boqSections,type BoqDraft} from './boq-document.ts';
 import {keepReference,optimizedAddition} from './existing-assets.ts';
 import {linkedChanges} from './project-state.ts';
 import {componentSelected} from './system-options.ts';
@@ -11,6 +11,7 @@ const finite=(value:unknown):value is number=>typeof value==='number'&&Number.is
 /** A new document borrows the project header only. Its rates remain independent. */
 export function initialBoq(project:D):BoqDraft {
   const draft=newBoqDraft();
+  draft.enabledSections=[];
   const s=project.settings||{};
   if(typeof s.name==='string')draft.title=s.name;
   const location=s.location??project.location;
@@ -37,6 +38,11 @@ export function hydrateBoq(raw:unknown,project:D):BoqDraft {
   for(const key of ['title','location','base','second'] as const){
     if(typeof raw[key]==='string')draft[key]=raw[key];
   }
+  // Saved drafts predating section selection keep all 47 editable lines.
+  // New drafts start with nothing selected and ask only chosen sections.
+  if(Array.isArray(raw.enabledSections))
+    draft.enabledSections=[...new Set(raw.enabledSections.filter((id:unknown)=>typeof id==='string'&&boqSections.some(section=>section.id===id)))];
+  else if(object(raw.lines))delete draft.enabledSections;
   if(base!==draft.base||second!==draft.second)draft.fx=null;
   for(const key of ['fx','spares'] as const){
     if(Object.hasOwn(raw,key))draft[key]=finite(raw[key])?raw[key]:null;
