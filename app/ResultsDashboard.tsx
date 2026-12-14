@@ -50,6 +50,8 @@ export default function ResultsDashboard({entry, currency, stale, onEnergy, onFi
   ].map(([key, label, unit]) => ({key, label, unit, total: finiteNumber(r.total_sizes?.[key] ?? r.sizes?.[key]), added: finiteNumber(r.new_sizes?.[key] ?? r.sizes?.[key]), retained: finiteNumber(r.retained_sizes?.[key]) ?? 0})).filter(asset => asset.total !== null && asset.total > 0);
   const financialRows = comparison.financial.filter(row => ['grid_cost', 'diesel_cost', 'om', 'unserved_cost', 'cash'].includes(row.key) || (row.project !== null && row.project !== 0) || (row.bau !== null && row.bau !== 0));
   const energyRows = comparison.energy.filter(row => ['load', 'served_pct', 'unserved'].includes(row.key) || (row.project !== null && row.project !== 0) || (row.bau !== null && row.bau !== 0));
+  const priorityUnserved = (r.annual || []).reduce((total: number, year: D) => total + Math.max(0, Number(year.priority_unserved) || 0), 0);
+  const onsetShortfall = Math.max(0, Number(r.constraint_violations?.reserve_at_blackout_start_shortfall_kWh) || 0);
   const optimization = settings.study === 'Optimize' || !!entry.search?.method;
   const unavailableIrr = settings.objective === 'Max IRR' && (r.irr_status !== 'OK_UNIQUE' || !entry.manual_override && entry.search?.objective_status === 'NO_FEASIBLE_UNIQUE_IRR');
   const frontier = entry.search?.pareto;
@@ -58,7 +60,9 @@ export default function ResultsDashboard({entry, currency, stale, onEnergy, onFi
   return <div className="results-dashboard" aria-label="Results overview">
     <div className="rd-heading"><div><span className="eyebrow">YOUR STUDY AT A GLANCE</span><h2>Results overview</h2><p>{entry.name || 'Selected solution'}{years ? ` · ${years}-year study` : ''} · {currency}</p></div><div className="actions"><button onClick={onEnergy}>Energy details</button><button onClick={onFinance}>Financial details</button></div></div>
     {stale && <p className="warning" role="status">These results belong to the previous inputs. Recalculate to update this comparison.</p>}
-    {r.feasible === false && <p className="warning" role="status"><b>One or more service or battery reserve targets are not met.</b> Review the energy results before adopting this solution.</p>}
+    {r.feasible === false && <p className="warning" role="status"><b>Infeasible design: one or more service or battery reserve targets are not met.</b> These sizes are diagnostic, not a valid solution for the enabled constraints.</p>}
+    {onsetShortfall > 1e-6 && <p className="warning" role="alert"><b>Blackout reserve unavailable:</b> the battery starts at least one outage up to {fmt(onsetShortfall, 3)} kWh below the required reserve. This violates the technical reserve check even if installed battery power and capacity are sufficient. Review diesel charging and running battery priority.</p>}
+    {priorityUnserved > 1e-6 && <p className="warning" role="alert"><b>Critical load not fully served:</b> {fmt(priorityUnserved, 3)} kWh of priority demand is unserved across the economic life. {settings.limit_priority_unserved ? 'The configured critical ENS limit must also be satisfied.' : 'The optional explicit critical ENS limit is currently switched off.'} Check the startup dispatch and the SOC at each outage onset.</p>}
     {unavailableIrr && <p className="warning" role="status"><b>No feasible solution with a unique investment IRR was found.</b> This is a diagnostic design. Review the investment flows and service or reserve constraints before using it as a decision.</p>}
     <div className="rd-top-grid">
       <section className="card rd-benefit">

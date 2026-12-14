@@ -470,7 +470,13 @@ def operate(p,z,grouped,calendars,detail=False,progress=None,*,dispatch_year=Non
                 soc+=f['pv_charge']*hours*eff
                 f['export']=min(max(0,pv-f['pv_to_load']-f['pv_charge']),s['export_limit']) if ok else 0.
                 f['curtail']=max(0,pv-f['pv_to_load']-f['pv_charge']-f['export'])
-                protected=reserve if phase=='grid' or phase=='islanded' and z['diesel']>0 else floor
+                # The design reserve may be released only during generator startup.
+                # Once diesel is running, prevent battery-first dispatch from
+                # spending the next blackout's protected energy. Surplus SOC
+                # above the target may still serve load before diesel.
+                protected=reserve if (phase=='grid' or
+                    phase=='islanded' and z['diesel']>0 or
+                    phase=='running' and s['reserve_design_enforced']) else floor
                 for source in order if ok else running_order if phase=='running' else ['battery']:
                     if source=='battery':
                         if phase=='grid' and not s['use_battery_grid'] or phase=='running' and s['battery_running_scope']=='Disabled' or f['pv_charge']>1e-12:continue

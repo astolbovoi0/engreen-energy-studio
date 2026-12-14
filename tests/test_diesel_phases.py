@@ -94,6 +94,43 @@ class DieselPhasesTests(unittest.TestCase):
         p=fixture(diesel_start_trigger='When needed');p['settings']['reserve']=5
         a,b=run(p)['dispatch'][:2];self.assertEqual(a['diesel_start_command'],0);self.assertEqual(a['soc_end'],10)
         self.assertEqual(b['diesel_start_command'],1);self.assertAlmostEqual(b['diesel_startup_h'],5/60)
+    def test_enforced_reserve_recovers_between_outages_even_with_battery_first(self):
+        # Regression for a real failure: battery-first running emptied the
+        # startup reserve and left the next outage without critical energy.
+        p=fixture(hours=5,system='Grid connected',grid_mode='Profile',
+                  initial_soc_mode='Minimum plus reserve',reserve_design_enforced=True,
+                  reserve=1,dod=.9,rte=1,startup_hours=5/60,
+                  outage_dispatch_order='Battery, then Diesel',
+                  battery_running_scope='All load',diesel_charge_battery=True,
+                  diesel_charge_target='Blackout reserve')
+        p['components']['grid']['fixed']=20
+        for row,ok in zip(p['profiles'],[0,1,1,0,1]):
+            row['grid_available']=ok
+        result=run(p);rows=result['dispatch'];target=20*(1-.9)+1
+        self.assertAlmostEqual(rows[0]['soc_start'],target)
+        self.assertGreater(rows[0]['startup_battery_discharge_kWh'],0)
+        self.assertAlmostEqual(rows[0]['soc_end'],target)
+        self.assertGreater(rows[0]['diesel_to_battery'],0)
+        self.assertAlmostEqual(rows[3]['soc_start'],target)
+        self.assertAlmostEqual(rows[3]['soc_end'],target)
+        self.assertAlmostEqual(result['annual'][0]['priority_unserved'],0)
+        self.assertAlmostEqual(result['reserve_status']['maximum_outage_start_shortfall_kWh'],0)
+        self.assertTrue(result['feasible'])
+        legacy=copy.deepcopy(p);legacy['settings']['reserve_design_enforced']=False
+        old=run(legacy)
+        self.assertLess(old['dispatch'][0]['soc_end'],target)
+        self.assertGreater(old['dispatch'][3]['priority_unserved'],0)
+        # Excel's independent formulas must reproduce both the restored
+        # battery inventory and the diesel-to-BESS charging flow.
+        workbook=openpyxl.load_workbook(io.BytesIO(reports.export_workbook(
+            ROOT/'public/Engreen_Master.xlsx',model.run(p,log=lambda _:None))))
+        first=__import__('json').loads(workbook['Methodology']['B40'].value)[0]['dispatch_ranges']['1'][0]
+        calc=ExcelValues(workbook)
+        for row,dispatch in enumerate(rows,first):
+            for col,key in [('AF','soc_end'),('AG','priority_unserved'),('BA','diesel_to_battery')]:
+                self.assertAlmostEqual(calc.value('Energy',col+str(row)),dispatch[key],places=8,
+                                       msg=f'{key} in dispatch row {row}')
+
     def test_grid_return_cancels_timer_repeated_outage_restarts(self):
         p=fixture(system='Grid connected',grid_mode='Profile');p['settings']['startup_hours']=1.5
         for d,ok in zip(p['profiles'],[0,1,0,0]):d['grid_available']=ok
