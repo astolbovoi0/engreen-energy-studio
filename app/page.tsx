@@ -11,7 +11,7 @@ import ManualProfileEntry from './ManualProfileEntry';
 import {chartSeries} from './chart-series';
 import CurrencySetup from './CurrencySetup';
 import {currencyCodeHint,inputCurrency,reportingEntry,reportingDispatchValue,reportingDispatchRows} from './currency-inputs';
-import {FinancialMode,SizingBasis} from './StudyBasis';
+import {SizingBasis} from './StudyBasis';
 import BoqGuide from './BoqGuide';
 import ComponentFactors from './ComponentFactors';
 import BoqWorkspace from './BoqWorkspace';
@@ -772,7 +772,7 @@ export default function Home() {
  {tab === 'Project' && <section className="card">{group('Project','Calculation currency')}<HelpNote title="Calculation, input and results currencies">Choose one common currency for comparing project and BAU cash flows. In Prices & funding you can assign different input currencies to purchases and revenues, enter their exchange rates, and select the currency of the results. Changing the currency keeps your existing amounts. Review them and the exchange rates after a change.</HelpNote></section>}
  {tab==='Project'&&<AnnualDemandPathway project={p} change={change} busy={busy} onProfiles={()=>navigate('Load profiles')} onYears={()=>{YearGroup('Demand and users');navigate('Years')}}/>}
  {tab==='Project'&&canEstimateYears(p)&&<section className="card"><h2>Simulation length</h2><p>{estimatesActive(p)?'Simulate years 1–5 and '+p.settings.life+'. Estimate intermediate solar losses and the resulting energy balance.':'Simulate every interval in every economic year.'} This choice is available only in the five-year demand-growth pathway. Change it in Operating rules.</p><button disabled={busy} onClick={()=>navigate('Supply')}>Operating rules</button></section>}
- {tab === 'Project' && <><SizingBasis project={p}/><FinancialMode/></>}
+ {tab === 'Project' && <SizingBasis project={p}/>}
  {tab === 'Project' && <InvestmentMode project={p} change={change} busy={busy}/>}
  {tab==='Project'&&<section className="card">
    <h2>Optional procurement BoQ Excel</h2>

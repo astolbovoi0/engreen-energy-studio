@@ -72,3 +72,8 @@ test('annual multipliers follow base prices, CAPEX and operating costs',()=>{
  assert(!issuesFor(revised,'Years',{},{}).some(x=>x.path==='years.0.om_factor'),'base load setup must not block on a future cost multiplier');
  assert(issuesFor(revised,'Annual adjustments',{},{}).some(x=>x.path==='years.0.om_factor'));
 });
+
+test('unused locked advanced finance placeholder is not displayed in project setup',()=>{
+ const source=readFileSync(new URL('../app/page.tsx',import.meta.url),'utf8');
+ assert(!source.includes('<FinancialMode/>'));
+});
