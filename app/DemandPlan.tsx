@@ -4,6 +4,7 @@ import {fieldId} from './workflow';
 import {inputCurrency} from './currency-inputs';
 import {featureEnabled,withConfiguration} from './system-options';
 import InfoPopover from './InfoPopover';
+import {annualDemandPath,sizingReferenceYear} from './simulation-pathways';
 import {annualDemandIssues,assignProfile,atYear,categoryHasValues,changeAllocation,demandYears,
   duplicateProfile,editableDemandPlan,editCategory,emptyCategory,growthChangeWouldReplaceData,hasEditableRows,interpolateComposition,
   pastedDemand,profileMetrics,setGrowthMode,type CategoryKey,type DemandCategory,type DemandPlan} from './demand-plan';
@@ -25,7 +26,7 @@ export function GrowthPlan({project:p,change,busy}:Props){
   const metrics=useMetrics(p),names=[...metrics.keys()];
   const [copy,setCopy]=useState<CopyOptions|null>(null);
   const [problem,setProblem]=useState(''),[message,setMessage]=useState('');
-  const enabled=Boolean(p.settings.growth_enabled),n=demandYears(p);
+  const enabled=Boolean(p.settings.growth_enabled),n=demandYears(p),pathway=annualDemandPath(p),sizingYear=sizingReferenceYear(p);
   const separate=enabled||(p.annual_custom_fields||[]).includes('profile')||p.years.some((y:D)=>y.profile!==p.years[0]?.profile);
   const preview=copy&&metrics.get(copy.source),factor=1+Number(copy?.percent)/100;
   const previewReady=copy&&copy.percent!==''&&factor>0&&preview?.valid&&Number.isFinite(preview.energy*factor);
@@ -83,17 +84,18 @@ export function GrowthPlan({project:p,change,busy}:Props){
   </div>;
   return <section className="demand-plan growth-plan" aria-label="Annual load profiles" id={fieldId('growth_plan')} tabIndex={-1}>
     <div className="heading-with-info"><h3>Annual load profiles</h3>
-      <InfoPopover title="Annual load profiles">The plant is installed in full before the first operating year. Its design reference is the mature load. Dispatch and financial returns use the actual demand of each year. Energy and peak below refer to the input profile before load margins or grid losses.</InfoPopover>
+      <InfoPopover title="Annual load profiles">The plant is installed in full before the first operating year. With one repeating profile, sizing uses year 1. Five-year growth or distinct annual assignments use the representative year 5 (or the final available year). The final dispatch and cash flows use the actual conditions of every economic year. Energy and peak below exclude load margins and grid losses.</InfoPopover>
     </div>
     {p.years.length>1&&<label className="toggle"><input type="checkbox" checked={enabled} disabled={busy} onChange={e=>toggle(e.target.checked)}/>Model demand growth through year {Math.min(p.years.length,5)}</label>}
     {enabled?<p>Year {n} is the sizing reference.{p.years.length>n?' From year '+(n+1)+' onward, its profile is the basis for annual growth. The consumer mix repeats.':''} Sizing uses only this year's dispatch. The final simulation applies each year's prices at fixed capacities. Choose profiles from Load profiles or duplicate a previous year and adjust its demand.</p>:
-      p.years.length>1&&<label className="toggle"><input type="checkbox" checked={separate} disabled={busy} onChange={e=>custom(e.target.checked)}/>Choose a separate profile for each year</label>}
+      <>{p.years.length>1&&<label className="toggle"><input type="checkbox" checked={separate} disabled={busy} onChange={e=>custom(e.target.checked)}/>Choose a separate profile for each year</label>}
+      <p className="demand-note">{pathway==='repeated'?'One supplied annual profile is reused. Sizing uses year 1; each economic year is physically simulated.':'Distinct annual profiles are used without growth interpolation. Sizing uses representative year '+sizingYear+'; every annual profile is simulated in its assigned year.'}</p></>}
     {!names.length?<p>Import or enter a load profile first.</p>:
       <div className="tablewrap"><table>
         <thead><tr><th>Year</th><th>Load profile</th><th>kWh/year</th><th>Peak kW</th>{separate&&<th>New profile</th>}</tr></thead>
         <tbody>{series(separate?n:1).map(i=>{
           const m=metrics.get(String(p.years[i].profile));
-          const designation=enabled&&i===n-1;
+          const designation=pathway!=='repeated'&&i===sizingYear-1;
           return <GrowthRow key={i} active={designation} year={separate?String(i+1):'All years'} profile={profileInput(i)}
             energy={m?.valid?number(m.energy):'—'} peak={m?.valid?number(m.peak):'—'}
             duplicate={separate?<button type="button" disabled={busy} aria-label={'Duplicate a profile for year '+(i+1)} aria-expanded={copy?.index===i} onClick={()=>copy?.index===i?setCopy(null):choose(i)}>Duplicate</button>:null}
