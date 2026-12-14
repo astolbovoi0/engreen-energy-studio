@@ -249,3 +249,45 @@ test('switching annual pathways does not silently reactivate a hidden estimation
  const again=plan.setGrowthMode(off,true);
  assert.equal(again.settings.estimate_energy,false);
 });
+
+test('choosing a repeated annual input retains 20 economic years, prices and source profiles',()=>{
+ const growing=plan.setGrowthMode(project(),true);
+ const supplied=plan.duplicateProfile(growing,'Base',4,'Year 5',20);
+ supplied.grand_total={first:'Base',last:'Year 5',names:['Base','Base','Base','Base','Year 5'],supplied:[true,false,false,false,true]};
+ supplied.settings.estimate_energy=true;
+ supplied.settings.post_growth_pct=3;
+ supplied.years[7].discount=12;
+ const original=structuredClone(supplied);
+ const repeated=plan.chooseAnnualDemandPath(supplied,'repeated');
+ assert.equal(simulation.annualDemandPath(repeated),'repeated');
+ assert.equal(repeated.settings.life,20);
+ assert.deepEqual(repeated.years.map(y=>y.profile),Array(20).fill('Base'));
+ assert.equal(repeated.settings.growth_enabled,false);
+ assert.equal(repeated.settings.estimate_energy,false);
+ assert.equal(repeated.settings.post_growth_pct,0);
+ assert.equal(repeated.settings.inputs_reviewed,false);
+ assert.equal(repeated.years[7].discount,12);
+ assert.equal(simulation.canEstimateYears(repeated),false);
+ assert.ok(!('grand_total' in repeated));
+ assert.deepEqual(repeated.profiles,original.profiles);
+ assert.deepEqual(supplied,original,'do not mutate saved growth input');
+ const again=plan.chooseAnnualDemandPath(repeated,'growth');
+ assert.equal(again.settings.growth_enabled,true);
+ assert.equal(again.settings.estimate_energy,false,'year estimates require an explicit choice');
+ assert.equal(simulation.canEstimateYears(again),true);
+});
+
+test('guided choice explains why one input year differs from 20 economic years',()=>{
+ const source=read('../app/AnnualDemandPathway.tsx');
+ const compiled=ts.transpileModule(source,{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX}}).outputText;
+ const module={exports:{}},imports={'react/jsx-runtime':jsxRuntime,'./workflow':{fieldId},'./demand-plan':plan,'./simulation-pathways':simulation,'./demand-plan.css':{}};
+ vm.runInNewContext(compiled,{module,exports:module.exports,require:key=>imports[key]});
+ const render=p=>renderToStaticMarkup(React.createElement(module.exports.default,{project:p,change(){},onProfiles(){},onYears(){}}));
+ const normal=render(project());
+ assert.match(normal,/One annual profile, repeated/);
+ assert.match(normal,/Up to five years of demand growth/);
+ assert.match(normal,/20-year economic life/);
+ assert.match(normal,/Selected: one repeated input year/);
+ const growth=render(plan.setGrowthMode(project(),true));
+ assert.match(growth,/Selected: five-year demand growth/);
+});

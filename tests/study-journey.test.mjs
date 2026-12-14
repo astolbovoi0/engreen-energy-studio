@@ -80,3 +80,10 @@ test('results require actual results, empty journeys stay empty and navigation c
   const active=render({...props,currentPage:'Energy'});assert.match(active,/aria-current="step"/);assert.doesNotMatch(active,/Section -?\d+ of 0|Start:|undefined/);
   for(const button of buttons(StudyJourney({...props,disabled:true})))assert.equal(button.props.disabled,true);
 });
+
+test('financial adjustment section belongs to costs, not the initial demand step',()=>{
+ const project=freshProject(seed),order=basePages(project,false),stages=studyJourneyStages(project,order,false);
+ assert(stages.find(stage=>stage.id==='costs').pages.includes('Annual adjustments'));
+ assert(!stages.find(stage=>stage.id==='load').pages.includes('Annual adjustments'));
+ assert(order.indexOf('Annual adjustments')>order.indexOf('Operating costs'));
+});

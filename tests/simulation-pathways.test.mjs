@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {annualDemandPath,annualPathDescription,canEstimateYears,estimatesActive,sizingReferenceYear} from '../app/simulation-pathways.ts';
-import {freshProject,prepareInputs} from '../app/workflow.ts';
+import {freshProject,prepareInputs,pages,issuesFor} from '../app/workflow.ts';
 const seed=JSON.parse(readFileSync(new URL('../public/defaults.json',import.meta.url),'utf8'));
 
 test('one repeated 8,760-hour load profile never offers intermediate estimates, even with 20 economic years',()=>{
@@ -51,4 +51,24 @@ test('simulation-years settings are rendered only for the growth route',()=>{
  const source=readFileSync(new URL('../app/DispatchSetup.tsx',import.meta.url),'utf8');
  assert.match(source,/const estimateAvailable=canEstimateYears\(p\)/);
  assert.match(source,/\{estimateAvailable&&<section className="card dispatch-setup">/);
+});
+
+test('five-year profile uploader is gated by the growth route, not the economic lifetime',()=>{
+ const source=readFileSync(new URL('../app/page.tsx',import.meta.url),'utf8');
+ assert(source.includes("tab==='Project'&&<AnnualDemandPathway"));
+ assert(source.includes("p.settings.growth_enabled===true&&<GrandTotalSetup"));
+ assert(source.includes("p.settings.growth_enabled&&p.grand_total?<GrandTotalSummary"));
+});
+
+test('annual multipliers follow base prices, CAPEX and operating costs',()=>{
+ const p=freshProject(seed);
+ const order=pages(p);
+ assert(order.indexOf('Years')<order.indexOf('Energy prices'));
+ assert(order.indexOf('Energy prices')<order.indexOf('Annual adjustments'));
+ assert(order.indexOf('Operating costs')<order.indexOf('Annual adjustments'));
+ assert(order.indexOf('Annual adjustments')<order.indexOf('Review'));
+ const revised=structuredClone(p);
+ revised.years[0].om_factor=-2;
+ assert(!issuesFor(revised,'Years',{},{}).some(x=>x.path==='years.0.om_factor'),'base load setup must not block on a future cost multiplier');
+ assert(issuesFor(revised,'Annual adjustments',{},{}).some(x=>x.path==='years.0.om_factor'));
 });
