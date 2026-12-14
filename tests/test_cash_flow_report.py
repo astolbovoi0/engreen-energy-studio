@@ -101,14 +101,14 @@ class CashFlowReportTests(unittest.TestCase):
         def check(label,expected,n=0):
             self.assertAlmostEqual(value(calc,label,n),fx*expected,places=6,msg=(label,n))
         check('Net investment',-fin['net_capex'])
-        check('Full CAPEX cash flow',-fin['gross_capex'])
+        check('Cash flow without contributions',-fin['gross_capex'])
         check('Grant',result['boq']['grants'])
         balance=-fin['net_capex']
         for n,year in enumerate(fin['years'],1):
             check('EBITDA',year['revenue']-year['opex'],n)
-            check('Subsidized cash flow',year['cash']+year['unserved_cost'],n)
+            check('Cash flow with contributions',year['cash']+year['unserved_cost'],n)
             balance+=year['cash']+year['unserved_cost']
-            check('Cumulative cash flow with support',balance,n)
+            check('Cumulative cash flow with contributions',balance,n)
             self.assertAlmostEqual(value(calc,'Discount factor',n),year['factor'])
         if run.get('bau'):
             check('Economic NPV vs BAU',result['npv'])

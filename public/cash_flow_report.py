@@ -714,11 +714,11 @@ def _statement(cf, t, d, run, groups):
     row('residual','Residual value',lambda n:project('residual',n))
     row('economic_before_capex','Economic CF before investment',lambda n:
         f'={r("economic_margin",n)}-{r("replacement",n)}+{r("residual",n)}',total=True)
-    row('financial','Subsidized cash flow',lambda n:f'={r("ebitda",n)}-{r("replacement",n)}+{r("residual",n)}',
+    row('financial','Cash flow with contributions',lambda n:f'={r("ebitda",n)}-{r("replacement",n)}+{r("residual",n)}',
         zero='='+r('net'),total=True)
-    row('full','Full CAPEX cash flow',lambda n:'='+r('financial',n),zero='='+r('investment'),total=True)
-    cumulative('sub_total','Cumulative cash flow with support','financial')
-    cumulative('unsub_total','Cumulative cash flow without support','full')
+    row('full','Cash flow without contributions',lambda n:'='+r('financial',n),zero='='+r('investment'),total=True)
+    cumulative('sub_total','Cumulative cash flow with contributions','financial')
+    cumulative('unsub_total','Cumulative cash flow without contributions','full')
     row('wacc','WACC / discount rate',lambda n:'='+t.link('discount',n),'%',fmt=RATE)
     row('discount','Discount factor',lambda n:f'={r("discount",n-1)}/(1+{r("wacc",n)})','×',zero=1,fmt=FACTOR)
     if not run.get('bau'):

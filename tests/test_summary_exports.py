@@ -123,7 +123,7 @@ class SummaryExports(unittest.TestCase):
                 expected=simulate(p)['result']
                 book['BoQ']['F21'].value+=200
                 updated=Values(book)
-                self.assertAlmostEqual(value(updated,'Full CAPEX cash flow'),-2*expected['boq']['gross'])
+                self.assertAlmostEqual(value(updated,'Cash flow without contributions'),-2*expected['boq']['gross'])
                 self.assertAlmostEqual(value(updated,'Economic NPV vs BAU'),2*expected['npv'],places=6)
 
     def test_preliminary_costs_charge_only_new_assets_and_no_bau_is_supported(self):
