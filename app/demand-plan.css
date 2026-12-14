@@ -70,3 +70,9 @@
 .demand-plan .composition-preview .actions { margin-bottom: 0; }
 .demand-plan .composition-preview mark { padding: .15rem .3rem; background: #ffedbc; color: #463400; }
 .demand-plan .composition-preview td { white-space: nowrap; text-align: right; }
+
+/* Explicit annual-input pathway choice. */
+.annual-path-choice .studychoices {margin: .85rem 0;}
+.annual-path-choice .studychoices > button {text-align: left;}
+.annual-path-choice .studychoices > button[aria-pressed="true"] {outline: 2px solid var(--teal);outline-offset: 2px;}
+.annual-path-choice .demand-path-help {margin: .85rem 0;}

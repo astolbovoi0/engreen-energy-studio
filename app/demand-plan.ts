@@ -110,6 +110,18 @@ export function setGrowthMode(p:D,enabled:boolean):D{
   return next;
 }
 
+/** Choose a guided annual-input pathway. Economic life and all source data
+ * remain unchanged; stale, now-hidden growth preferences are cleared. */
+export function chooseAnnualDemandPath(p:D,mode:'repeated'|'growth'):D{
+  if(mode==='growth')return setGrowthMode(p,true);
+  const next=setGrowthMode(p,false),source=String(p.years[0]?.profile??'Base');
+  next.years=next.years.map((year:D)=>({...year,profile:source}));
+  next.annual_custom_fields=(next.annual_custom_fields||[]).filter((field:string)=>field!=='profile');
+  delete next.grand_total;
+  next.settings={...next.settings,estimate_energy:false,post_growth_pct:0,inputs_reviewed:false};
+  return next;
+}
+
 export const emptyCategory=(name:string):DemandCategory=>({name,opening_users:0,users:[0],energy:[0],tariff:[0],fee:[0]});
 export function editableDemandPlan(p:D):DemandPlan{
   if(p.demand_plan){
