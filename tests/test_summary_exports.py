@@ -65,9 +65,9 @@ class SummaryExports(unittest.TestCase):
                 self.assertAlmostEqual(value(calc,'Grid purchases',year,sheet),a['grid'])
                 self.assertAlmostEqual(value(calc,'Fully served hours in profile period',year,sheet),a['service_hours'])
         combined=workbook(run,'combined')
-        self.assertEqual(combined.sheetnames,['Energy','BAU Energy','BoQ','Cash Flow','CF Inputs','CF Detail','CF Assets'])
+        self.assertEqual(combined.sheetnames,['Energy','BAU Energy','BoQ','Cash Flow','CF Inputs','CF Detail','CF Assets','CF Validation'])
         self.assertAlmostEqual(value(Values(combined),'Economic NPV vs BAU'),run['result']['npv'],places=6)
-        self.assertLess(sum(w.max_row for w in combined),500)
+        self.assertLess(sum(w.max_row for w in combined),650,'including explicit year-by-year validation sheet')
 
     def test_annual_interpolation_is_visible_and_links_to_finances(self):
         p=mini_grid(20)
