@@ -701,7 +701,7 @@ def _statement(cf, t, d, run, groups):
         row(key,label,lambda n,k=source:project(k,n))
     row('opex','OPEX (grid + diesel + O&M)',lambda n:
         f'=SUM({r("grid_cost",n)}:{r("om_cost",n)})',total=True)
-    row('ebitda','EBITDA proxy (excl. ENS)',lambda n:
+    row('ebitda','EBITDA',lambda n:
         f'={r("sales",n)}+{r("capacity",n)}-{r("opex",n)}',total=True)
     row('economic_margin','Economic operating margin (incl. ENS)',
         lambda n:f'={r("ebitda",n)}-{r("ens_cost",n)}',total=True)
