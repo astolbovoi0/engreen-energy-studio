@@ -48,6 +48,26 @@ class InvestmentReturnReportTests(unittest.TestCase):
         self.assertEqual(changed.value('Investment returns','E6'),'RERUN_REQUIRED');self.assertEqual(changed.value('Investment returns','D6'),'n.a.')
         self.assertEqual(changed.value('Business Plan',f'H{bp_row}'),'n.a.')
 
+    def test_discounted_payback_appears_in_business_plan_and_links_to_editable_cash_flow(self):
+        for bau in (True,False):
+            p=reference_project()
+            p['settings']['use_bau']=bau
+            _,book,_=exported(p)
+            bp=book['Business Plan']
+            matches=[cell.row for cell in bp['F'] if cell.value=='Discounted PBP versus BAU [years]']
+            self.assertEqual(len(matches),1)
+            cell=bp[f'H{matches[0]}']
+            if bau:
+                flow=book['Cash Flow']
+                rows=[item.row for item in flow['B'] if item.value=='Discounted payback vs BAU']
+                self.assertEqual(len(rows),1)
+                self.assertEqual(cell.value,f"='Cash Flow'!D{rows[0]}")
+                eval_formula=CertificateValues(book)
+                self.assertEqual(eval_formula.value('Business Plan',cell.coordinate),
+                                 eval_formula.value('Cash Flow',f'D{rows[0]}'))
+            else:
+                self.assertEqual(cell.value,'BAU required')
+
     def test_missing_bau_and_undefined_returns_are_not_zero_or_absolute_irr(self):
         p=reference_project();p['settings']['use_bau']=False
         _,book,_=exported(p);calc=CertificateValues(book)

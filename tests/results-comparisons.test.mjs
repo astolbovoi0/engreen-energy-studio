@@ -146,3 +146,26 @@ test('the dashboard displays economic and financial IRRs versus BAU with their d
   assert.match(html, /Annual return versus BAU/);assert.match(html, /Economic IRR/);assert.match(html, />12.5%<\/strong>/);
   assert.match(html, /Financial IRR · excluding unserved-energy value/);assert.match(html, />8%<\/strong>/);assert.match(html, /year-zero net investment/);
 });
+
+
+test('discounted PBP is visible in the main results with an explicit BAU basis and honest unavailable statuses', () => {
+  const e = entry('Payback example', -400);
+  const render = () => renderToStaticMarkup(React.createElement(ResultsDashboard, {entry: e, currency: 'USD', stale: false, onEnergy() {}, onFinance() {}, onBudget() {}, onBau() {}}));
+  Object.assign(e.result, {discounted_pbp: 7, discounted_pbp_status: 'RECOVERED', discounted_pbp_reversal_year: null});
+  let html = render();
+  assert.match(html, /Discounted PBP · versus BAU/);
+  assert.match(html, />Year 7<\/strong>/);
+  assert.match(html, /Financial cash flows only; excludes monetized unserved energy/);
+  e.result.discounted_pbp_status = 'NOT_REACHED'; e.result.discounted_pbp = null;
+  html = render(); assert.match(html, />Not reached<\/strong>/);
+  assert.doesNotMatch(html, />Year 7<\/strong>/);
+  e.result.discounted_pbp_status = 'NO_INCREMENTAL_INVESTMENT';
+  html = render(); assert.match(html, />No extra outlay<\/strong>/);
+  e.result.discounted_pbp_status = 'RECOVERED'; e.result.discounted_pbp = 2; e.result.discounted_pbp_reversal_year = 5;
+  html = render(); assert.match(html, /balance becomes negative again in year 5/);
+  delete e.bau;
+  html = render(); assert.match(html, />BAU required<\/strong>/);
+  e.bau = {financial: {npv: -500}};
+  delete e.result.discounted_pbp_status;
+  html = render(); assert.match(html, />Recalculate<\/strong>/);
+});

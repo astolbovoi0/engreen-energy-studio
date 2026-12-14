@@ -1042,7 +1042,21 @@ def export_workbook(template,result):
                 for row in ws.iter_rows(min_row=lo,max_row=hi):
                     for x in row:
                         if x.data_type=='f':x.value=fix(x.value)
-        cash_flow_report.add_cash_flow(w,{**run,'inputs':p},links=result_maps[-1],index=si+1,fix=fix,category_refs=category_refs)
+        # PBP is a financial year-end crossing, not an economic ENS valuation.
+        # Link to the editable Cash Flow sheet so changing annual prices or WACC
+        # updates the Business Plan summary without a stale simulated snapshot.
+        flow_sheet=cash_flow_report.add_cash_flow(w,{**run,'inputs':p},links=result_maps[-1],index=si+1,fix=fix,category_refs=category_refs)
+        pbp_row=project_bp_start+11  # Business Plan output row 12; row 9-11 is an explanatory merged note.
+        bp.cell(pbp_row,6,'Discounted PBP versus BAU [years]')
+        payback_source=next((cell.row for cell in flow_sheet['B'] if cell.value=='Discounted payback vs BAU'),None)
+        if payback_source is not None:
+            bp.cell(pbp_row,8,f"='{flow_sheet.title}'!D{payback_source}")
+        else:
+            bp.cell(pbp_row,8,'BAU required')
+        for column in (6,8):
+            bp.cell(pbp_row,column).font=Font(name='Calibri',bold=True,color='087166')
+            bp.cell(pbp_row,column).fill=PatternFill('solid',fgColor=GREEN)
+
     if epos>1048576:raise ValueError('Combined dispatch exceeds the Excel row limit. Export fewer scenarios per workbook.')
     for ws in [energy,bp,bq]:
         for row in ws:
