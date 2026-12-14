@@ -88,7 +88,7 @@ test('BAU-only independent or own-rate batteries do not require a project C-rate
 });
 
 test('completed BAU is recognized from saved reference inputs without a duplicate setup step',()=>{
- const p=freshProject(seed);
+ const p=freshProject(seed);p.bau_initial_capex=0;
  p.settings.use_bau=true;p.settings.system='Grid connected';
  Object.assign(p.configuration.bau_components,{pv:true,battery:false,diesel:true});
  p.bau_components.pv.fixed=65;p.bau_components.diesel.fixed=560;p.bau_components.grid.fixed=1000;
