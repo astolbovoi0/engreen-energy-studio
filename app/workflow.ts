@@ -47,7 +47,7 @@ export function stage(page:string):string {
 export function freshProject(seed:D):D {
   const p=structuredClone(seed);p.settings={...searchDefaults,...existingDefaults,...p.settings,search_method:'Genetic algorithm',population:12,generations:6,mutation:.25,elite:2,tournament:3,ga_max_evaluations:60,ga_stall_generations:3,bau_cost_mode:'Independent amounts'};
   for(const k of ['step','rte','initial_soc','c_rate','buy_price','sell_price','unserved_cost','latitude','longitude','utc_offset','export_limit','watchman_salary','technician_salary','lineman_salary','monitoring_fixed','monitoring_per_kw'])p.settings[k]=null;
-  p.model_revision=MODEL_REVISION;p.settings.investment_mode='Preliminary component costs';
+  p.model_revision=MODEL_REVISION;p.settings.investment_mode='Preliminary component costs';p.boq_requested=false;
   p.settings.power_mode='C-rate';p.components.power.optimize=false;
   Object.assign(p.settings,{
     reserve_design_enforced:false,reserve:0,limit_unserved:false,max_unserved_pct:null,limit_priority_unserved:false,priority_unserved_pct:0,
@@ -396,7 +396,7 @@ export function allIssues(p:D,spec:D,sections:D):Issue[]{
 export function prepareInputs(p:D):D {
   const prepareCase=(project:D):D=>{
   const n=applyConfiguration(structuredClone(project)),s=n.settings;
-  delete n.boq_document;
+  delete n.boq_document;delete n.boq_requested;
   for(const [key,value] of Object.entries({...searchDefaults,...existingDefaults}))if(s[key]===undefined)s[key]=value;
   const neutral=(obj:D,k:string,v:number)=>{if(blank(obj[k]))obj[k]=v;};
   for(const scope of ['components','bau_components'])for(const k of keys){

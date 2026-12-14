@@ -1,3 +1,7 @@
+import {boqWorkbookEnabled} from '../app/investment.ts';
+import {projectSignature} from '../app/project-state.ts';
+import {freshProject} from '../app/workflow.ts';
+import seed from '../public/defaults.json' with {type:'json'};
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {boqSections, calculateBoq, newBoqDraft} from '../app/boq-document.ts';
@@ -112,4 +116,27 @@ test('missing fields, invalid exchange rates and non-finite totals block export 
     assert.ok(Number.isFinite(result.rows[105].total));
     assert.ok(Number.isFinite(result.rows[105].converted));
   }
+});
+
+test('standalone procurement BoQ is opt-in, invisible when unchecked and never invalidates energy results',()=>{
+ const p=freshProject(seed);
+ assert.equal(p.boq_requested,false);
+ assert.equal(boqWorkbookEnabled(p),false);
+ const before=projectSignature(p);
+ p.boq_requested=true;
+ assert.equal(boqWorkbookEnabled(p),true);
+ assert.equal(projectSignature(p),before,'BoQ choice must not affect optimizer assumptions');
+ p.boq_document=newBoqDraft();
+ p.boq_requested=false;
+ assert.equal(boqWorkbookEnabled(p),false,'unchecked hides saved draft but does not delete it');
+ assert.ok(p.boq_document);
+ p.boq_requested=undefined;
+ assert.equal(boqWorkbookEnabled(p),true,'older saved BoQ remains discoverable');
+});
+test('new studies have no mandatory ENS limits unless user deliberately opts in',()=>{
+ const p=freshProject(seed);
+ assert.equal(p.settings.limit_priority_unserved,false);
+ assert.equal(p.settings.limit_unserved,false);
+ assert.equal(seed.settings.limit_priority_unserved,false);
+ assert.equal(seed.settings.limit_unserved,false);
 });

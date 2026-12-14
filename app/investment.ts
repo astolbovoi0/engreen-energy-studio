@@ -41,3 +41,10 @@ export const detailedOnlySetting=(key:string)=>key in options.detail_neutral;
 export function inactiveInvestmentTarget(p:D,target:string):boolean {
  const parts=target.split('.');return preliminary(p)?parts[0]==='boq_rates'||parts[0]==='settings'&&detailedOnlySetting(parts[1]):parts[0]==='settings'&&parts[1]?.startsWith('capex_');
 }
+
+/** A standalone procurement BoQ is opt-in and never affects sizing CAPEX.
+ * Legacy projects with an existing saved draft remain discoverable until
+ * the user explicitly deselects the option.
+ */
+export const boqWorkbookEnabled=(p:D):boolean=>
+ p.boq_requested===true||(p.boq_requested===undefined&&!!p.boq_document);

@@ -589,16 +589,16 @@ def evaluate(p,z,grouped,calendars,bau=None,detail=False,progress=None,*,dispatc
     total=sum(y['load'] for y in a);uns=sum(y['unserved'] for y in a);priority=sum(y['priority'] for y in a);pu=sum(y['priority_unserved'] for y in a)
     score=f['npv']-(bau['financial']['npv'] if bau else 0)
     reserve_shortfall=max(0,p['settings']['reserve']-resolved['total']['battery']*p['settings']['dod']) if p['settings']['system']!='Off-grid' and system_config.selected(p,'battery') else 0
-    total_violation=max(0,uns-total*p['settings']['max_unserved_pct']/100) if p['settings'].get('limit_unserved',True) else 0.
-    priority_violation=max(0,pu-priority*p['settings']['priority_unserved_pct']/100) if p['settings'].get('limit_priority_unserved',True) and p['settings']['priority_mode']!='None' else 0.
+    total_violation=max(0,uns-total*p['settings']['max_unserved_pct']/100) if p['settings'].get('limit_unserved',False) else 0.
+    priority_violation=max(0,pu-priority*p['settings']['priority_unserved_pct']/100) if p['settings'].get('limit_priority_unserved',False) and p['settings']['priority_mode']!='None' else 0.
     design=None
     if p['settings'].get('growth_enabled'):
         # The service maxima must be met on the sizing profile itself. Early
         # low-demand years cannot mask unmet energy at full uptake.
         design=a[min(5,len(a))-1]
-        if p['settings'].get('limit_unserved',True):
+        if p['settings'].get('limit_unserved',False):
             total_violation=max(total_violation,design['unserved']-design['load']*p['settings']['max_unserved_pct']/100)
-        if p['settings'].get('limit_priority_unserved',True) and p['settings']['priority_mode']!='None':
+        if p['settings'].get('limit_priority_unserved',False) and p['settings']['priority_mode']!='None':
             priority_violation=max(priority_violation,design['priority_unserved']-design['priority']*p['settings']['priority_unserved_pct']/100)
     continuity_violation=total_violation+priority_violation
     violation=continuity_violation+reserve_shortfall
