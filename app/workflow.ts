@@ -35,13 +35,13 @@ export function potential(p:D,k:string):boolean {
   return componentPotential(p,k);
 }
 export function pages(p:D,includeScenarios=true):string[] {
-  return ['Project','Load profiles','Components',...(potential(p,'pv')?['PVGIS']:[]),'Supply',...(p.settings.system==='Off-grid'?[]:['Grid & outages']),'Years','Energy prices',...(preliminary(p)?['Investment costs']:[]),...(!preliminary(p)&&(featureEnabled(p,'extra_costs')||featureEnabled(p,'distribution'))?['BoQ inputs']:[]),...(Object.keys(p.boq_rates).some(row=>!['75','76'].includes(row)&&rateRequired(p,row))?['BoQ rates']:[]),'Operating costs',...(p.settings.use_bau?['BAU']:[]),...(p.settings.study==='Optimize'?['GA']:[]),...(includeScenarios?['Scenarios']:[]),'Review'];
+  return ['Project','Load profiles','Components',...(potential(p,'pv')?['PVGIS']:[]),'Supply',...(p.settings.system==='Off-grid'?[]:['Grid & outages']),'Years','Energy prices',...(preliminary(p)?['Investment costs']:[]),...(!preliminary(p)&&(featureEnabled(p,'extra_costs')||featureEnabled(p,'distribution'))?['BoQ inputs']:[]),...(Object.keys(p.boq_rates).some(row=>!['75','76'].includes(row)&&rateRequired(p,row))?['BoQ rates']:[]),'Operating costs',...(p.settings.use_bau?['BAU']:[]),'Annual adjustments',...(p.settings.study==='Optimize'?['GA']:[]),...(includeScenarios?['Scenarios']:[]),'Review'];
 }
 export function stage(page:string):string {
   if(['Project','Components','BAU'].includes(page))return 'Project & sizes';
   if(['Load profiles','Years'].includes(page))return 'Demand & years';
   if(['PVGIS','Supply','Grid & outages'].includes(page))return 'Energy & operation';
-  if(['Energy prices','Investment costs','BoQ inputs','BoQ rates','Operating costs'].includes(page))return 'Costs & funding';
+  if(['Energy prices','Investment costs','BoQ inputs','BoQ rates','Operating costs','Annual adjustments'].includes(page))return 'Costs & funding';
   if(['Scenarios','GA'].includes(page))return 'Scenarios & search';
   return 'Review & run';
 }
@@ -226,7 +226,7 @@ export function issuesFor(p:D,page:string,spec:D,sections:D):Issue[] {
     const i=p.profiles.findIndex((r:D)=>!valid(r[key],min,max));
     if(i>=0)add('profiles.'+i+'.'+key,label,`Row ${i+1}: supply ${label.toLowerCase()} for every interval.`,{row:i,page});
   };
-  if(page==='Years'){
+  if(page==='Years'||page==='Annual adjustments'){
     const ids=new Set(p.profiles.map((r:D)=>r.profile));
     if(s.operation_year!==undefined&&(!Number.isInteger(s.operation_year)||!valid(s.operation_year,1900,9900))){
       add('settings.operation_year','First operating year','Use a whole year from 1900 to 9900, or leave this blank to use the date of the load profile.',{yearGroup:'Financial assumptions'});
@@ -368,7 +368,9 @@ export function issuesFor(p:D,page:string,spec:D,sections:D):Issue[] {
     if(s.population<4||s.objective!=='Multi-objective'&&s.elite>=s.population||s.tournament>s.population)add('settings.population','GA population',s.objective==='Multi-objective'?'Population must be at least 4 and at least the tournament size.':'Population must be at least 4, larger than elites and at least the tournament size.');
   }
   const seenAnnual=new Set<string>();
-  if(page==='Years')return out.filter(item=>{
+  if(page==='Years'||page==='Annual adjustments')return out.filter(item=>{
+    const isDemand=item.yearGroup==='Demand and users'||item.path==='settings.operation_year';
+    if(page==='Years'?!isDemand:isDemand)return false;
     if(!item.path.startsWith('years.'))return true;
     const k=item.path.split('.')[2],common=p.years.every((y:D)=>y[k]===p.years[0][k])&&!(p.annual_custom_fields||[]).includes(k);
     if(!common)return true;

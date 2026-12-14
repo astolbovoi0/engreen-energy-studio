@@ -146,7 +146,7 @@ export default function GrandTotalSetup(props:Setup){
   return <section className="card gt-panel" id={fieldId('grand_total')} tabIndex={-1}>
     <div className="gt-title"><div><span className="eyebrow">DEMAND GROWTH</span><h2>Annual Grand Total profiles</h2></div>
       {link&&!issue&&<span className="gt-active">{suppliedNow} supplied · {5-suppliedNow} interpolated</span>}</div>
-    <p>Supply full years <b>1 and 5</b>. Add any of years <b>2, 3 and 4</b> you have. Only missing years are interpolated, interval by interval, between the nearest supplied years. Year 5 sets the design load.</p>
+    <p><b>Use this only when demand changes over the first five years.</b> Here you enter an entire annual load curve for year 1 and year 5 (e.g. 8,760 hourly values per year). Years 2, 3 and 4 are optional: if absent, their hourly load values are interpolated between the supplied years. The system is sized for year 5. If you have just one annual load profile for the entire project, select <b>One annual profile, repeated</b> in Project setup instead.</p>
     {issue&&<p className="gt-warning" role="alert">{issue}</p>}
     {!editing&&<>
       {link?.repeat_days&&<p className="gt-warning">This project still uses previously repeated daily profiles. Update the schedule with your prepared annual data when available.</p>}

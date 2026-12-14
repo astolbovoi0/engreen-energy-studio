@@ -6,8 +6,8 @@ import {featureEnabled,withConfiguration} from './system-options';
 import InfoPopover from './InfoPopover';
 import {annualDemandPath,sizingReferenceYear} from './simulation-pathways';
 import {annualDemandIssues,assignProfile,atYear,categoryHasValues,changeAllocation,demandYears,
-  duplicateProfile,editableDemandPlan,editCategory,emptyCategory,growthChangeWouldReplaceData,hasEditableRows,interpolateComposition,
-  pastedDemand,profileMetrics,setGrowthMode,type CategoryKey,type DemandCategory,type DemandPlan} from './demand-plan';
+  chooseAnnualDemandPath,duplicateProfile,editableDemandPlan,editCategory,emptyCategory,growthChangeWouldReplaceData,hasEditableRows,interpolateComposition,
+  pastedDemand,profileMetrics,type CategoryKey,type DemandCategory,type DemandPlan} from './demand-plan';
 import './demand-plan.css';
 
 type D = Record<string,any>;
@@ -35,7 +35,8 @@ export function GrowthPlan({project:p,change,busy}:Props){
   }
   function toggle(enabled:boolean){
     if(enabled&&growthChangeWouldReplaceData(p)&&!window.confirm('Some values after year 5 differ. Replace later profile assignments, user counts and energy allocations with year 5? All source profiles and tariffs will be kept.'))return;
-    apply(setGrowthMode(p,enabled));
+    if(!enabled&&(p.grand_total||p.years.some((y:D)=>y.profile!==p.years[0]?.profile))&&!window.confirm('Switch to a repeated annual load profile? The five-year link and different annual assignments will be cleared. Source profiles and prices are preserved.'))return;
+    apply(chooseAnnualDemandPath(p,enabled?'growth':'repeated'));
   }
   function custom(selected:boolean){
     const fields=new Set<string>(p.annual_custom_fields||[]);
@@ -86,7 +87,7 @@ export function GrowthPlan({project:p,change,busy}:Props){
     <div className="heading-with-info"><h3>Annual load profiles</h3>
       <InfoPopover title="Annual load profiles">The plant is installed in full before the first operating year. With one repeating profile, sizing uses year 1. Five-year growth or distinct annual assignments use the representative year 5 (or the final available year). The final dispatch and cash flows use the actual conditions of every economic year. Energy and peak below exclude load margins and grid losses.</InfoPopover>
     </div>
-    {p.years.length>1&&<label className="toggle"><input type="checkbox" checked={enabled} disabled={busy} onChange={e=>toggle(e.target.checked)}/>Model demand growth through year {Math.min(p.years.length,5)}</label>}
+    {p.years.length>1&&<label className="toggle"><input type="checkbox" checked={enabled} disabled={busy} onChange={e=>toggle(e.target.checked)}/>Use the five-year demand-growth pathway (years 1–{Math.min(p.years.length,5)})</label>}
     {enabled?<p>Year {n} is the sizing reference.{p.years.length>n?' From year '+(n+1)+' onward, its profile is the basis for annual growth. The consumer mix repeats.':''} Sizing uses only this year's dispatch. The final simulation applies each year's prices at fixed capacities. Choose profiles from Load profiles or duplicate a previous year and adjust its demand.</p>:
       <>{p.years.length>1&&<label className="toggle"><input type="checkbox" checked={separate} disabled={busy} onChange={e=>custom(e.target.checked)}/>Choose a separate profile for each year</label>}
       <p className="demand-note">{pathway==='repeated'?'One supplied annual profile is reused. Sizing uses year 1; each economic year is physically simulated.':'Distinct annual profiles are used without growth interpolation. Sizing uses representative year '+sizingYear+'; every annual profile is simulated in its assigned year.'}</p></>}

@@ -55,7 +55,7 @@ test('the full project is grouped without skipping routes and next always follow
   for(const stage of setup)assert.deepEqual(Array.from(stage.pages),pages.filter(page=>stage.pages.includes(page)));
   const props={project,currentPage:'Years',pages,hasResults:true,onOpen:()=>{}};
   assert.match(render(props),/<strong>Next:<\/strong> Prices &amp; funding/);
-  assert.match(render({...props,currentPage:'BAU'}),/<strong>Next:<\/strong> Optimization settings/);
+  assert.match(render({...props,currentPage:'BAU'}),/<strong>Next:<\/strong> Yearly financial adjustments/);
   assert.match(render({...props,currentPage:'Overview'}),/<strong>Start:<\/strong> Project setup/);
 });
 
@@ -79,4 +79,11 @@ test('results require actual results, empty journeys stay empty and navigation c
   const actions=buttons(StudyJourney(props));assert.equal(actions.length,1);actions[0].props.onClick();assert.deepEqual(opened,['Dashboard']);
   const active=render({...props,currentPage:'Energy'});assert.match(active,/aria-current="step"/);assert.doesNotMatch(active,/Section -?\d+ of 0|Start:|undefined/);
   for(const button of buttons(StudyJourney({...props,disabled:true})))assert.equal(button.props.disabled,true);
+});
+
+test('financial adjustment section belongs to costs, not the initial demand step',()=>{
+ const project=freshProject(seed),order=basePages(project,false),stages=studyJourneyStages(project,order,false);
+ assert(stages.find(stage=>stage.id==='costs').pages.includes('Annual adjustments'));
+ assert(!stages.find(stage=>stage.id==='load').pages.includes('Annual adjustments'));
+ assert(order.indexOf('Annual adjustments')>order.indexOf('Operating costs'));
 });

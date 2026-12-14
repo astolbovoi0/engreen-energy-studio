@@ -96,8 +96,8 @@ export default function ComponentFactors(props:Props){
   const {project:p}=props;
   const rows=factorRows(p);
   return <section className="annualitem lifecycle-factors" id={fieldId('component-factors')} tabIndex={-1} aria-label="O&M and replacement factors">
-    <h3>O&amp;M and replacement factors</h3>
-    <p>Enter a multiplier for each component or leave it blank to use the default shown in grey.
+    <h3>Optional yearly O&amp;M and replacement adjustments</h3>
+    <p><b>These are not the base costs.</b> First enter the maintenance and replacement amounts under <b>Operation &amp; lifecycle costs</b>. The factors here multiply those original amounts over the economic life. If nothing changes over time, keep a factor of <b>1</b>. For each component, enter a multiplier or leave it blank to use the default shown in grey.
       A component value replaces the default. Use <b>1</b> for the base cost, <b>1.03</b> for a 3% increase or <b>0</b> for no cost.</p>
     <div className="lf-head lf-row" aria-hidden="true">
       <span>Component</span><span>O&amp;M factor</span><span>Replacement factor</span>

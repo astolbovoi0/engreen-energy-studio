@@ -45,7 +45,7 @@ test('project save, reload and validation retain per-component overrides and leg
   assert.ok(!Object.hasOwn(legacy.project.years[2],'om_factor_pv'));
   for(const invalid of [-1,'bad',Infinity]){
     const q=updateFactor(p,'om_factor','pv',invalid,1);
-    const warning=issuesFor(q,'Years',{},{}).find(x=>x.path==='years.1.om_factor_pv');
+    const warning=issuesFor(q,'Annual adjustments',{},{}).find(x=>x.path==='years.1.om_factor_pv');
     assert.equal(warning?.yearGroup,'Financial assumptions');
   }
 });

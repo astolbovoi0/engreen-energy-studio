@@ -1,19 +1,8 @@
-import {LockKeyhole,Check} from 'lucide-react';
 import InfoPopover from './InfoPopover';
 import {annualDemandPath,sizingReferenceYear,estimatesActive} from './simulation-pathways';
 import './study-basis.css';
 type D=Record<string,any>;
 
-export function FinancialMode(){
- return <section className="card finance-choice">
-  <h2>Financial analysis</h2>
-  <div className="finance-modes">
-   <div className="finance-basic"><b><Check size={18} aria-hidden/> Basic · selected</b><p>Energy costs, sales, grants, annual cash flows, discounted payback and investment returns.</p></div>
-   <button type="button" disabled aria-label="Advanced financial analysis, locked, coming later"><b><LockKeyhole size={17} aria-hidden/> Advanced · coming later</b><span>Debt schedules, depreciation, income taxes and net profit.</span></button>
-  </div>
-  <p>You can use either component costs or a detailed BoQ with Basic.</p>
- </section>
-}
 export function SizingBasis({project,entry}:{project:D,entry?:D}){
  const info=entry?.search,s=project.settings;
  if(entry&&!info?.sizing_year||!entry&&s.study!=='Optimize')return null;
