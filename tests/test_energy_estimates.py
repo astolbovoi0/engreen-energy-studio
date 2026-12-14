@@ -25,7 +25,7 @@ def schedule(p,life=20,**settings):
 class EnergyEstimates(unittest.TestCase):
     def test_physical_anchors_linear_flows_and_actual_year_prices(self):
         p=mini_grid(20)
-        p['settings'].update(estimate_energy=True,post_growth_pct=2,pv_degradation_pct=1,
+        p['settings'].update(growth_enabled=True,estimate_energy=True,post_growth_pct=2,pv_degradation_pct=1,
                              prices='Profile',export_limit=50)
         p['configuration']['grid_export']=True
         p['components']['pv'].update(fixed=22,replacement_year=9)
@@ -65,7 +65,7 @@ class EnergyEstimates(unittest.TestCase):
         self.assertAlmostEqual(entry['result']['npv'],entry['result']['financial']['npv']-entry['bau']['financial']['npv'])
 
     def test_window_replay_and_continuous_state(self):
-        p=schedule(fixture(hours=1),estimate_energy=True,annual_state_mode='Continuous',
+        p=schedule(fixture(hours=1),growth_enabled=True,estimate_energy=True,annual_state_mode='Continuous',
                    startup_hours=5.25,compare_dispatch=False,use_bau=True)
         p['components']['battery']['fixed']=100
         full=solve(p)['results'][0]['result']
@@ -85,7 +85,7 @@ class EnergyEstimates(unittest.TestCase):
                    use_battery_grid=True,use_bau=True,annual_state_mode='Repeat initial state',
                    dispatch_order='grid,battery,diesel',outage_dispatch_order='Diesel, then Battery',
                    dispatch_change_year=3,later_dispatch_order='battery,grid,diesel',
-                   later_outage_dispatch_order='Battery, then Diesel',estimate_energy=True)
+                   later_outage_dispatch_order='Battery, then Diesel',growth_enabled=True,estimate_energy=True)
         p['profiles'][0]['grid_available']=1
         p['configuration']['bau_components'].update(battery=True,diesel=True)
         p['bau_components']=copy.deepcopy(p['components'])
@@ -114,8 +114,10 @@ class EnergyEstimates(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,'minimum service hours'):
             solve(p)
         p['settings'].update(service_enabled=False,growth_enabled=False)
-        with self.assertRaisesRegex(ValueError,'year 5 profile'):
-            solve(p)
+        ordinary=solve(p)['results'][0]['result']
+        self.assertEqual(len(ordinary['annual']),20)
+        self.assertFalse(any(row.get('estimated',False) for row in ordinary['annual']))
+        self.assertEqual(ordinary['sizing_year']['year'],5)  # Distinct assigned profiles keep representative Y5.
         p['settings'].update(growth_enabled=True,dispatch_change_year=6)
         with self.assertRaisesRegex(ValueError,'dispatch change after year 5'):
             solve(p)
@@ -151,7 +153,7 @@ process.stdout.write(JSON.stringify(prepareInputs(p)));
 """
         for first,start in ((3,1),(3,3),(9,9)):
             with self.subTest(first=first,start=start):
-                p=schedule(window(hours=1),service_enabled=False,estimate_energy=True,
+                p=schedule(window(hours=1),service_enabled=False,growth_enabled=True,estimate_energy=True,
                            use_bau=True,diesel_mode='Dispatchable',prices='Constant',buy_price=5,
                            dispatch_order='grid,diesel,battery',annual_state_mode='Repeat initial state')
                 p['configuration']['bau_components']['diesel']=True
@@ -187,7 +189,7 @@ process.stdout.write(JSON.stringify(prepareInputs(p)));
                     self.assertAlmostEqual(delta,warning['delta_npv'])
 
     def test_active_reserve_and_optimizer(self):
-        p=schedule(sizing_project(),estimate_energy=True,reserve_design_enforced=True,
+        p=schedule(sizing_project(),growth_enabled=True,estimate_energy=True,reserve_design_enforced=True,
                    pv_degradation_pct=1,dispatch_change_year=4,later_dispatch_order='grid,battery,diesel')
         entries=solve(p)['results']
         self.assertEqual(len(entries),2)

@@ -71,7 +71,7 @@ class SummaryExports(unittest.TestCase):
 
     def test_annual_interpolation_is_visible_and_links_to_finances(self):
         p=mini_grid(20)
-        p['settings'].update(estimate_energy=True,pv_degradation_pct=.5,post_growth_pct=1)
+        p['settings'].update(growth_enabled=True,estimate_energy=True,pv_degradation_pct=.5,post_growth_pct=1)
         data=model.run(p,log=lambda _:None)
         run=data['results'][0]
         with self.assertRaisesRegex(ValueError,'annual workbook'):

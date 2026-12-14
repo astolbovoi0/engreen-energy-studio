@@ -6,11 +6,11 @@ import {compactRun,dispatchArchive,workbookBytes} from '../app/report-download.t
 import {freshProject} from '../app/workflow.ts';
 import seed from '../public/defaults.json' with {type:'json'};
 
-const base=()=>({settings:{life:20,system:'Grid connected',estimate_energy:true,grid_mode:'Always available',use_bau:true,dispatch_order:'battery,diesel,grid',outage_dispatch_order:'Battery, then Diesel',diesel_mode:'Backup',use_battery_grid:true},years:Array.from({length:20},(_,i)=>({year:i+1,profile:'A'})),scenarios:[{enabled:true,outage_hours:1}]});
+const base=()=>({settings:{life:20,growth_enabled:true,system:'Grid connected',estimate_energy:true,grid_mode:'Always available',use_bau:true,dispatch_order:'battery,diesel,grid',outage_dispatch_order:'Battery, then Diesel',diesel_mode:'Backup',use_battery_grid:true},years:Array.from({length:20},(_,i)=>({year:i+1,profile:'A'})),scenarios:[{enabled:true,outage_hours:1}]});
 
-test('New projects enable estimation without altering existing inputs',()=>{
+test('New projects simulate every year without implicitly enabling intermediate estimates',()=>{
  const p=freshProject(seed);
- assert.equal(p.settings.estimate_energy,true);
+ assert.equal(p.settings.estimate_energy,false);
  assert.equal(seed.settings.estimate_energy,undefined);
  assert.deepEqual(estimateBlockers(p),[]);
 });
