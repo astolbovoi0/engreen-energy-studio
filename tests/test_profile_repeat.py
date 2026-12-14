@@ -5,7 +5,7 @@ sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'public'))
 import model,project_io,reports
 
 def project(step=1):
-    p=project_io.new_project();p['settings'].update(life=1,step=step,pv_mode='No PV',system='Off-grid',distribution_loss=0,rte=1,dod=1,initial_soc=100,c_rate=1,inputs_reviewed=True)
+    p=project_io.new_project();p['settings'].update(life=1,step=step,pv_mode='No PV',system='Off-grid',distribution_loss=0,rte=1,dod=1,initial_soc=100,c_rate=1,inputs_reviewed=True,limit_unserved=False,limit_priority_unserved=False)
     p['years']=p['years'][:1];p['years'][0].update(households=1,hh_share=100)
     p['components']['battery']['fixed']=36
     for k in p['boq_rates']:p['boq_rates'][k]=0

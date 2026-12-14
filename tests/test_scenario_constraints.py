@@ -6,7 +6,7 @@ import model
 from test_relevant_inputs import project
 
 def priority_project(diesel_max=2):
-    p=project();p['settings'].update(system='Off-grid',study='Optimize',objective='Max load served',pv_mode='AC factor',priority_mode='Profile',priority_unserved_pct=0,max_unserved_pct=100,startup_hours=0,population=12,generations=8,elite=2,tournament=3,seed=123)
+    p=project();p['settings'].update(system='Off-grid',study='Optimize',objective='Max load served',pv_mode='AC factor',priority_mode='Profile',limit_priority_unserved=True,priority_unserved_pct=0,limit_unserved=True,max_unserved_pct=100,startup_hours=0,population=12,generations=8,elite=2,tournament=3,seed=123)
     p['configuration']['components'].update(pv=True,diesel=True)
     p['boq_rates']={key:0 for key in p['boq_rates']};p['boq_rates'].update({'21':100,'28':320})
     for key,upper in [('pv',10),('diesel',diesel_max)]:p['components'][key].update(fixed=0,min=0,max=upper,optimize=True,om=0)

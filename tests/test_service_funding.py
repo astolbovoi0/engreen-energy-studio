@@ -6,7 +6,7 @@ import openpyxl,model,project_io,reports
 from test_diesel_phases import fixture
 
 def limited():
-    p=fixture(hours=4);p['settings'].update(startup_hours=0,unserved_cost=1)
+    p=fixture(hours=4);p['settings'].update(startup_hours=0,unserved_cost=1,limit_unserved=True,max_unserved_pct=0,limit_priority_unserved=True,priority_unserved_pct=0)
     p['components']['battery']['fixed']=0;p['components']['diesel']['fixed']=2
     return p
 
@@ -30,8 +30,8 @@ class ServiceFundingTests(unittest.TestCase):
         p=limited();p['scenarios'].append({**copy.deepcopy(p['scenarios'][0]),'name':'No maxima','changes':[{'target':'settings.limit_unserved','value':False},{'target':'settings.limit_priority_unserved','value':False}]})
         r=model.run(p,log=lambda _:None)['results'];self.assertFalse(r[0]['result']['feasible']);self.assertTrue(r[1]['result']['feasible'])
         self.assertTrue(p['settings']['limit_unserved'])
-    def test_legacy_flags_preserve_previous_limits_and_currency_is_required(self):
-        p=limited();del p['settings']['limit_unserved'];del p['settings']['limit_priority_unserved'];self.assertFalse(result(p)['feasible'])
+    def test_legacy_missing_flags_do_not_activate_limits_and_currency_is_required(self):
+        p=limited();del p['settings']['limit_unserved'];del p['settings']['limit_priority_unserved'];self.assertTrue(result(p)['feasible'])
         p['settings']['base_currency']=''
         with self.assertRaisesRegex(ValueError,'currency code'):result(p)
     def test_component_grants_and_other_costs_have_separate_bases(self):
