@@ -53,7 +53,7 @@ function harness(p=project()){
   const setters={P:'p',Result:'result',Selected:'selected',Dirty:'dirty',PendingSize:'pendingSize',Confirmed:'confirmed',Validated:'validated',Busy:'busy',Err:'err',Notice:'notice',Tab:'tab',Scenario:'scenario',Offset:'offset',Problems:'problems',Logs:'logs',CalculationState:'calculationProgress',Saved:'saved',SensitivityTarget:'sensitivityTarget',SaveState:'saveState',InputPage:'inputPage',YearGroup:'yearGroup',ProfileEditorOpen:'profileEditorOpen',TablePage:'tablePage',WindowSize:'windowSize',ChartTitle:'chartTitle',Series:'series',NewProfile:'newProfile',TemplateDate:'templateDate',TemplateCount:'templateCount',PasteText:'pasteText',ProjectActive:'projectActive',ImportPurpose:'importPurpose',SavedStatus:'savedStatus',SavedError:'savedError',Spec:'spec',Ready:'ready'};
   for(const [setter,key] of Object.entries(setters))context[setter]=value=>{context[key]=typeof value==='function'?value(context[key]):value;if(key==='p')context.latestProject.current=context.p;if(key==='result')context.latestResult.current=context.result;};
   vm.createContext(context);
-  for(const name of ['task','restoreViewState','change','setting','run','cancel','resize','recalculateSelectedSizes','choosePareto','fx','pvgis','navigate','backFromProjects','openSavedProjects','openProjectFile','refreshSavedProjects','manageSavedProjects','preserveWorkingProject','openSavedProject','applyImportedProject','closeProject','saveSnapshot','importJSON','openSnapshot','newProject','startAnalysis','returnToReference','adoptSolution']){
+  for(const name of ['task','restoreViewState','change','setting','run','cancel','resize','recalculateSelectedSizes','choosePareto','openPareto','fx','pvgis','navigate','backFromProjects','openSavedProjects','openProjectFile','refreshSavedProjects','manageSavedProjects','preserveWorkingProject','openSavedProject','applyImportedProject','closeProject','saveSnapshot','importJSON','openSnapshot','newProject','startAnalysis','returnToReference','adoptSolution']){
     const declaration=handlers.find(node=>node.name?.text===name);
     assert.ok(declaration,`Page handler ${name} exists`);
     const code=ts.transpileModule(declaration.getText(ast),{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.ESNext}}).outputText;
@@ -452,4 +452,33 @@ test('deleting and undoing saved copies refreshes the list without touching the 
   h.library=async()=>{throw new Error('Selection changed');};
   await assert.rejects(h.manageSavedProjects('delete',[another]),/Selection changed/);
   assert.equal(h.saved.length,2);assert.equal(h.busy,false);
+});
+
+test('opening a Pareto point recalculates before entering complete Energy results',async()=>{
+  const p=project('Pareto detail');
+  p.settings.study='Optimize';
+  const base=calculated(p),shown=base.results[0].result.sizes;
+  const target={id:'pareto-2',feasible:true,sizes:{...shown,pv:23,battery:40,power:20}};
+  base.results[0].search={pareto:{selected_id:'pareto-1',points:[{id:'pareto-1',sizes:shown},target]}};
+  const h=harness(p);h.Result(state.bindRunResult(base,p));h.Selected(state.selectedFromResult(h.result));h.Tab('Dashboard');
+  let calls=0;
+  h.engine=async(type,args)=>{
+    calls++;
+    assert.equal(type,'run');
+    assert.equal(args.overrides.Base.pv,23);
+    assert.equal(args.overrides.Base.battery,40);
+    return calculated(p,{...target.sizes});
+  };
+  h.openPareto(target);
+  assert.equal(h.tab,'Dashboard','single click or pending rerun must not show stale full details');
+  assert.equal(h.pendingSize,true);
+  await h.flushTimers();
+  assert.equal(calls,1);
+  assert.equal(h.tab,'Energy','full view opens only after a successful complete rerun');
+  assert.equal(h.result.results[0].result.sizes.pv,23);
+  assert.equal(h.result.results[0].search.pareto.selected_id,'pareto-2');
+  h.Tab('Dashboard');
+  h.openPareto(target);
+  assert.equal(h.tab,'Energy','existing full results open instantly without a second run');
+  assert.equal(calls,1);
 });

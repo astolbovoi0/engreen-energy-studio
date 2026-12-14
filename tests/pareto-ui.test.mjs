@@ -113,3 +113,30 @@ test('Pareto graph and selectable table are prominent and not hidden in a closed
   assert(report > top && overview > top, 'frontier is shown before the report menu and summary');
   assert.doesNotMatch(page, /<details[^>]*>\s*<summary>Compare multi-objective alternatives/);
 });
+
+test('selected Pareto design previews the main energy and finance KPIs and offers complete details', () => {
+  const e=entry();
+  e.search.pareto.points[0].metrics={...e.search.pareto.points[0].metrics,irr_vs_bau_pct:14.5,priority_unserved_kwh:2.35,unserved_kwh:8.1};
+  const html=render(ParetoResults,{...resultProps(e),onOpen(){}});
+  for(const name of ['Main indicators','NPV vs BAU','IRR vs BAU','PV + BESS LCOE','Total unserved energy','Critical unserved energy','Demand served']){
+    assert(html.includes(name),'Missing Pareto preview KPI: '+name);
+  }
+  assert.match(html,/Open current full results/);
+  assert.match(html,/Double-click/);
+  assert.match(html,/Open full results · P2/);
+  assert.match(html,/8\.1/);
+  assert.match(html,/2\.35/);
+  assert.match(html,/14\.5/);
+  assert.match(html,/search estimate/);
+});
+
+test('Pareto SVG wires double-click to full rerun, leaving single click a preview only',()=>{
+  const text=fs.readFileSync(new URL('../app/ParetoResults.tsx',import.meta.url),'utf8');
+  assert.match(text,/onClick=\{\(\) => !busy && inspect\(point\)\} onDoubleClick=\{\(\) => openFull\(point\)\}/);
+  assert.match(text,/if \(!busy && !stale && point\.feasible && onOpen\) onOpen\(sourcePoint\(point\)\)/);
+  assert.match(text,/event\.shiftKey/);
+  const page=fs.readFileSync(new URL('../app/page.tsx',import.meta.url),'utf8');
+  assert.match(page,/onOpen=\{openPareto\}/);
+  assert.match(page,/function openPareto\(point:D\)/);
+  assert.match(page,/if\(before===revision\.current\)afterSuccess\?\.\(\)/);
+});

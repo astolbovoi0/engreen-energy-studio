@@ -65,6 +65,7 @@ def metrics(result,bau):
         lcoe_net=financial.get('lcoe_net') if finite(financial.get('lcoe_net')) else None,
         served_pct=result['served_pct'] if finite(result.get('served_pct')) else None,
         unserved_kwh=result['unserved'],
+        priority_unserved_kwh=sum(year.get('priority_unserved',0) for year in result.get('annual',[])),
         emissions_kg=sum(row['emissions'] for row in flows) if flows and all(finite(row.get('emissions')) for row in flows) else None)
 
 
