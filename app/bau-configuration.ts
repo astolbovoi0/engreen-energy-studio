@@ -29,6 +29,7 @@ export function bauSizesComplete(p:D):boolean {
  const included=(key:string)=>key==='grid'?p.settings.system!=='Off-grid':!p.configuration||p.configuration.bau_components?.[key]===true;
  const keys=['pv','battery','diesel','grid'].filter(included);
  const valid=(v:unknown)=>typeof v==='number'&&Number.isFinite(v)&&v>=0;
+ if(!valid(p.bau_initial_capex))return false;
  if(!keys.length||keys.some(key=>!valid(p.bau_components?.[key]?.fixed)))return false;
  if(keys.includes('battery')){
   const mode=capacityPowerMode(p,'bau_components');

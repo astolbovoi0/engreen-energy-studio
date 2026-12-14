@@ -43,7 +43,7 @@ test('explicit calendar correction retains load order and snapshots old solar wi
 });
 
 test('enabling reference retention prefills only missing fixed project totals without overwriting user sizes',()=>{
- const p=structuredClone(seed);
+ const p=freshProject(seed);
  p.settings.study='Optimize';p.settings.use_bau=true;p.settings.retain_bau_sizes=false;
  Object.assign(p.configuration.components,{pv:true,battery:true,diesel:true});
  Object.assign(p.configuration.bau_components,{pv:true,battery:false,diesel:true});

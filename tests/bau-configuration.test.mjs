@@ -53,3 +53,15 @@ test('BAU blank, zero, busy and own C-rate inputs remain explicit',()=>{
  p.settings.bau_power_mode='C-rate';p.settings.bau_c_rate=0;
  assert(issuesFor(p,'BAU',{groups:{}},{}).some(i=>i.path==='settings.bau_c_rate'));
 });
+
+test('completed BAU renders a compact summary with editable settings collapsed',()=>{
+ const p=project();
+ p.configuration.bau_components.battery=false;
+ p.bau_components.pv.fixed=65;p.bau_components.diesel.fixed=560;p.bau_components.grid.fixed=1000;
+ p.bau_initial_capex=0;
+ const html=renderToStaticMarkup(React.createElement(Editor,{project:p,change(){},onProject(){}},React.createElement('span',null,'Future baseline investment')));
+ assert.match(html,/BAU already configured/);
+ assert.match(html,/65 kWp/);assert.match(html,/560 kW/);assert.match(html,/1,000 kW/);
+ assert.match(html,/<details>/);assert.match(html,/<summary>Edit BAU details<\/summary>/);
+ assert.match(html,/Future baseline investment/);
+});
