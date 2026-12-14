@@ -535,7 +535,7 @@ def dispatch_formulas(ws,start,rows,p,size_refs,R,baseline=False,retained_refs=N
                3:f'IF({h}>1E-12,MIN(MAX(0,L{r}-{ref(2)}),{power},MAX(0,({e}-{soc})/{safe}/{eff})),0)',
                4:f'IF(AND({h}>1E-12,E{r}=1),MIN(MAX(0,L{r}-{ref(2)}-{ref(3)}),{R["export_limit"]}),0)',
                5:f'IF({h}>1E-12,MAX(0,L{r}-{ref(2)}-{ref(3)}-{ref(4)}),0)',
-               6:floor if running else f'IF(OR(E{r}=1,AND(AW{r}>0,{dg}>0)),{reserve},{floor})',
+               6:f'IF({design},{reserve},{floor})' if running else f'IF(OR(E{r}=1,AND(AW{r}>0,{dg}>0)),{reserve},{floor})',
                7:f'IF(AND({h}>1E-12,{ref(3)}<=1E-12),MIN({power},MAX(0,({soc}+{ref(3)}*{h}*{eff}-{ref(6)})*{eff}/{safe})),0)'}
             residual=f'MAX(0,{ref(1)}-{ref(2)})'
             if running:

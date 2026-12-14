@@ -56,7 +56,11 @@ export default function ReserveSetup({project, onChange, onCriticalLoads, onLoss
     {s.growth_enabled&&<p className="reserve-setup-note">Sizing uses year {Math.min(project.years.length,5)} ({project.years[Math.min(project.years.length,5)-1]?.profile}). The simulation checks critical demand and available reserve in each operating year.</p>}
 
     <div className={'reserve-setup-policy' + (!enforced ? ' reserve-setup-policy-legacy' : '')} id={fieldId('settings.reserve_design_enforced')} tabIndex={-1}>
-      {enforced ? <p><b>Excel reserve checks are active.</b> Each design must satisfy the selected reserve, BESS capacity and output power, and have the reserve available at the start of every blackout.</p> : <>
+      {enforced ? <><p><b>Excel reserve checks are active.</b> Each design must satisfy the selected reserve, BESS capacity and output power, and have the reserve available at the start of every blackout.</p>
+        <p>During generator startup the battery can use the stored reserve. Once diesel is available, the reserve is protected again, including when <b>Battery, then Diesel</b> is selected: only energy above the reserve can be discharged. With diesel charging enabled, remaining generator capacity can restore energy used during startup. The next blackout must begin with the reserve restored or the design is <b>infeasible</b>.</p>
+        {!s.diesel_charge_battery&&<p role="alert">Diesel charging is disabled. After startup, the system must restore reserve through another enabled charging source before the next outage; otherwise the reserve-onset check fails.</p>}
+        {!s.limit_priority_unserved&&s.priority_mode!=='None'&&<p>The reserve sizing check is separate from the optional maximum critical-energy-unserved limit, which is currently <b>off</b>. Activate that limit separately if you require an explicit 0% critical ENS criterion across the study.</p>}
+      </> : <>
         <p><b>This project keeps its previous reserve rule.</b> The calculated requirement below is advisory. The extra Excel checks on design power, BESS power and reserve at blackout onset are not enforced.</p>
         <button type="button" disabled={busy} onClick={() => onChange({reserve_design_enforced: true})}>Apply Excel reserve checks</button>
         <p className="reserve-setup-note">This enables the checks and keeps your entered values. A design that fails a check will be reported as infeasible.</p>
