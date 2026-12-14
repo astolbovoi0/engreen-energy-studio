@@ -103,3 +103,13 @@ test('infeasible or stale results cannot offer an applicable feasible frontier',
   assert.match(html, /<button[^>]*disabled=""[^>]*>Apply and simulate this design<\/button>/);
   assert.match(html, /Recalculate before applying a point/);
 });
+
+test('Pareto graph and selectable table are prominent and not hidden in a closed details element', () => {
+  const page = fs.readFileSync(new URL('../app/page.tsx',import.meta.url), 'utf8');
+  const top = page.indexOf("{tab==='Dashboard'&&chosen.search?.pareto&&<ParetoResults");
+  const report = page.indexOf('<ReportMenu', top);
+  const overview = page.indexOf('<ResultsDashboard', top);
+  assert(top > 0, 'Pareto interface is rendered directly on the dashboard');
+  assert(report > top && overview > top, 'frontier is shown before the report menu and summary');
+  assert.doesNotMatch(page, /<details[^>]*>\s*<summary>Compare multi-objective alternatives/);
+});
