@@ -83,7 +83,7 @@ class Schedule:
                 cell.alignment = LABEL if j == 2 else CENTER
                 if j == 2:
                     cell.value = caption
-                elif j >= 4 and (line or self.calendar):
+                elif j >= 4 and (line or (r == 1 and self.calendar)):
                     if r > 2:
                         cell.value = f'={col(j)}{line+1}'
                     elif line == 1:
