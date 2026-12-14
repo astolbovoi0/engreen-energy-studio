@@ -79,7 +79,7 @@ test('selected scenario uses new capacities and its own generator power factor, 
   draft.lines[21].rate=100;
   draft.lines[26].qty=10;
   draft.lines[26].rate=2;
-  draft.enabledSections=['A.2'];
+  draft.enabledSections=['A.2','C.1'];
   const previous=structuredClone(draft);
   const sizes=boqSizes(p,entry);
   assert.deepEqual(sizes,{21:5,22:5,23:5,25:50,28:100});
