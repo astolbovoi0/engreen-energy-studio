@@ -64,6 +64,10 @@ class ParetoTests(unittest.TestCase):
     def test_zero_npv_is_valid_and_metrics_do_not_read_an_arbitrary_score(self):
         entry=model.run(project(),log=lambda _:None)['results'][0]
         self.assertIn(0,[point['metrics']['npv_vs_bau'] for point in entry['search']['pareto']['points']])
+        for point in entry['search']['pareto']['points']:
+            self.assertIn('priority_unserved_kwh',point['metrics'])
+            self.assertGreaterEqual(point['metrics']['priority_unserved_kwh'],0)
+            self.assertLessEqual(point['metrics']['priority_unserved_kwh'],point['metrics']['unserved_kwh']+1e-6)
         result=copy.deepcopy(entry['result']);result['npv']=987654321
         expected=result['financial']['npv']-entry['bau']['financial']['npv']
         self.assertEqual(pareto.metrics(result,entry['bau'])['npv_vs_bau'],expected)
