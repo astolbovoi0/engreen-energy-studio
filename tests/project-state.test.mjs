@@ -251,3 +251,20 @@ test('the optional Excel BoQ travels with a saved project without changing the r
   saved.project.components.pv.fixed=900;
   assert.equal(resultFreshness(saved.project,run).fresh,false);
 });
+
+test('saved results using old year-five sizing or interpolation are stale on the repeated-profile pathway',()=>{
+ const p=project();
+ p.settings.life=20;p.settings.study='Optimize';p.years=Array.from({length:20},(_,i)=>({...p.years[0],year:i+1}));
+ const old=result(p);
+ old.results[0].search={sizing_year:5};
+ old.results[0].result.annual=[{year:1,estimated:false},{year:5,estimated:false}];
+ let bound=bindRunResult(old,p);
+ assert.equal(resultFreshness(p,bound).reason,'model-updated');
+ old.results[0].search={sizing_year:1};
+ old.results[0].result.annual=[{year:1,estimated:false},{year:6,estimated:true}];
+ bound=bindRunResult(old,p);
+ assert.equal(resultFreshness(p,bound).reason,'model-updated');
+ old.results[0].result.annual=[{year:1,estimated:false},{year:6,estimated:false}];
+ bound=bindRunResult(old,p);
+ assert.equal(resultFreshness(p,bound).fresh,true);
+});
