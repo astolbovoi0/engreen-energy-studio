@@ -2,6 +2,10 @@ import {inactiveProjectPowerTarget} from './bau-configuration.ts';
 import {prepareInputs} from './workflow.ts';
 import {canEstimateYears,sizingReferenceYear} from './simulation-pathways.ts';
 import {MODEL_REVISION,upgradeProject} from './project-updates.ts';
+// Dispatch semantics changed: protected reserve can no longer be exhausted
+// after generator startup. Invalidate pre-fix saved results without altering
+// the user's project inputs or forcing an unrelated schema migration.
+const RUN_RULES_REVISION=MODEL_REVISION+'-20261214-reserve-after-startup';
 import {preliminary,detailedOnlySetting} from './investment.ts';
 import {withConfiguration} from './system-options.ts';
 
@@ -83,7 +87,7 @@ function selectionSignature(selected:Selections):string {
 export function bindRunResult(result:D,requestedProject:D,requestedSelections?:Selections):D {
   const next=copy(result);
   next.state_binding={
-    version:1,model_revision:MODEL_REVISION,
+    version:1,model_revision:RUN_RULES_REVISION,
     input_signature:projectSignature(requestedProject),
     run_project_signature:projectSignature(next.project),
     selected_signature:selectionSignature(selectedFromResult(next)),
@@ -100,7 +104,7 @@ function checkFreshness(project:D,result:D|undefined,selected:Selections|undefin
   if(!result)return {fresh:false,reason:'no-result',message:'No calculation has been saved for this project.'};
   const binding=result.state_binding;
   if(binding?.version!==1)return {fresh:false,reason:'unverified',message:'This earlier result has no verified input link. Recalculate before using or exporting it as the current design.'};
-  if(binding.model_revision!==MODEL_REVISION)return {fresh:false,reason:'model-updated',message:'The calculation rules have been updated. Your inputs and previous results are retained; review the update notice and recalculate.'};
+  if(binding.model_revision!==RUN_RULES_REVISION)return {fresh:false,reason:'model-updated',message:'The calculation rules have been updated. Your inputs and previous results are retained; review the update notice and recalculate.'};
   try {
     if(binding.run_project_signature!==signature(result.project))return {fresh:false,reason:'unverified',message:'The saved run inputs no longer match their recorded revision. Recalculate this project.'};
     if(binding.input_signature!==signature(project))return {fresh:false,reason:'inputs-changed',message:'These results belong to an earlier set of inputs. Recalculate to update Energy, Business Plan and BoQ.'};

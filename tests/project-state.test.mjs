@@ -268,3 +268,13 @@ test('saved results using old year-five sizing or interpolation are stale on the
  bound=bindRunResult(old,p);
  assert.equal(resultFreshness(p,bound).fresh,true);
 });
+
+test('older dispatch results are stale after the protected-reserve rule changes',()=>{
+ const p=project(),current=bindRunResult(result(p),p);
+ assert.equal(resultFreshness(p,current).fresh,true);
+ const old=structuredClone(current);
+ old.state_binding.model_revision='2026-12-11-bess-c-rate';
+ assert.equal(resultFreshness(p,old).reason,'model-updated');
+ assert.equal(resultFreshness(p,current).fresh,true);
+ assert.equal(old.project.settings.reserve,current.project.settings.reserve);
+});
