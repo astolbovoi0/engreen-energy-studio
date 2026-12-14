@@ -126,7 +126,7 @@ class ServiceAverage(unittest.TestCase):
     def test_fast_study_no_invented_periods(self):
         for allocation in ['End points','Year 5 shares']:
             for unit,minimum in [('Percent',90),('Hours',151.2)]:
-                p=weeks(life=20,estimate_energy=True,pv_degradation_pct=.5,pv_loss_allocation=allocation,
+                p=weeks(life=20,growth_enabled=True,estimate_energy=True,pv_degradation_pct=.5,pv_loss_allocation=allocation,
                         service_unit=unit,service_min=minimum)
                 p['years']=[{**p['years'][0],'year':i} for i in range(1,21)]
                 r=solve(p)['result']

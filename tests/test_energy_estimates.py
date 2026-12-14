@@ -117,7 +117,8 @@ class EnergyEstimates(unittest.TestCase):
         ordinary=solve(p)['results'][0]['result']
         self.assertEqual(len(ordinary['annual']),20)
         self.assertFalse(any(row.get('estimated',False) for row in ordinary['annual']))
-        self.assertEqual(ordinary['sizing_year']['year'],5)  # Distinct assigned profiles keep representative Y5.
+        self.assertNotIn('sizing_year',ordinary)  # Fixed-size non-growth simulations do not perform sizing.
+        self.assertEqual(model.sizing_reference_index(p),4)  # Custom profiles still use Y5 when sizing is requested.
         p['settings'].update(growth_enabled=True,dispatch_change_year=6)
         with self.assertRaisesRegex(ValueError,'dispatch change after year 5'):
             solve(p)
