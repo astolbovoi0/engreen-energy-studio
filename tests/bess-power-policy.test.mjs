@@ -4,7 +4,7 @@ import seed from '../public/defaults.json' with {type:'json'};
 import spec from '../public/schema.json' with {type:'json'};
 import {freshProject,issuesFor,prepareInputs} from '../app/workflow.ts';
 import {upgradeProject,MODEL_REVISION,PREVIOUS_MODEL_REVISION,BESS_POWER_REVISION} from '../app/project-updates.ts';
-import {capacityPowerMode,inactiveProjectPowerTarget} from '../app/bau-configuration.ts';
+import {capacityPowerMode,inactiveProjectPowerTarget,bauSizesComplete} from '../app/bau-configuration.ts';
 import {sizingBreakdown} from '../app/existing-assets.ts';
 import {independentSearchKeys} from '../app/sizing-search.ts';
 import {resolveScenarioInputs,targetEnabled} from '../app/system-options.ts';
@@ -85,4 +85,20 @@ test('BAU-only independent or own-rate batteries do not require a project C-rate
  assert.ok(!issuesFor(p,'Components',spec,{}).some(x=>x.path==='settings.c_rate'));
  p.settings.bau_power_mode='Follow project';
  assert.ok(issuesFor(p,'Components',spec,{}).some(x=>x.path==='settings.c_rate'));
+});
+
+test('completed BAU is recognized from saved reference inputs without a duplicate setup step',()=>{
+ const p=freshProject(seed);
+ p.settings.use_bau=true;p.settings.system='Grid connected';
+ Object.assign(p.configuration.bau_components,{pv:true,battery:false,diesel:true});
+ p.bau_components.pv.fixed=65;p.bau_components.diesel.fixed=560;p.bau_components.grid.fixed=1000;
+ assert.equal(bauSizesComplete(p),true);
+ p.bau_components.diesel.fixed=null;
+ assert.equal(bauSizesComplete(p),false);
+ p.bau_components.diesel.fixed=560;
+ p.configuration.bau_components.battery=true;p.bau_components.battery.fixed=100;
+ p.settings.bau_power_mode='Independent';p.bau_components.power.fixed=null;
+ assert.equal(bauSizesComplete(p),false);
+ p.bau_components.power.fixed=50;
+ assert.equal(bauSizesComplete(p),true);
 });

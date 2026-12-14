@@ -22,3 +22,18 @@ export function usesProjectCRate(p:D):boolean {
  const baselineBattery=p.settings.use_bau&&(!p.configuration||p.configuration.bau_components?.battery===true);
  return projectBattery||baselineBattery&&(p.settings.bau_power_mode??'Follow project')==='Follow project';
 }
+
+/** A saved BAU can be reviewed as a summary without requesting its sizes again. */
+export function bauSizesComplete(p:D):boolean {
+ if(p.settings.use_bau!==true)return false;
+ const included=(key:string)=>key==='grid'?p.settings.system!=='Off-grid':!p.configuration||p.configuration.bau_components?.[key]===true;
+ const keys=['pv','battery','diesel','grid'].filter(included);
+ const valid=(v:unknown)=>typeof v==='number'&&Number.isFinite(v)&&v>=0;
+ if(!keys.length||keys.some(key=>!valid(p.bau_components?.[key]?.fixed)))return false;
+ if(keys.includes('battery')){
+  const mode=capacityPowerMode(p,'bau_components');
+  if(mode==='Independent')return valid(p.bau_components?.power?.fixed);
+  return mode==='C-rate'&&typeof capacityCRate(p,'bau_components')==='number'&&Number.isFinite(capacityCRate(p,'bau_components'))&&capacityCRate(p,'bau_components')>0;
+ }
+ return true;
+}

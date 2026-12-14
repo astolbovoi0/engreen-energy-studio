@@ -40,3 +40,29 @@ export function newCostQuantity(p:D,key:string,amount:number|null):number|null {
 export function retainedPV(p:D):number {
  return sizingBreakdown(p).retained.pv;
 }
+
+/** Reuse reference values only for blank, non-optimized project size fields.
+ * Already-entered fixed totals and optimized NEW-capacity ranges never change.
+ */
+export function fillMissingFixedBauSizes(p:D):D {
+ if(p.settings.use_bau!==true)return p;
+ const keys=['pv','battery','diesel','grid'];
+ const components={...p.components};
+ let changed=false;
+ for(const key of keys){
+  const included=key==='grid'?p.settings.system!=='Off-grid'
+   :(!p.configuration||p.configuration.components?.[key]===true)&&(!p.configuration||p.configuration.bau_components?.[key]===true);
+  if(!included||optimizedAddition(p,key))continue;
+  const fixed=p.components?.[key]?.fixed,reference=p.bau_components?.[key]?.fixed;
+  if(fixed!==null&&fixed!==undefined&&fixed!=='')continue;
+  if(typeof reference!=='number'||!Number.isFinite(reference)||reference<0)continue;
+  components[key]={...components[key],fixed:reference};
+  changed=true;
+ }
+ return changed?{...p,components}:p;
+}
+/** Switching retention on copies missing fixed totals, never overwrites existing inputs. */
+export function setReferenceRetention(p:D,enabled:boolean):D {
+ const next={...p,settings:{...p.settings,retain_bau_sizes:enabled}};
+ return enabled&&!keepReference(p)?fillMissingFixedBauSizes(next):next;
+}

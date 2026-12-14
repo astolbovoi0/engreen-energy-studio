@@ -169,3 +169,20 @@ test('discounted PBP is visible in the main results with an explicit BAU basis a
   delete e.result.discounted_pbp_status;
   html = render(); assert.match(html, />Recalculate<\/strong>/);
 });
+
+test('budget summary explains retained, new and total PV without counting the retained asset as new CAPEX',()=>{
+ const e=entry('Budgeted system',-400);
+ e.case={budget_mode:'Separate',pv_budget:100000,bess_budget:100000};
+ e.budget_reference=e.case;
+ Object.assign(e.result,{sizes:{pv:195,battery:470,power:235,diesel:560,grid:1000},
+   total_sizes:{pv:260,battery:470,power:235,diesel:560,grid:1000},
+   retained_sizes:{pv:65,battery:0,power:0,diesel:560,grid:1000},
+   new_sizes:{pv:195,battery:470,power:235,diesel:0,grid:0},
+   boq:{...e.result.boq,gross:186800,assets:{pv:97500,battery:89300,power:0,diesel:0,grid:0}}});
+ const html=renderToStaticMarkup(React.createElement(ResultsDashboard,{entry:e,currency:'EUR',stale:false,onEnergy(){},onFinance(){},onBudget(){},onBau(){}}));
+ assert.match(html,/PV installed:/);
+ assert.match(html,/65 kWp retained from BAU/);
+ assert.match(html,/195 kWp new/);
+ assert.match(html,/260 kWp total/);
+ assert.match(html,/Only the new capacity is priced against the PV investment limit/);
+});
