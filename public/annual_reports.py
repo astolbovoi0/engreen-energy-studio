@@ -21,7 +21,7 @@ def energy_sheet(book,run,side):
     shares=cf.year_five_shares(run)
     cf.energy_basis(sheet,annual,shares)
     sheet.note('Annual totals only. Use the dispatch export for interval data from simulated years. '
-               'Blue numbers are saved results. Percentage rows are calculated from the annual totals.')
+               'Annual totals are modelled inputs; percentages are formula-driven. All numeric values are black.')
     if any(a['factor']!=1 for a in annual):
         sheet.note('Energy and operating totals are scaled to one year. Demand and fully served hours refer to the profile period.')
     sizes=result.get('total_sizes') or result['sizes']
@@ -135,7 +135,7 @@ def link_pcs_quantity(ws,run,energy_ref,power_ref):
     for i,(label,value) in enumerate(assumptions,start+1):
         ws.cell(i,3,label)
         ws.cell(i,5,value).number_format=cf.PRICE
-        ws.cell(i,5).font=cf._font('1359BA' if i==start+1 else '101B29')
+        ws.cell(i,5).font=cf._font('000000' if i==start+1 else '101B29')
     ws[power_ref]=f'=MAX(0,({energy_ref}+E{start+2})*E{start+1}-E{start+3})'
     ws[power_ref].font=cf._font('101B29')
     ws[power_ref].number_format=cf.MONEY
@@ -164,7 +164,7 @@ def preliminary_sheet(ws,run):
         for j,v in enumerate([i-8,item['label'],unit,item['quantity'],item['rate'],f'=E{i}*F{i}'],2):
             c=ws.cell(i,j,v)
             c.border=cf.ROW_BORDER
-            c.font=cf._font('1359BA' if j in (5,6) else '101B29')
+            c.font=cf._font('000000' if j in (5,6) else '101B29')
             if j>=5:
                 c.number_format=cf.PRICE if j==6 else cf.MONEY
         ws.row_dimensions[i].height=21
@@ -215,7 +215,7 @@ def detailed_sheet(ws,run):
         ws.cell(i,3,label)
         ws.cell(i,4,'%' if key in ('pv_spares','meter_spares','logistics','duties','vat','epc') else '')
         cell=ws.cell(i,5,number)
-        cell.font=cf._font('1359BA')
+        cell.font=cf._font('000000')
         cell.number_format=cf.PRICE
         cell.border=cf.ROW_BORDER
         refs[key]=cell.coordinate
@@ -232,7 +232,7 @@ def detailed_sheet(ws,run):
     for i in range(15,91):
         c=ws.cell(i,6)
         if c.data_type=='n' and c.value is not None:
-            c.font=cf._font('1359BA')
+            c.font=cf._font('000000')
             c.number_format=cf.PRICE
     return costs
 
@@ -258,7 +258,7 @@ def boq_sheet(book,run,audit):
     ws['C5']='Gross initial CAPEX'
     ws['G5']='='+costs['gross'].split('!')[1]
     ws['G5'].number_format=cf.MONEY
-    ws['G5'].font=cf._font('087153',True)
+    ws['G5'].font=cf._font('000000',True)
     ws['C5'].font=cf._font(cf.NAVY,True)
     ws.row_dimensions[5].height=22
     if audit:
