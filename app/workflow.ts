@@ -50,7 +50,7 @@ export function freshProject(seed:D):D {
   p.model_revision=MODEL_REVISION;p.settings.investment_mode='Preliminary component costs';p.boq_requested=false;
   p.settings.power_mode='C-rate';p.components.power.optimize=false;
   Object.assign(p.settings,{
-    reserve_design_enforced:false,reserve:0,limit_unserved:false,max_unserved_pct:null,limit_priority_unserved:false,priority_unserved_pct:0,
+    reserve_design_enforced:false,reserve:0,limit_unserved:false,max_unserved_pct:null,limit_priority_unserved:false,priority_unserved_pct:null,
     service_enabled:false,service_aggregation:'Average',service_unit:'Percent',service_min:90,
     service_period:'Weekly',service_scope:'Total',diesel_min_start_pct:0,pv_loss_allocation:'Year 5 shares'
   });

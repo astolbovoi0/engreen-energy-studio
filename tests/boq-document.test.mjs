@@ -139,6 +139,8 @@ test('new studies have no mandatory ENS limits unless user deliberately opts in'
  assert.equal(p.settings.limit_unserved,false);
  assert.equal(seed.settings.limit_priority_unserved,false);
  assert.equal(seed.settings.limit_unserved,false);
+ assert.equal(p.settings.priority_unserved_pct,null);
+ assert.equal(p.settings.max_unserved_pct,null);
 });
 
 test('unselected BoQ sections ask no price, count zero, and retain saved values for later selection',()=>{

@@ -81,7 +81,7 @@
         0,
         "Load margin",
         "%",
-        "Fixed conservative uplift: provided load \u00d7 (1 + margin/100), once in every year; no compounding."
+        "Fixed conservative uplift: provided load × (1 + margin/100), once in every year; no compounding."
       ],
       [
         "revenue_mode",
@@ -138,7 +138,7 @@
       ],
       [
         "max_unserved_pct",
-        0,
+        null,
         "Maximum total unserved energy",
         "%",
         "Maximum percentage of total demanded kWh not served over the simulated horizon. Applies to either objective and system type only when its checkbox is enabled. This is an energy share, not instantaneous power. Disable the checkbox for no maximum."
@@ -287,7 +287,7 @@
         "AC factor",
         "PV input",
         "choice",
-        "AC factor already includes all losses. Irradiance uses POA W/m\u00b2 \u00d7 PR / 1000.",
+        "AC factor already includes all losses. Irradiance uses POA W/m² × PR / 1000.",
         [
           "AC factor",
           "Irradiance",
@@ -298,29 +298,29 @@
         "pv_pr",
         0.85,
         "PV performance ratio",
-        "0\u20131",
+        "0–1",
         "ADV Supply B11. Applied ONLY to irradiance input; never applied again to PVGIS AC production."
       ],
       [
         "dod",
         0.8,
         "Battery maximum DoD",
-        "0\u20131",
-        "ADV Supply B12. Technical minimum SOC = 1 \u2212 DoD."
+        "0–1",
+        "ADV Supply B12. Technical minimum SOC = 1 − DoD."
       ],
       [
         "rte",
         0.9,
         "Battery round-trip efficiency",
-        "0\u20131",
+        "0–1",
         "ADV Supply B13. Charge and discharge efficiencies each equal SQRT(RTE); loss only on battery flows."
       ],
       [
         "distribution_loss",
         0.04,
         "Distribution loss ratio",
-        "0\u20131",
-        "ADV Supply B14 definition: additional loss = end-user demand \u00d7 ratio; bus demand = end-user demand \u00d7 (1 + ratio)."
+        "0–1",
+        "ADV Supply B14 definition: additional loss = end-user demand × ratio; bus demand = end-user demand × (1 + ratio)."
       ],
       [
         "connections",
@@ -417,7 +417,7 @@
         "diesel_pf",
         0.8,
         "Diesel power factor",
-        "0\u20131",
+        "0–1",
         "Converts selected continuous kW to kVA for ADV BoQ; does not increase electrical output."
       ],
       [
@@ -434,7 +434,7 @@
       ],
       [
         "priority_unserved_pct",
-        0,
+        null,
         "Maximum priority unserved energy",
         "%",
         "Maximum percentage of priority demanded kWh not served over the simulated horizon, only when enabled. Deficits are assigned to non-priority demand first. This limit is independent of the total-energy maximum."
@@ -451,7 +451,7 @@
         0,
         "Diesel emission factor",
         "kgCO2/litre",
-        "Fuel use \u00d7 factor; no embodied emissions."
+        "Fuel use × factor; no embodied emissions."
       ],
       [
         "diesel_start_trigger",
@@ -601,7 +601,7 @@
         0,
         "Azimuth",
         "degrees",
-        "PVGIS convention: 0 south; \u00b1180 north; \u221290 east; +90 west."
+        "PVGIS convention: 0 south; ±180 north; −90 east; +90 west."
       ],
       [
         "loss",
@@ -674,7 +674,7 @@
         "mutation",
         0.14,
         "Mutation probability",
-        "0\u20131",
+        "0–1",
         "Probability of changing each optimized capacity."
       ],
       [
@@ -726,35 +726,35 @@
         1,
         "PV size step",
         "kWp",
-        "Allowed capacities are minimum + n \u00d7 step, without exceeding the technical maximum. Only optimized independent capacities use this step."
+        "Allowed capacities are minimum + n × step, without exceeding the technical maximum. Only optimized independent capacities use this step."
       ],
       [
         "battery_size_step",
         1,
         "BESS energy size step",
         "kWh",
-        "Allowed capacities are minimum + n \u00d7 step, without exceeding the technical maximum. Only optimized independent capacities use this step."
+        "Allowed capacities are minimum + n × step, without exceeding the technical maximum. Only optimized independent capacities use this step."
       ],
       [
         "power_size_step",
         1,
         "PCS size step",
         "kW",
-        "Allowed capacities are minimum + n \u00d7 step, without exceeding the technical maximum. Only optimized independent capacities use this step."
+        "Allowed capacities are minimum + n × step, without exceeding the technical maximum. Only optimized independent capacities use this step."
       ],
       [
         "diesel_size_step",
         1,
         "Diesel size step",
         "kW",
-        "Allowed capacities are minimum + n \u00d7 step, without exceeding the technical maximum. Only optimized independent capacities use this step."
+        "Allowed capacities are minimum + n × step, without exceeding the technical maximum. Only optimized independent capacities use this step."
       ],
       [
         "grid_size_step",
         1,
         "Grid import size step",
         "kW",
-        "Allowed capacities are minimum + n \u00d7 step, without exceeding the technical maximum. Only optimized independent capacities use this step."
+        "Allowed capacities are minimum + n × step, without exceeding the technical maximum. Only optimized independent capacities use this step."
       ],
       [
         "ga_max_evaluations",
@@ -784,7 +784,7 @@
         180,
         "Fence length",
         "m",
-        "ADV used (30 + 60) \u00d7 2. Explicit site input here."
+        "ADV used (30 + 60) × 2. Explicit site input here."
       ],
       [
         "mv_poles",
@@ -833,7 +833,7 @@
         2,
         "PV spare modules",
         "% of kWp",
-        "ADV quantity = PV capacity \u00d7 percentage."
+        "ADV quantity = PV capacity × percentage."
       ],
       [
         "meter_spares",
@@ -1004,105 +1004,105 @@
       [
         "bau_om_pv",
         0,
-        "Solar PV \u00b7 Annual O&M",
+        "Solar PV · Annual O&M",
         "currency/year",
         "Existing-asset amount in the cost currency. Applies in BAU; retained PV costs also apply in the proposed project. Initial historical purchases are excluded."
       ],
       [
         "bau_om_battery",
         0,
-        "BESS energy \u00b7 Annual O&M",
+        "BESS energy · Annual O&M",
         "currency/year",
         "Existing-asset amount in the cost currency. Applies in BAU; retained PV costs also apply in the proposed project. Initial historical purchases are excluded."
       ],
       [
         "bau_om_power",
         0,
-        "PCS \u00b7 Annual O&M",
+        "PCS · Annual O&M",
         "currency/year",
         "Existing-asset amount in the cost currency. Applies in BAU; retained PV costs also apply in the proposed project. Initial historical purchases are excluded."
       ],
       [
         "bau_om_diesel",
         0,
-        "Diesel generator \u00b7 Annual O&M",
+        "Diesel generator · Annual O&M",
         "currency/year",
         "Existing-asset amount in the cost currency. Applies in BAU; retained PV costs also apply in the proposed project. Initial historical purchases are excluded."
       ],
       [
         "bau_om_grid",
         0,
-        "Grid connection \u00b7 Annual O&M",
+        "Grid connection · Annual O&M",
         "currency/year",
         "Existing-asset amount in the cost currency. Applies in BAU; retained PV costs also apply in the proposed project. Initial historical purchases are excluded."
       ],
       [
         "bau_replacement_pv",
         0,
-        "Solar PV \u00b7 Replacement cost",
+        "Solar PV · Replacement cost",
         "currency",
         "Existing-asset amount in the cost currency. Applies in BAU; retained PV costs also apply in the proposed project. Initial historical purchases are excluded."
       ],
       [
         "bau_replacement_battery",
         0,
-        "BESS energy \u00b7 Replacement cost",
+        "BESS energy · Replacement cost",
         "currency",
         "Existing-asset amount in the cost currency. Applies in BAU; retained PV costs also apply in the proposed project. Initial historical purchases are excluded."
       ],
       [
         "bau_replacement_power",
         0,
-        "PCS \u00b7 Replacement cost",
+        "PCS · Replacement cost",
         "currency",
         "Existing-asset amount in the cost currency. Applies in BAU; retained PV costs also apply in the proposed project. Initial historical purchases are excluded."
       ],
       [
         "bau_replacement_diesel",
         0,
-        "Diesel generator \u00b7 Replacement cost",
+        "Diesel generator · Replacement cost",
         "currency",
         "Existing-asset amount in the cost currency. Applies in BAU; retained PV costs also apply in the proposed project. Initial historical purchases are excluded."
       ],
       [
         "bau_replacement_grid",
         0,
-        "Grid connection \u00b7 Replacement cost",
+        "Grid connection · Replacement cost",
         "currency",
         "Existing-asset amount in the cost currency. Applies in BAU; retained PV costs also apply in the proposed project. Initial historical purchases are excluded."
       ],
       [
         "bau_residual_pv",
         0,
-        "Solar PV \u00b7 End-of-study residual value",
+        "Solar PV · End-of-study residual value",
         "currency",
         "Existing-asset amount in the cost currency. Applies in BAU; retained PV costs also apply in the proposed project. Initial historical purchases are excluded."
       ],
       [
         "bau_residual_battery",
         0,
-        "BESS energy \u00b7 End-of-study residual value",
+        "BESS energy · End-of-study residual value",
         "currency",
         "Existing-asset amount in the cost currency. Applies in BAU; retained PV costs also apply in the proposed project. Initial historical purchases are excluded."
       ],
       [
         "bau_residual_power",
         0,
-        "PCS \u00b7 End-of-study residual value",
+        "PCS · End-of-study residual value",
         "currency",
         "Existing-asset amount in the cost currency. Applies in BAU; retained PV costs also apply in the proposed project. Initial historical purchases are excluded."
       ],
       [
         "bau_residual_diesel",
         0,
-        "Diesel generator \u00b7 End-of-study residual value",
+        "Diesel generator · End-of-study residual value",
         "currency",
         "Existing-asset amount in the cost currency. Applies in BAU; retained PV costs also apply in the proposed project. Initial historical purchases are excluded."
       ],
       [
         "bau_residual_grid",
         0,
-        "Grid connection \u00b7 End-of-study residual value",
+        "Grid connection · End-of-study residual value",
         "currency",
         "Existing-asset amount in the cost currency. Applies in BAU; retained PV costs also apply in the proposed project. Initial historical purchases are excluded."
       ],
