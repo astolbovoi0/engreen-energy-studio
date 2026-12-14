@@ -2,6 +2,7 @@
 import InfoPopover from './InfoPopover';
 import {useState} from 'react';
 import {fieldId} from './workflow';
+import {estimatesActive} from './simulation-pathways';
 import {forecastCounts} from './grand-total-entry';
 import {setGrowthMode,normalizedDemandPlan} from './demand-plan';
 import {gateEnabled,withConfiguration} from './system-options';
@@ -67,7 +68,7 @@ export function ServiceOptions({project:p,change,busy}:Props){
       {(s.priority_mode!=='None'||scope==='Priority')&&choice('service_scope','Demand to serve',scope,['Total','Priority'])}
       </div>
       <p>{s.service_aggregation==='Average'?'The overall target determines compliance. Individual shortfalls appear under Warnings.':'Each period must pass independently.'} {s.study==='Optimize'?'Sizing checks the reference year. The final simulation checks the study as a whole.':''}</p>
-      {s.estimate_energy&&s.service_aggregation==='Average'&&s.life>6&&<p>Estimated years use interpolated service hours. Period warnings cover simulated years only. Simulate all years to verify actual hours.</p>}
+      {estimatesActive(p)&&s.service_aggregation==='Average'&&<p>Estimated years use interpolated service hours. Period warnings cover simulated years only. Simulate all years to verify actual hours.</p>}
       {s.limit_unserved&&Number(s.max_unserved_pct)===0&&<div className="warning" role="alert">A separate zero limit on total unserved energy requires all demand to be met, even with a lower service target. <button disabled={busy} onClick={()=>update({limit_unserved:false})}>Remove total energy limit</button></div>}
     </>}
     {gateEnabled(p,'diesel')&&<>
@@ -75,7 +76,7 @@ export function ServiceOptions({project:p,change,busy}:Props){
       <div className="formgrid">{amount('diesel_min_start_pct','Minimum load to start (% of rated kW)',100,0)}</div>
       <p>{Number(s.diesel_min_start_pct)>0?(s.study!=='Optimize'||!p.components.diesel.optimize)&&p.components.diesel.fixed!=null&&!s.retain_bau_sizes?'Minimum start request at your fixed size · '+fmt(Number(p.components.diesel.fixed)*Number(s.diesel_min_start_pct)/100)+' kW.':'The threshold scales with the installed generator capacity.':'0% leaves the existing start policy unchanged.'}</p>
     </>}
-    {gateEnabled(p,'pv')&&<><h3>PV production over time</h3>{amount('pv_degradation_pct','Annual PV degradation (%)',100,0)}<p>Year 1 uses the supplied production. {s.estimate_energy&&s.life>6?<>Annual degradation compounds through year {s.life}. The annual PV loss between years 5 and {s.life} is interpolated linearly.</>:'The remaining output declines by this percentage each year across the full project lifetime, including after demand stabilises.'}</p></>}
+    {gateEnabled(p,'pv')&&<><h3>PV production over time</h3>{amount('pv_degradation_pct','Annual PV degradation (%)',100,0)}<p>Year 1 uses the supplied production. {estimatesActive(p)?<>Annual degradation compounds through year {s.life}. The annual PV loss between years 5 and {s.life} is interpolated linearly.</>:'The remaining output declines by this percentage each year across the full project lifetime, including after demand stabilises.'}</p></>}
     {gateEnabled(p,'diesel')||gateEnabled(p,'battery')?<><h3>Dispatch review</h3>{checkbox('compare_dispatch','Compare feasible dispatch orders after the run',true)}<p>Review differences at the same sizes and with the same outages under Warnings. Your strategy stays in place until you choose to recalculate.</p></>:null}
   </section>
 }

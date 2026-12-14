@@ -8,6 +8,7 @@ import {searchDefaults,independentSearchKeys,gridSummary,COMPLETE_LIMIT} from '.
 // Navigation checks only. The shared Python engine remains the final validator.
 import {preliminary,preliminaryRequired,prepareInvestment,detailedOnlySetting,inactiveInvestmentTarget} from './investment.ts';
 import {MODEL_REVISION} from './project-updates.ts';
+import {canEstimateYears,estimatesActive} from './simulation-pathways.ts';
 import {profileTimestamp} from './profile-time.ts';
 import {operatingDefaults,operatingValue} from './operating-assumptions.ts';
 import {interpolationIssue} from './grand-total.ts';
@@ -54,7 +55,8 @@ export function freshProject(seed:D):D {
     service_enabled:false,service_aggregation:'Average',service_unit:'Percent',service_min:90,
     service_period:'Weekly',service_scope:'Total',diesel_min_start_pct:0,pv_loss_allocation:'Year 5 shares'
   });
-  p.settings.estimate_energy=Number(p.settings.life)>6;
+  // The repeated annual-profile pathway always simulates every economic year.
+  p.settings.estimate_energy=false;
   p.settings.reserve_coverage_pct=100;
   p.settings.startup_hours=5/60;
   p.settings.base_currency='';p.settings.display_currency='';
@@ -280,7 +282,7 @@ export function issuesFor(p:D,page:string,spec:D,sections:D):Issue[] {
   }
   if(page==='Supply'){
     if(badStart(s))add('settings.dispatch_change_year','Dispatch change year','Choose a year from 2 through the final project year or remove the scheduled change.');
-    if(s.estimate_energy)for(const message of estimateBlockers(p))add('settings.estimate_energy','Annual simulation required',message+' Switch to annual simulation in Operating rules.');
+    if(estimatesActive(p))for(const message of estimateBlockers(p))add('settings.estimate_energy','Annual simulation required',message+' Switch to annual simulation in Operating rules.');
     if(gateEnabled(p,'pv')&&s.pv_degradation_pct!==undefined)num('settings.pv_degradation_pct','Annual PV degradation (%)',s.pv_degradation_pct,0,100);
     if(gateEnabled(p,'diesel')&&s.diesel_min_start_pct!==undefined)num('settings.diesel_min_start_pct','Minimum load for diesel start (%)',s.diesel_min_start_pct,0,100);
     if(s.service_enabled){
@@ -398,6 +400,8 @@ export function prepareInputs(p:D):D {
   const n=applyConfiguration(structuredClone(project)),s=n.settings;
   delete n.boq_document;delete n.boq_requested;
   for(const [key,value] of Object.entries({...searchDefaults,...existingDefaults}))if(s[key]===undefined)s[key]=value;
+  // Only the calculation copy is normalized: saved user inputs remain untouched.
+  if(!canEstimateYears(n))s.estimate_energy=false;
   const neutral=(obj:D,k:string,v:number)=>{if(blank(obj[k]))obj[k]=v;};
   for(const scope of ['components','bau_components'])for(const k of keys){
     const c=n[scope][k],inactive=scope==='bau_components'&&!s.use_bau||k==='grid'&&s.system==='Off-grid'||k==='power'&&capacityPowerMode(n,scope)==='C-rate';

@@ -3,6 +3,7 @@ import {useState} from 'react';
 import {activeSources,badStart,clearSchedule,estimateBlockers,mergeOrder,outageOrders,parseOrder,reorder,schedule} from './dispatch-policy';
 import {componentSelected} from './system-options';
 import {fieldId} from './workflow';
+import {canEstimateYears,estimatesActive} from './simulation-pathways';
 import './dispatch-setup.css';
 type D=Record<string,any>;
 type Props={project:D,busy:boolean,change:(next:D)=>void};
@@ -35,7 +36,7 @@ function Order({project:p,grid,later,update,busy}:{project:D,grid:boolean,later:
  </div>
 }
 export function OperatingAlerts({project:p,change,busy,onOpen}:{onOpen?:()=>void}&Props){
- const s=p.settings,blocked=s.estimate_energy?estimateBlockers(p):[],invalid=badStart(s);
+ const s=p.settings,blocked=estimatesActive(p)?estimateBlockers(p):[],invalid=badStart(s);
  if(!blocked.length&&!invalid)return null;
  return <section role="alert" className="card dispatch-alert"><h3>Review operating rules</h3>
   {invalid&&<p>Year {s.dispatch_change_year} is outside this study. Pick a new start year or remove the change.</p>}
@@ -55,11 +56,12 @@ export default function DispatchSetup({project:p,busy,change}:Props){
  const grid=s.system!=='Off-grid',battery=componentSelected(p,'battery'),diesel=componentSelected(p,'diesel');
  const editable=(grid&&activeSources(p,true).length>1)||activeSources(p,false).length>1;
  const lanes=(after:boolean)=><div className="dispatch-columns">{[true,false].map(g=><Order key={String(g)} project={p} grid={g} busy={busy} later={after} update={update}/>)}</div>;
- const blocks=life>6?estimateBlockers(p):[];
+ const estimateAvailable=canEstimateYears(p),active=estimatesActive(p);
+ const blocks=estimateAvailable?estimateBlockers(p):[];
  return <>
-  {life>6&&<section className="card dispatch-setup">
+  {estimateAvailable&&<section className="card dispatch-setup">
    <h2>Simulation years</h2>
-   <label className="toggle"><input id={fieldId('settings.estimate_energy')} type="checkbox" disabled={busy||(!s.estimate_energy&&!!blocks.length)} checked={!!s.estimate_energy} onChange={e=>set({...s,estimate_energy:e.target.checked,pv_loss_allocation:'Year 5 shares'})}/>Estimate years 6–{life-1} from years 5 and {life}</label>
+   <label className="toggle"><input id={fieldId('settings.estimate_energy')} type="checkbox" disabled={busy||(!s.estimate_energy&&!!blocks.length)} checked={active} onChange={e=>set({...s,estimate_energy:e.target.checked,pv_loss_allocation:'Year 5 shares'})}/>Estimate years 6–{life-1} from years 5 and {life}</label>
    {s.estimate_energy?<><p>Simulate years 1–5 and {life} with the selected PV degradation. {s.pv_loss_allocation==='Year 5 shares'?'Interpolate PV output. The change in energy needed from the grid and diesel is split in proportion to their year 5 contributions. Storage, exports and curtailment are accounted for separately.':'Interpolate each flow from the simulated years.'} Prices, operating costs and cash flows are calculated for each year. Interval data exist only for simulated years.</p>
      {s.annual_state_mode!=='Repeat initial state'&&(battery||diesel)&&<p>The final year starts from the battery and generator state at the end of year 5.</p>}
      {s.growth_enabled&&Number(s.post_growth_pct)>0&&<p>Year {life} includes compounded demand growth. Between the two simulated years, the energy totals follow a straight line.</p>}

@@ -183,6 +183,10 @@ def validate(p):
         raise ValueError(objective+' optimization requires a BAU reference. Enable BAU comparison and configure the reference system before optimizing incremental returns. Fixed-size simulations can run without BAU.')
     if system_config.enabled(p,'diesel') and s['priority_mode']=='None' and (s['startup_load_scope']=='Priority load only' or system_config.enabled(p,'battery') and s['battery_running_scope']=='Priority load only'):raise ValueError('Define priority loads before choosing priority-only coverage.')
     if len(p['years'])!=life:raise ValueError('Years must contain exactly one row per economic year.')
+    if not s.get('growth_enabled') and s.get('estimate_energy',False):
+        # Old projects retain the preference in their saved input; a repeated
+        # or custom annual-profile study physically simulates every year.
+        s['estimate_energy']=False
     if s.get('growth_enabled'):
         repeated=['profile']
         if not customer_plan.active(p):repeated+=['households','businesses','anchors','hh_share','business_share','anchor_share']
@@ -341,10 +345,18 @@ def reserve_requirements(p,grouped):
 
 
 def simulated_years(settings,years):
-    """Only these years have an interval calendar and a physical dispatch."""
-    if len(years)>6 and truth(settings.get('estimate_energy',False)):
+    """Intermediate-year estimation belongs only to the explicit five-year growth pathway."""
+    if len(years)>6 and truth(settings.get('growth_enabled',False)) and truth(settings.get('estimate_energy',False)):
         return years[:5]+years[-1:]
     return years
+
+
+def sizing_reference_index(p):
+    """One repeated annual input: size on Y1. Growth or distinct annual inputs: representative Y5."""
+    years=p['years']
+    if not p['settings'].get('growth_enabled',False) and len({y['profile'] for y in years})<=1:
+        return 0
+    return min(5,len(years))-1
 
 
 def interpolate_annual(year,first,last,settings=None):
@@ -604,7 +616,7 @@ def evaluate(p,z,grouped,calendars,bau=None,detail=False,progress=None,*,dispatc
     violation=continuity_violation+reserve_shortfall
     result=dict(sizes=z,total_sizes=resolved['total'],new_sizes=resolved['new'],retained_sizes=resolved['retained'],existing_pv_kWp=resolved['retained']['pv'],total_pv_kWp=resolved['total']['pv'],boq=b,annual=a,dispatch=d,financial=f,npv=score,npv_basis='Versus BAU' if bau else 'Absolute',load=total,unserved=uns,served_pct=100*(1-uns/total),violation=violation,continuity_violation=continuity_violation,total_service_violation=total_violation,priority_service_violation=priority_violation,reserve_shortfall_kWh=reserve_shortfall,feasible=violation<=1e-6)
     if design or p['settings']['study']=='Optimize':
-        design=a[min(5,len(a))-1]
+        design=a[min(sizing_reference_index(p),len(a)-1)]
         result['sizing_year']={key:design[key] for key in ('year','profile','load','unserved','served')}
     result.update(irr.incremental_returns(f,bau['financial'] if bau else None))
     s=p['settings'];enforced=s.get('reserve_design_enforced',False)
@@ -638,13 +650,13 @@ def budget_ok(b,case):
 def sizing_context(p,grouped,calendars,bau):
     """Separate the design-year dispatch from both finance and final simulation.
 
-    Retain the original economic year number so the outage calendar, PV wear
-    and any change in dispatch priority are those of year 5 (or the final
-    available year). Start the project and reference from their own configured
-    initial states. Neither candidate depends on inventory carried from year 4.
+    The repeated-load pathway uses the first year. A five-year growth or
+    custom annual-profile pathway retains the representative fifth (or last)
+    year. Both the project and reference start from configured initial states:
+    candidate sizing never borrows inventory from preceding years.
     """
     life=len(p['years'])
-    year=p['years'][min(5,life)-1]
+    year=p['years'][sizing_reference_index(p)]
     n=year['year']
     sizing={**p,'profiles':grouped[year['profile']],'years':[year]}
     if life==1:
