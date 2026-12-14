@@ -901,7 +901,7 @@ def add_economic_flow_view(workbook,source,detail,run,index=1):
                 "='"+detail.ws.title+"'!D"+str(detail.rows[('result','solar_lcoe')]),PRICE)
         summary(5,'LCOE FV + BESS — model snapshot',run['result']['financial']['lcoe_gross'],PRICE)
         summary(6,'LCOE check (Excel minus model; 0 = match)',
-                f'=IF(ISNUMBER(D{start+4}),D{start+4}-D{start+5},0)',PRICE)
+                f'=IF(D{start+4}="n.a.",0,D{start+4}-D{start+5})',PRICE)
     if run.get('bau'):
         summary(8,'Discounted payback vs BAU — Excel',
                 '=D'+str(source.rows['payback']),COUNT)
