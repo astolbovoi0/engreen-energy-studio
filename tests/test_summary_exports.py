@@ -78,7 +78,7 @@ class SummaryExports(unittest.TestCase):
             reports.export_workbook(PUBLIC/'Engreen_Master.xlsx',data)
         book=workbook(run,'combined')
         finance=standalone(run)
-        self.assertEqual(finance.sheetnames,['Cash Flow','CF Inputs','CF Detail','CF Assets'])
+        self.assertEqual(finance.sheetnames,['Cash Flow','CF Inputs','CF Detail','CF Assets','CF Validation'])
         for w in [book,finance]:
             calc=Values(w)
             self.assertAlmostEqual(value(calc,'Economic NPV vs BAU'),run['result']['npv'],places=6)
