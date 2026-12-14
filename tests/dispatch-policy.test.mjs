@@ -43,8 +43,11 @@ test('Warning changes preserve BAU, respect previous switches and require full d
 test('Interpolation checks years, changes, service and active reserve guarantees',()=>{
  const p=base(),s=p.settings;
  assert.deepEqual(estimateBlockers(p),[]);
+ // Distinct yearly profiles cannot be interpolated outside the growth pathway.
+ s.growth_enabled=false;
  p.years[6].profile='B';
- assert.match(estimateBlockers(p)[0],/profiles/);
+ assert.deepEqual(estimateBlockers(p),[]);
+ p.years[6].profile='A';
  s.growth_enabled=true;
  s.dispatch_change_year=6;
  assert.match(estimateBlockers(p)[0],/scheduled/);
