@@ -55,7 +55,7 @@ test('the full project is grouped without skipping routes and next always follow
   for(const stage of setup)assert.deepEqual(Array.from(stage.pages),pages.filter(page=>stage.pages.includes(page)));
   const props={project,currentPage:'Years',pages,hasResults:true,onOpen:()=>{}};
   assert.match(render(props),/<strong>Next:<\/strong> Prices &amp; funding/);
-  assert.match(render({...props,currentPage:'BAU'}),/<strong>Next:<\/strong> Optimization settings/);
+  assert.match(render({...props,currentPage:'BAU'}),/<strong>Next:<\/strong> Yearly financial adjustments/);
   assert.match(render({...props,currentPage:'Overview'}),/<strong>Start:<\/strong> Project setup/);
 });
 

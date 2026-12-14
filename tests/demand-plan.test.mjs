@@ -171,8 +171,8 @@ test('navigation targets the customer table and handles inactive sales and annua
   p.demand_plan.categories[0]=row;
   assert.equal(prepareInputs(p).years[0].revenue_multiplier,1);
   p.years[1].revenue_multiplier=-.1;
-  assert.equal(checks(p)[0].path,'years.1.revenue_multiplier');
-  assert.equal(checks(p)[0].yearGroup,'Prices and revenues');
+  assert.equal(checks(p,'Annual adjustments')[0].path,'years.1.revenue_multiplier');
+  assert.equal(checks(p,'Annual adjustments')[0].yearGroup,'Prices and revenues');
   p.settings.revenue_mode='Export only';row.tariff=[null];
   assert.deepEqual(checks(p),[]);
   assert.equal(prepareInputs(p).years[1].revenue_multiplier,1);
