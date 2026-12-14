@@ -20,9 +20,9 @@ test('service switches are independent; disabled blank thresholds do not block n
  assert.ok(!issuesFor(p,'Supply',spec,sections).some(x=>['settings.max_unserved_pct','settings.priority_unserved_pct'].includes(x.path)));
  p.settings.limit_priority_unserved=true;assert.equal(relevantSetting(p,'priority_unserved_pct'),true);assert.ok(issuesFor(p,'Supply',spec,sections).some(x=>x.path==='settings.priority_unserved_pct'));
 });
-test('a version 10 project keeps thresholds, currencies, component grants and resume state',()=>{
+test('a version 10 project keeps thresholds without activating unsupplied ENS limits, and preserves currencies, grants and resume state',()=>{
  const p=structuredClone(seed);p.model_revision=DIESEL_REVISION;delete p.settings.limit_unserved;delete p.settings.limit_priority_unserved;Object.assign(p.settings,{max_unserved_pct:12,priority_unserved_pct:2,base_currency:'ZAR'});p.components.diesel.grant=35;
- const before=structuredClone(p),q=upgradeProject(p).project;assert.deepEqual(p,before);assert.equal(q.settings.limit_unserved,true);assert.equal(q.settings.limit_priority_unserved,true);
+ const before=structuredClone(p),q=upgradeProject(p).project;assert.deepEqual(p,before);assert.equal(q.settings.limit_unserved,false);assert.equal(q.settings.limit_priority_unserved,false);
  assert.equal(q.settings.max_unserved_pct,12);assert.equal(q.settings.priority_unserved_pct,2);assert.equal(q.settings.base_currency,'ZAR');assert.equal(q.components.diesel.grant,35);
  assert.equal(q.update_history.length,4);assert.ok(q.update_history.some(x=>x.id===MODEL_REVISION));assert.ok(q.update_history.some(x=>x.id===SERVICE_REVISION));assert.equal(q.update_history[0].pending,true);
 });
@@ -31,4 +31,12 @@ test('distribution grant is retained when the network is included in an off-grid
  p.model_revision=DIESEL_REVISION;const migration=upgradeProject(p).project;assert.ok(migration.update_history.flatMap(x=>x.changes).some(x=>x.label==='Off-grid distribution grant'));
  const q=prepareInputs(p);assert.equal(q.components.grid.grant,45);assert.equal(q.components.grid.fixed,0);
  p.configuration.distribution=false;assert.equal(prepareInputs(p).components.grid.grant,0);
+});
+
+test('an explicitly selected critical ENS limit in a legacy project remains active after migration',()=>{
+ const p=structuredClone(seed);p.model_revision=DIESEL_REVISION;
+ p.settings.limit_priority_unserved=true;p.settings.priority_unserved_pct=0;
+ const q=upgradeProject(p).project;
+ assert.equal(q.settings.limit_priority_unserved,true);
+ assert.equal(q.settings.priority_unserved_pct,0);
 });
