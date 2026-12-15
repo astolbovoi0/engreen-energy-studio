@@ -29,8 +29,13 @@ def project_annual(settings, year, first, last, sizes):
     # so the interpolated total always fits the combined feasible range.
     hours = row['sample_hours'] * row['factor']
     offline = min(hours, max(0., row['blackout_h']))
-    grid_max = sizes['grid'] * (hours - offline)
-    diesel_max = sizes['diesel'] * (hours if settings['diesel_mode']=='Dispatchable' else offline)
+    online = hours - offline
+    grid_max = sizes['grid'] * online
+    # During outages the generator is unavailable both before a start command
+    # and throughout startup. Its running hours exclude grid-connected time.
+    # Older annual records only tracked the duration of grid outages.
+    ready = min(offline, max(0., row.get('diesel_running_h', offline)))
+    diesel_max = sizes['diesel'] * (ready + (online if settings['diesel_mode']=='Dispatchable' else 0.))
     grid = max(0., total - diesel_max, min(total * share, grid_max, total - row['diesel_to_battery']))
     row['grid'] = min(grid, max(0.,total - row['diesel_to_battery']))
     row['diesel'] = max(0., total - row['grid'])

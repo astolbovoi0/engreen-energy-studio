@@ -198,7 +198,6 @@ def search(p,case,keys,base,cost,budget_ok,evaluate,log=print,seeds=None,progres
         search_stage='Testing initial and budget-boundary candidates'
         # Boundary candidates and the paired solution are always considered first.
         for g in pop:ev(g)
-        report(0)
         def best_grid():return min(memo,key=lambda g:memo[g][0]) if memo else None
         # Halve the best design together, then bisect each coordinate. A trial
         # replaces the incumbent only if its actual simulated rank improves;
@@ -220,12 +219,14 @@ def search(p,case,keys,base,cost,budget_ok,evaluate,log=print,seeds=None,progres
                 # Compare with the incumbent captured before this trial.
                 if trial is not None and trial[0]<memo[g][0]:hi=mid;g=best_grid()
                 else:lo=mid+1
+        # Refinement is part of initialization. Record only generations that
+        # run and include their final evaluations, even when the cap is hit.
         pop=sorted(memo,key=lambda g:memo[g][0])[:n]
+        report(0);stop_reason='Generation limit reached'
         for generation in range(1,int(s['generations'])+1):
+            if len(memo)>=limit or len(memo)>=info['combinations'] or not pop:break
             search_stage=f'Generation {generation} of {int(s["generations"])}'
             if progress:progress.emit('search_stage',f'Combining promising designs and testing nearby size steps: generation {generation}/{int(s["generations"])}.',search_stage=search_stage)
-            pop=[g for g in pop if g in memo];pop.sort(key=lambda g:memo[g][0]);report(generation)
-            if len(memo)>=limit or len(memo)>=info['combinations'] or not pop:break
             nxt=pop[:min(int(s['elite']),len(pop))]
             for g in pop[:max(1,min(3,len(pop)))]:
                 for j in range(dims):
@@ -244,9 +245,14 @@ def search(p,case,keys,base,cost,budget_ok,evaluate,log=print,seeds=None,progres
                     child.append(v)
                 q=repair(child);attempts+=1
                 if q not in nxt:ev(q);nxt.append(q)
-            if set(nxt).issubset(pop) and attempts>=max(100,n*20):break
-            pop=list(dict.fromkeys(nxt))
-        report(len(history)+1);complete=len(memo)==info['combinations']
+            last_generation=generation;report(generation)
+            if set(nxt).issubset(pop) and attempts>=max(100,n*20):
+                stop_reason='No new distinct population found';break
+            pop=sorted((g for g in dict.fromkeys(nxt) if g in memo),key=lambda g:memo[g][0])
+        complete=len(memo)==info['combinations']
+        if complete:stop_reason='All grid combinations checked'
+        elif len(memo)>=limit:stop_reason='Simulation limit reached'
+        elif not pop:stop_reason='No admissible population found'
     if best is None:raise ValueError('No sampled design has a valid non-negative net investment. Check grants, community contribution and size limits.')
     info.update(method=s['search_method'],evaluations=len(memo),budget_rejections=rejected,complete=complete,evaluation_limit=limit,generations_completed=last_generation,stop_reason=stop_reason,budget_policy=s['budget_policy'] if case['budget_mode']!='None' else 'Best objective',status='Targets met' if best['feasible'] else 'No design meeting every service and reserve target was found')
     if s['objective']=='Max IRR':

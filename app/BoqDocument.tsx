@@ -10,6 +10,8 @@ type Props={
   draft:BoqDraft;
   change:(draft:BoqDraft)=>void;
   onDownload:()=>void;
+  returnLabel:string;
+  onReturn:()=>void;
   busy:boolean;
   sourceLabel:string;
   onFillSizes?:()=>void;
@@ -60,7 +62,7 @@ function Decimal({label,value,onValue,disabled,invalid}:{
     }}/>;
 }
 
-export default function BoqDocument({draft:d,change,onDownload,busy,sourceLabel,onFillSizes}:Props){
+export default function BoqDocument({draft:d,change,onDownload,busy,sourceLabel,onFillSizes,returnLabel,onReturn}:Props){
   const listId=useId();
   const top=useRef<HTMLElement>(null);
   const [page,setPage]=useState(-1);
@@ -246,7 +248,8 @@ export default function BoqDocument({draft:d,change,onDownload,busy,sourceLabel,
       <p>Choose any included section to revise it. Excel keeps all template rows; excluded sections have zero totals. Changing an active quantity, unit price or exchange rate in Excel updates the totals.</p>
     </>}
     <div className="bd-actions">
-      {page>=0&&<button type="button" onClick={()=>go(previousPage)}>Back</button>}
+      {page>=0&&<button type="button" onClick={()=>go(previousPage)}>Previous BoQ step</button>}
+      {page===last&&<button type="button" onClick={onReturn}>Return to {returnLabel}</button>}
       {page<last?<button type="button" className="primary" disabled={!selectedIndices.length||busy} onClick={()=>go(nextPage)}>
         {nextPage===last?'Review BoQ':'Continue to '+boqSections[nextPage].title}
       </button>:<button type="button" className="primary" disabled={busy||errors.length>0} onClick={onDownload}>

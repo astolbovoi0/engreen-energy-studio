@@ -6,6 +6,7 @@ import ts from 'typescript';
 import React from 'react';
 import * as jsxRuntime from 'react/jsx-runtime';
 import {renderToStaticMarkup} from 'react-dom/server';
+import * as simulation from '../app/simulation-pathways.ts';
 import {allIssues,issuesFor} from '../app/workflow.ts';
 
 const read=name=>JSON.parse(fs.readFileSync(new URL('../public/'+name,import.meta.url),'utf8'));
@@ -18,6 +19,7 @@ function loadComponent(file){
  const compiled=ts.transpileModule(source,{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX}}).outputText;
  const module={exports:{}};
  const require=name=>{
+  if(name==='./simulation-pathways')return simulation;
   if(name==='react')return {...React,useEffect:()=>{},useState:()=>[0,()=>{}]};
   if(name==='react/jsx-runtime')return jsxRuntime;
   if(name==='./InfoPopover')return {default:({children})=>React.createElement('aside',null,children)};

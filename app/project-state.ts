@@ -2,10 +2,10 @@ import {inactiveProjectPowerTarget} from './bau-configuration.ts';
 import {prepareInputs} from './workflow.ts';
 import {canEstimateYears,sizingReferenceYear} from './simulation-pathways.ts';
 import {MODEL_REVISION,upgradeProject} from './project-updates.ts';
-// Dispatch semantics changed: protected reserve can no longer be exhausted
-// after generator startup. Invalidate pre-fix saved results without altering
+// Dispatch now protects the enforced reserve after startup and estimated
+// years respect diesel running hours. Invalidate older results without changing
 // the user's project inputs or forcing an unrelated schema migration.
-const RUN_RULES_REVISION=MODEL_REVISION+'-20261214-reserve-after-startup';
+const RUN_RULES_REVISION=MODEL_REVISION+'-20261215-diesel-running-hours';
 import {preliminary,detailedOnlySetting} from './investment.ts';
 import {withConfiguration} from './system-options.ts';
 

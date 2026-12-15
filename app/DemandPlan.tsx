@@ -6,7 +6,7 @@ import {featureEnabled,withConfiguration} from './system-options';
 import InfoPopover from './InfoPopover';
 import {annualDemandPath,sizingReferenceYear} from './simulation-pathways';
 import {annualDemandIssues,assignProfile,atYear,categoryHasValues,changeAllocation,demandYears,
-  chooseAnnualDemandPath,duplicateProfile,editableDemandPlan,editCategory,emptyCategory,growthChangeWouldReplaceData,hasEditableRows,interpolateComposition,
+  duplicateProfile,editableDemandPlan,editCategory,emptyCategory,hasEditableRows,interpolateComposition,
   pastedDemand,profileMetrics,type CategoryKey,type DemandCategory,type DemandPlan} from './demand-plan';
 import './demand-plan.css';
 
@@ -32,11 +32,6 @@ export function GrowthPlan({project:p,change,busy}:Props){
   const previewReady=copy&&copy.percent!==''&&factor>0&&preview?.valid&&Number.isFinite(preview.energy*factor);
   function apply(next:D){
     setProblem('');setCopy(null);setMessage('');change(next);
-  }
-  function toggle(enabled:boolean){
-    if(enabled&&growthChangeWouldReplaceData(p)&&!window.confirm('Some values after year 5 differ. Replace later profile assignments, user counts and energy allocations with year 5? All source profiles and tariffs will be kept.'))return;
-    if(!enabled&&(p.grand_total||p.years.some((y:D)=>y.profile!==p.years[0]?.profile))&&!window.confirm('Switch to a repeated annual load profile? The five-year link and different annual assignments will be cleared. Source profiles and prices are preserved.'))return;
-    apply(chooseAnnualDemandPath(p,enabled?'growth':'repeated'));
   }
   function custom(selected:boolean){
     const fields=new Set<string>(p.annual_custom_fields||[]);
@@ -87,10 +82,9 @@ export function GrowthPlan({project:p,change,busy}:Props){
     <div className="heading-with-info"><h3>Annual load profiles</h3>
       <InfoPopover title="Annual load profiles">The plant is installed in full before the first operating year. With one repeating profile, sizing uses year 1. Five-year growth or distinct annual assignments use the representative year 5 (or the final available year). The final dispatch and cash flows use the actual conditions of every economic year. Energy and peak below exclude load margins and grid losses.</InfoPopover>
     </div>
-    {p.years.length>1&&<label className="toggle"><input type="checkbox" checked={enabled} disabled={busy} onChange={e=>toggle(e.target.checked)}/>Use the five-year demand-growth pathway (years 1–{Math.min(p.years.length,5)})</label>}
     {enabled?<p>Year {n} is the sizing reference.{p.years.length>n?' From year '+(n+1)+' onward, its profile is the basis for annual growth. The consumer mix repeats.':''} Sizing uses only this year's dispatch. The final simulation applies each year's prices at fixed capacities. Choose profiles from Load profiles or duplicate a previous year and adjust its demand.</p>:
-      <>{p.years.length>1&&<label className="toggle"><input type="checkbox" checked={separate} disabled={busy} onChange={e=>custom(e.target.checked)}/>Choose a separate profile for each year</label>}
-      <p className="demand-note">{pathway==='repeated'?'One supplied annual profile is reused. Sizing uses year 1; each economic year is physically simulated.':'Distinct annual profiles are used without growth interpolation. Sizing uses representative year '+sizingYear+'; every annual profile is simulated in its assigned year.'}</p></>}
+      <>{p.years.length>1&&<label className="toggle"><input type="checkbox" checked={separate} disabled={busy} onChange={e=>custom(e.target.checked)}/>Use custom annual profiles</label>}
+      <p className="demand-note">{pathway==='repeated'?'The same load profile applies to every year. Change the load profile method in Project setup.':'Each year uses its assigned load profile.'}</p></>}
     {!names.length?<p>Import or enter a load profile first.</p>:
       <div className="tablewrap"><table>
         <thead><tr><th>Year</th><th>Load profile</th><th>kWh/year</th><th>Peak kW</th>{separate&&<th>New profile</th>}</tr></thead>
@@ -116,25 +110,55 @@ function GrowthRow({active,year,profile,energy,peak,duplicate,form}:{active:bool
   </>;
 }
 
-function PasteDemand({plan,field,years,apply,busy}:{plan:DemandPlan,field:CategoryKey,years:number,apply:(next:DemandPlan)=>void,busy?:boolean}){
+function PasteDemand({plan,field,years,annual,apply,busy}:{plan:DemandPlan,field:CategoryKey,years:number,annual:boolean,apply:(next:DemandPlan)=>void,busy?:boolean}){
   const [text,setText]=useState('');
+  const [format,setFormat]=useState<'auto'|'.'|','>('auto');
+  const [message,setMessage]=useState('');
+  const limit=annual?years:1;
+  const label=labels[field].toLowerCase();
   let preview:ReturnType<typeof pastedDemand>|undefined,problem='';
   if(text.trim()){
-    try{preview=pastedDemand(plan,field,text,years);}
+    try{preview=pastedDemand(plan,field,text,limit,format);}
     catch(e){problem=(e as Error).message;}
   }
-  return <details className="demand-paste"><summary>Paste {labels[field].toLowerCase()} from Excel</summary>
-    <p>Copy the category name followed by values for years 1 to {years}. Paste one category per row. Omit totals and thousands separators. Use 0 for none.</p>
-    <textarea aria-label={'Paste '+labels[field].toLowerCase()} value={text} onChange={event=>setText(event.target.value)} disabled={busy}
-      placeholder={['Category',...series(Math.min(5,years)).map(i=>'Year '+(i+1))].join('\t')}/>
+  function submit(){
+    if(!preview||busy)return;
+    apply(preview.next);
+    const count=preview.entries.length;
+    setMessage('Applied '+label+' to '+count+(count===1?' category.':' categories.')+' Check the table below.');
+    setText('');setFormat('auto');
+  }
+  return <details className="demand-paste"><summary>Paste {label} from Excel</summary>
+    <p>Copy one row per category, with the name first and {annual?'values for years 1 to '+years:years===1?'one value for year 1':'one value for all years'}. Leave out totals. Use 0 for none.</p>
+    {!annual&&years>1&&<p>Enable “Set {label} by year” above to paste several years.</p>}
+    {field==='users'&&<p>To include existing connections, add an Opening column after the category name and copy the headers too.</p>}
+    <textarea aria-label={'Paste '+label} value={text} onChange={event=>{setText(event.target.value);setMessage('');}} disabled={busy}
+      spellCheck={false} placeholder={['Category',...series(Math.min(5,limit)).map(i=>'Year '+(i+1))].join('\t')}/>
+    {(/[.,]/.test(text)||format!=='auto')&&<label className="field"><span>Decimal separator in Excel</span>
+      <select value={format} disabled={busy} onChange={event=>setFormat(event.target.value as typeof format)}>
+        <option value="auto">Detect automatically</option>
+        <option value=",">Comma · 1.234,56</option>
+        <option value=".">Point · 1,234.56</option>
+      </select>
+    </label>}
     {problem&&<p role="alert" className="warning">{problem}</p>}
-    {preview&&<div className="demand-preview" role="status"><b>{preview.matches.length} matching categories · {preview.added.length} new · {preview.columns} years</b>
-      {preview.matches.length>0&&<p>Replace {labels[field].toLowerCase()} for {preview.matches.join(', ')} in the pasted years. Other values stay in place.</p>}
-      {preview.added.length>0&&<p>Add {preview.added.join(', ')}. Check their remaining fields below.</p>}
-      {preview.columns<years&&<p>Later years keep any explicit entries. Otherwise the last value repeats.</p>}
+    {message&&<p className="success" role="status">{message}</p>}
+    {preview&&<div className="demand-preview">
+      <p role="status"><b>{preview.matches.length} matched · {preview.added.length} new</b> · Check the values before applying.</p>
+      <div className="tablewrap demand-matrix"><table aria-label={'Preview of pasted '+label}>
+        <thead><tr><th scope="col">Category</th><th scope="col">Action</th>{preview.opening&&<th scope="col">Opening</th>}
+          {series(preview.columns).map(i=><th key={i} scope="col">{annual||years===1?'Year '+(i+1):'All years'}</th>)}</tr></thead>
+        <tbody>{preview.entries.map(row=><tr key={row.name}><th scope="row">{row.name}</th>
+          <td>{preview.added.includes(row.name)?'Add':'Update'}</td>
+          {row.openingUsers!==undefined&&<td>{row.openingUsers}</td>}
+          {row.values.map((value,i)=><td key={i}>{value}</td>)}
+        </tr>)}</tbody>
+      </table></div>
+      {preview.added.length>0&&<p>Check the other fields for new categories after applying.</p>}
+      {preview.columns<limit&&<p>Later years keep any explicit entries. Otherwise the last value repeats.</p>}
     </div>}
-    <div className="actions"><button type="button" className="primary" disabled={!preview||busy} onClick={()=>{if(preview){apply(preview.next);setText('');}}}>Apply pasted values</button>
-      {text&&<button type="button" onClick={()=>setText('')}>Clear preview</button>}</div>
+    <div className="actions"><button type="button" className="primary" disabled={!preview||busy} onClick={submit}>Apply pasted values</button>
+      {text&&<button type="button" onClick={()=>{setText('');setFormat('auto');}}>Clear preview</button>}</div>
   </details>;
 }
 
@@ -226,7 +250,7 @@ export function DemandCategories({project:p,change,busy,children}:Props){
       <h3>Demand categories</h3>
       <InfoPopover title="Demand categories">Use any customer types, such as households, health centres or workshops. The imported profile supplies the entire load. Counts describe active connections. Annual energy weights divide the actual energy served among categories, including in the BAU.</InfoPopover>
     </div>
-    <p>Enter the active connections for each customer type, including those already connected. Counts never change the Grand Total load profile.</p>
+    <p>Enter the active connections for each customer type, including those already connected. These counts leave the supplied load unchanged.</p>
     {p.settings.growth_enabled&&lifetime>n&&<p className="demand-note">Year {n} {countsOnly?'counts repeat':'counts and energy allocation repeat'} for years {n+1}–{lifetime}.</p>}
     <label className="toggle"><input type="checkbox" checked={retail} disabled={busy}
       onChange={e=>allocation(e.target.checked||(!countsOnly&&rows.some(row=>row.energy.some(Boolean))),{revenue_mode:e.target.checked?'Retail and export':'Export only'})}/>
@@ -253,8 +277,8 @@ export function DemandCategories({project:p,change,busy,children}:Props){
     {field==='fee'&&<p className="demand-note">One payment per new connection in the year it is added. Use 0 for no charge.</p>}
     {prices&&!currencyReady&&<p className="warning" role="alert">Choose the project currency before entering prices.</p>}
     {!designGrowth&&years>1&&<label className="toggle"><input type="checkbox" checked={annual} disabled={busy} onChange={e=>annualMode(e.target.checked)}/>Set {labels[field].toLowerCase()} by year</label>}
-    {(!prices||currencyReady)&&<PasteDemand key={field+plan.basis+years} plan={plan} field={field} years={years} apply={next=>{if(next.categories.some(row=>row[field].length>1))setCustom({...custom,[field]:true});apply(next);}} busy={busy}/>}
-    {annual&&!prices&&years>=3&&years<=5&&<CompositionPreview key={field+plan.basis+years} plan={plan} field={field} years={years} unit={unit} busy={busy} apply={apply}/>}
+    {(!prices||currencyReady)&&<PasteDemand key={'paste-'+field+plan.basis+years} plan={plan} field={field} years={years} annual={annual} apply={apply} busy={busy}/>}
+    {annual&&!prices&&years>=3&&years<=5&&<CompositionPreview key={'interpolate-'+field+plan.basis+years} plan={plan} field={field} years={years} unit={unit} busy={busy} apply={apply}/>}
     {problem&&<p className="warning" role="alert">{problem}</p>}
     <div className="tablewrap demand-matrix">
       <table aria-label={labels[field]}>

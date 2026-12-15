@@ -148,6 +148,40 @@ test('named grid paste merges matching rows, keeps other amounts and refuses inc
   }
 });
 
+test('pasting from Excel reads optional opening connections and localized numbers without changing other inputs',()=>{
+  const before=customers();
+  const data=plan.pastedDemand(before,'users','\uFEFFCategoria\tAnno 0\tAnno 1\tAnno 2\tAnno 3\tAnno 4\tAnno 5\r\n'
+    +'Households\t123\t1.200\t1.500\t2.000\t2.500\t3.000\r\nCliniche\t0\t10\t11\t12\t13\t14\r\n',5,',');
+  assert.equal(data.opening,true);
+  assert.deepEqual(data.entries[0].values,[1200,1500,2000,2500,3000]);
+  assert.equal(data.next.categories[0].opening_users,123);
+  assert.deepEqual(data.next.categories[0].users,data.entries[0].values);
+  assert.equal(data.next.categories[2].opening_users,0);
+  assert.deepEqual(data.next.categories[0].energy,[70]);
+  assert.deepEqual(data.next.categories[1],before.categories[1]);
+  assert.deepEqual(before,customers());
+  const english=plan.pastedDemand(before,'users','Customer type\tOpening\tYear 1\r\nHouseholds\t1,010\t1,020',1,'.');
+  assert.equal(english.next.categories[0].opening_users,1010);
+  assert.deepEqual(english.next.categories[0].users,[1020]);
+  const kWh=plan.pastedDemand({...before,basis:'kWh'},'energy','Households\t1.234,51\t1,234.51\t1\u202f234,51',5);
+  assert.deepEqual(kWh.next.categories[0].energy,[1234.51,1234.51,1234.51]);
+  assert.deepEqual(plan.pastedDemand(before,'tariff','Households\t0,185\t0.182',5).next.categories[0].tariff,[.185,.182]);
+});
+
+test('Excel paste blocks ambiguous values, duplicate targets, malformed headers, missing names and totals',()=>{
+  const before=customers();
+  for(const sample of ['Households\t1.000','Households\t1,000'])assert.throws(()=>plan.pastedDemand(before,'users',sample,5),/decimal separator/);
+  for(const sample of ['Households\t1.1','Households\t1 00','Households\t1\t2\nhouseholds\t3\t4','10\t20\t30','Households\t1\t2\nTotale utenti\t1\t2',
+    'Category\tOpening\tYear 2\nHouseholds\t1\t3','Category\tYear 1\tYear 3\nHouseholds\t1\t3','Category\tOpening\tYear 1\nHouseholds\t\t3']){
+    assert.throws(()=>plan.pastedDemand(before,'users',sample,5),sample);
+  }
+  assert.throws(()=>plan.pastedDemand(before,'energy','Category\tOpening\tYear 1\nHouseholds\t1\t3',5),/Opening/);
+  assert.throws(()=>plan.pastedDemand(before,'users','Households\t1\t2',1),/one annual value/);
+  assert.deepEqual(before,customers());
+  before.categories.push(plan.emptyCategory('HOUSEHOLDS'));
+  assert.throws(()=>plan.pastedDemand(before,'users','Households\t1',5),/duplicate/);
+});
+
 test('allocation conversion uses annual input totals and never scales the load profile',()=>{
   const p=plan.setGrowthMode(project(),true),original=structuredClone(p.profiles);
   p.demand_plan=plan.changeAllocation(customers(),'kWh',[1000,2000,3000,4000,5000]);
@@ -219,14 +253,74 @@ test('hour limits follow calendar sizes, priority requires priority demand and i
   p.settings.service_min=100.1;assert(has('service_min'));
 });
 
-test('rendered demand form exposes a clear opt-in, sizing year, existing connections and annual currency controls',()=>{
+function demandEditor(react=React){
   const source=read('../app/DemandPlan.tsx');
   const compiled=ts.transpileModule(source,{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX}}).outputText;
-  const module={exports:{}},imports={'react/jsx-runtime':jsxRuntime,react:React,'./workflow':{fieldId},'./system-options':system,
+  const module={exports:{}},imports={'react/jsx-runtime':jsxRuntime,react,'./workflow':{fieldId},'./system-options':system,
     './demand-plan':plan,'./simulation-pathways':simulation,'./currency-inputs':{inputCurrency},'./InfoPopover':{default:()=>null},'./demand-plan.css':{}};
   vm.runInNewContext(compiled,{module,exports:module.exports,require:key=>imports[key]});
+  return module.exports;
+}
+
+test('the paste editor and interpolation panel never share a React key when switching demand tabs',()=>{
+  let state=[],cursor=0;
+  const {DemandCategories}=demandEditor({useMemo:read=>read(),useState:initial=>{
+    const i=cursor++;
+    if(!(i in state))state[i]=initial;
+    return [state[i],next=>{state[i]=next;}];
+  }});
+  let p=plan.setGrowthMode(project(),true);
+  p.demand_plan=customers();
+  const render=()=>{
+    cursor=0;
+    const children=DemandCategories({project:p,change:next=>{p=next;},busy:false}).props.children;
+    const keys=children.filter(item=>item?.key!=null).map(item=>item.key);
+    assert.equal(new Set(keys).size,keys.length,'duplicate keys can leave detached paste panels behind');
+    const editors=children.filter(item=>item?.type?.name==='PasteDemand');
+    assert.equal(editors.length,1);
+    return {editor:editors[0],tabs:children.find(item=>item?.props?.['aria-label']==='Demand values').props.children};
+  };
+  for(const tab of [1,0,2,3,1,0]){
+    const {tabs}=render();
+    tabs[tab].props.onClick();
+    assert.equal(render().editor.props.field,['users','energy','tariff','fee'][tab]);
+  }
+  const {editor}=render();
+  state=[];
+  const paste=()=>{cursor=0;return editor.type(editor.props);};
+  const action=panel=>panel.props.children.find(child=>child?.props?.className==='actions').props.children[0];
+  const input=panel=>panel.props.children.find(child=>child?.type==='textarea');
+  const fill=text=>input(paste()).props.onChange({target:{value:text}});
+  fill('Households\t12\t');
+  assert.equal(action(paste()).props.disabled,true);
+  fill('Households\t12\t17\t21\t25\t29');
+  const preview=paste();
+  assert.equal(action(preview).props.disabled,false);
+  assert.match(renderToStaticMarkup(preview),/Preview of pasted connected users/);
+  assert.deepEqual(p.demand_plan,customers());
+  action(preview).props.onClick();
+  assert.deepEqual(p.demand_plan.categories[0].users,[12,17,21,25,29]);
+  assert.equal(input(paste()).props.value,'');
+  assert.match(renderToStaticMarkup(paste()),/Applied connected users/);
+  assert.deepEqual(plan.annualDemandIssues(p),[]);
+});
+
+test('the paste prompt follows one operating year, a repeated value, and five-year growth',()=>{
+  const {DemandCategories}=demandEditor();
+  for(const [life,mode,phrase] of [[1,'repeated','one value for year 1'],[20,'repeated','one value for all years'],[20,'growth','values for years 1 to 5']]){
+    const p=plan.chooseAnnualDemandPath(project(life),mode);
+    p.demand_plan={basis:'Users',categories:[plan.emptyCategory('Customers')]};
+    const html=renderToStaticMarkup(React.createElement(DemandCategories,{project:p,change(){}}));
+    assert.equal(html.match(/Paste connected users from Excel/g).length,1);
+    assert.ok(html.includes(phrase));
+    assert.equal(html.includes('Year 5</th>')||html.includes('Year 5"'),mode==='growth');
+  }
+});
+
+test('rendered demand form exposes a clear opt-in, sizing year, existing connections and annual currency controls',()=>{
+  const editor=demandEditor();
   const p=plan.setGrowthMode(project(),true);
-  const html=key=>renderToStaticMarkup(React.createElement(module.exports[key],{project:p,change(){}}));
+  const html=key=>renderToStaticMarkup(React.createElement(editor[key],{project:p,change(){}}));
   assert.match(html('GrowthPlan'),/Sizing year/);
   assert.equal(html('GrowthPlan').match(/Duplicate a profile for year/g).length,5);
   assert.match(html('DemandCategories'),/Public services opening users/);
@@ -287,7 +381,27 @@ test('guided choice explains why one input year differs from 20 economic years',
  assert.match(normal,/One annual profile, repeated/);
  assert.match(normal,/Up to five years of demand growth/);
  assert.match(normal,/20-year economic life/);
- assert.match(normal,/Selected: one repeated input year/);
- const growth=render(plan.setGrowthMode(project(),true));
- assert.match(growth,/Selected: five-year demand growth/);
+ assert.match(normal,/aria-pressed="true"><b>One annual profile, repeated/);
+ assert.match(normal,/role="note"[^>]*><strong>Model assumption/);
+ assert.match(normal,/simulates all 20 years individually/);
+ assert.doesNotMatch(normal,/Estimate years|Operating rules|Simulation length|years 6–/);
+ const p=plan.setGrowthMode(project(),true);
+ p.settings.study='Optimize';
+ p.settings.estimate_energy=true;
+ const growth=render(p);
+ assert.match(growth,/aria-pressed="true"><b>Up to five years of demand growth/);
+ assert.match(growth,/optimizer sizes the system using year 5/);
+ assert.match(growth,/simulates years 1–5 and 20.*estimates years 6–19/);
+ assert.doesNotMatch(growth,/Operating rules|Simulation length/);
+ for(const life of [1,3,5,6,7,10,20,25]){
+   const q=project(life);
+   Object.assign(q.settings,{growth_enabled:true,estimate_energy:true,study:'Optimize'});
+   const html=render(q);
+   assert.doesNotMatch(html,/years 6–6|years 1–1/);
+   if(life<=6)assert.doesNotMatch(html,/estimates year/);
+   if(life===1)assert.doesNotMatch(html,/five years|year 5|optimizer sizes/i);
+   if(life===7)assert.match(html,/estimates year 6 from years 5 and 7/);
+   if(life>7)assert.ok(html.includes('estimates years 6–'+(life-1)));
+ }
+
 });

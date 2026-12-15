@@ -1,7 +1,25 @@
 'use client';
-import InfoPopover from './InfoPopover';
 import {preliminary} from './investment';
 type D=Record<string,any>;
 export default function InvestmentMode({project,change,busy=false}:{project:D;change:(p:D)=>void;busy?:boolean}){
- return <section className="card"><div className="heading-with-info"><h2>Investment estimate</h2><InfoPopover title="Investment estimate"><h4>Preliminary financial analysis</h4><p>In Investment costs, enter base prices and add named cost items for the project or individual components. The model calculates CAPEX, NPV, LCOE, operating costs and cash flows without individual ADV items.</p><h4>Detailed BoQ</h4><p>Enter the individual BoQ prices, quantities and applicable taxes. These build the investment used for NPV, LCOE and cash flows.</p><p>Both methods retain energy simulation, optimization and component grants. Switching methods keeps both sets of entered prices for later use. Only the selected method contributes to CAPEX. Review the selected costs and recalculate after switching.</p></InfoPopover></div><label className="toggle"><input aria-label="Prepare a detailed BoQ for CAPEX" type="checkbox" checked={!preliminary(project)} disabled={busy} onChange={event=>change({...project,settings:{...project.settings,investment_mode:event.target.checked?'Detailed BoQ':'Preliminary component costs',inputs_reviewed:false}})}/>Prepare a detailed BoQ for CAPEX</label><p>Current method: <b>{preliminary(project)?'Preliminary component costs':'Detailed BoQ'}</b>.</p></section>;
+  const simple=preliminary(project);
+  const choose=(isSimple:boolean)=>{
+    if(busy||isSimple===simple)return;
+    change({...project,settings:{...project.settings,investment_mode:isSimple?'Preliminary component costs':'Detailed BoQ',inputs_reviewed:false}});
+  };
+  return <section className="card investment-method">
+    <h2>How detailed is your investment estimate?</h2>
+    <p>The selected method sets the initial investment (CAPEX) used for the budget check and financial results.</p>
+    <div className="studychoices" role="group" aria-label="Investment estimate">
+      <button type="button" aria-pressed={simple} disabled={busy} onClick={()=>choose(true)}>
+        <b>Preliminary component costs</b>
+        <span>Enter installed unit prices for each component and add any extra project costs.</span>
+      </button>
+      <button type="button" aria-pressed={!simple} disabled={busy} onClick={()=>choose(false)}>
+        <b>Detailed BoQ</b>
+        <span>Enter quantities, unit rates and applicable taxes for individual items in the bill of quantities.</span>
+      </button>
+    </div>
+    <p>You can switch methods and keep your inputs. Review the selected costs before recalculating.</p>
+  </section>;
 }

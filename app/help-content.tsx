@@ -1,3 +1,4 @@
+import {sizingReferenceYear} from './simulation-pathways';
 import type {ReactNode} from 'react';
 type D=Record<string,any>;
 
@@ -12,7 +13,7 @@ export function BudgetPolicyHelp(){return <>
  </>;}
 
 export function ObjectiveHelp({project}:{project:D}){return <>
- <p>The search uses one year of dispatch, year {Math.min(5,project.settings.life)}. It repeats operating flows and prices from that year for investment comparisons. Final results use each year’s assumptions.</p>
+ <p>The search uses one year of dispatch, year {sizingReferenceYear(project)}. It repeats operating flows and prices from that year for investment comparisons. Final results use each year’s assumptions.</p>
  <p><b>Service and reserve checks come first.</b> A design meeting all configured targets is preferred. If none is found, the model ranks the remaining violations first and clearly flags the result as infeasible.</p>
  <h4>Max IRR versus BAU</h4><p>IRR is the annual rate that makes the NPV of incremental project-minus-BAU flows equal to zero. The objective includes monetized unserved energy; results also show financial IRR excluding it. Zero investment, absent roots and multiple roots are reported as unavailable. The information beside the objective shows the full formula and terms.</p>
  <h4>Max NPV versus BAU</h4><p><b>NPV versus BAU = −(net CAPEX of project − net CAPEX of BAU) + Σₜ [(CF of projectₜ − CF of BAUₜ) × DFₜ].</b> This is project NPV minus BAU NPV. A positive value means the project improves the modeled economic outcome compared with continuing with the reference system.</p>
