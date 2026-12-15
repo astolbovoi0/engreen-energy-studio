@@ -20,6 +20,19 @@ Per usare il sito basta aprire questo collegamento. Il repository GitHub raccogl
 
 Le etichette dei comandi qui riportate corrispondono all'interfaccia in inglese.
 
+## Pathway: un anno ripetuto oppure cinque anni di crescita
+
+La scelta iniziale in **Project setup → Which annual load data do you have?** separa i profili da fornire dalla durata economica del progetto.
+
+| Percorso selezionato | Dati richiesti | Anno di riferimento per il dimensionamento | Passaggi visibili |
+| --- | --- | --- | --- |
+| **One annual profile, repeated** | Un anno completo di carico (ad esempio 8.760 ore), ripetuto per i 20 anni economici se la vita è 20 anni | **Anno 1** | Nessun collegamento tra cinque profili né stima degli anni intermedi |
+| **Up to five years of demand growth** | Profili degli anni **1 e 5**, con 2–4 facoltativi e interpolabili | **Anno 5** (o ultimo disponibile) | Importazione e gestione della crescita, con stima degli anni intermedi solo se selezionata esplicitamente |
+
+Il periodo economico resta configurabile: **un anno di input non significa un anno di vita economica**. I costi, il degrado FV, i flussi finanziari e le ipotesi annuali restano distinti. Se cambi percorso dopo aver configurato dati differenti, il sito avverte prima di modificare le assegnazioni; conserva comunque i profili sorgente.
+
+**State between economic years:** `Repeat initial state` reimposta SOC iniziale e stato del generatore soltanto tra anni economici; `Continuous` trasferisce tali stati all'anno successivo. Per riprodurre il dispatch rappresentativo di un anno del Tool FlexZa, **scegli Repeat initial state**; il default del modello attualmente resta `Continuous` finché non viene modificato esplicitamente. La batteria non viene reimpostata tra due blackout dello stesso anno.
+
 ## Potenza della BESS e C-rate
 
 La potenza della BESS segue sempre la capacità energetica moltiplicata per il C-rate. In **Component sizes** inserisci il C-rate e la capacità, oppure i limiti di capacità da ottimizzare. Il C-rate resta fisso durante ciascun calcolo. Con 200 kWh e 0,5 C la potenza è 100 kW.
@@ -50,7 +63,7 @@ I progetti senza il nuovo parametro mantengono 100%, equivalente al precedente c
 | --- | --- |
 | **Simulare un impianto** | Calcolo cronologico di produzione, accumulo, rete, diesel, domanda servita e domanda non coperta. |
 | **Dimensionare i componenti** | Taglie fisse o da ottimizzare, limiti tecnici, passi di ricerca e vincoli di budget. Ricerca completa, ricerca rapida e algoritmo genetico secondo lo studio scelto. |
-| **Confrontare più obiettivi** | Alternative Pareto per obiettivi economici, costo dell'energia, servizio ed emissioni. Formule e termini sono consultabili nell'interfaccia. |
+| **Confrontare più obiettivi** | Alternative Pareto per VAN, TIR, LCOE, servizio ed emissioni. Il punto rappresentativo non corrisponde necessariamente al massimo VAN; selezionare un'alternativa richiede un ricalcolo completo per la vista definitiva. |
 | **Valutare il progetto rispetto al BAU** | Simulazione della situazione di riferimento e confronto di investimenti, costi, ricavi, NPV e IRR incrementali. |
 | **Studiare i blackout** | Calendario importato oppure generazione casuale con quote giornaliere, settimanali o mensili e seme riproducibile. |
 | **Impostare la riserva della batteria** | Ritardo di avviamento diesel in minuti, carichi critici, margine di potenza e confronto tra riserva scelta e fabbisogno calcolato. |
@@ -77,11 +90,11 @@ Tutti i profili di uno stesso progetto usano la medesima durata dell'intervallo.
 
 ## Crescita della minigrid e utenti collegati
 
-In **Demand & users → Annual assumptions → Demand and users**, attiva **Model demand growth through year 5**. L’impianto è completo dall’inizio. Scegli un profilo per ciascun anno, oppure duplicane uno applicando una crescita percentuale. Dal sesto anno si ripetono il quinto profilo, le utenze attive e la ripartizione dei consumi. Per studi più brevi vale l’ultimo anno disponibile.
+Per usare il percorso di crescita, seleziona **Up to five years of demand growth** già in **Project setup**, quindi apri **Load profiles**. L’impianto è dimensionato sull'anno 5. Fornisci almeno gli anni 1 e 5; gli anni 2–4 sono facoltativi e, se mancanti, vengono interpolati. Dal sesto anno il carico dell'anno 5 si ripete, salvo crescita aggiuntiva espressamente scelta. Il percorso **One annual profile, repeated** evita interamente questi passaggi.
 
 In **Optimize** la ricerca confronta le taglie sul solo anno 5, o sull’ultimo anno se la durata è inferiore. Il BAU di confronto usa lo stesso profilo e calendario. Per ordinare i candidati in base a VAN, TIR o LCOE, il modello ripete le condizioni operative ed economiche dell’anno di riferimento su tutta la vita, con investimento iniziale, sostituzioni e valore residuo. I ricavi una tantum degli allacci entrano nel consuntivo della simulazione. Le taglie selezionate restano fisse dal primo anno. I risultati finali usano la sequenza annuale effettiva di domanda, tariffe e tassi, quindi possono differire dai punteggi di ricerca.
 
-**Basic** include costi preliminari o BoQ, contributi, ricavi, flussi annuali e indicatori economici. La modalità **Advanced** è visibile con un lucchetto e resta disabilitata.
+L'analisi finanziaria disponibile comprende costi preliminari o BoQ, contributi, ricavi, flussi annuali e indicatori economici. Il vecchio riquadro **Advanced · coming later** è stato rimosso: non era un'opzione operativa.
 
 **LCOE FV + BESS** divide i costi diretti attualizzati di FV, batteria e convertitore per i kWh FV attualizzati al netto dei tagli. Il numeratore comprende investimento prima dei contributi, manutenzione, sostituzioni e detrazione del valore residuo. Sono esclusi rete, diesel e ricavi. L’energia FV esportata e quella immagazzinata sono conteggiate alla produzione. La scarica non si somma di nuovo. Senza produzione utile l’indicatore è indisponibile.
 
@@ -101,9 +114,17 @@ In **Optimize** la ricerca confronta le taglie sul solo anno 5, o sull’ultimo 
 
 ## O&M e sostituzioni per componente
 
-Apri **Demand & users → Annual assumptions → Financial assumptions**. Nella tabella **O&M and replacement factors**, una casella vuota usa il valore della riga **Default**. Un valore specifico lo sostituisce. Con **1,03** aumenti il costo base del 3%, con **0** lo azzeri. Usa **By year** per variare i fattori di un componente nel tempo e **Use defaults** per ripristinarli entrambi. Le sostituzioni incidono solo negli anni previsti.
+Imposta prima i costi base in **Costs & funding → Operation & lifecycle costs**. Soltanto dopo apri **Yearly financial adjustments → Annual financial and lifecycle factors**. Nella tabella **O&M and replacement factors**, una casella vuota usa il valore della riga **Default**. Un valore specifico lo sostituisce. Con **1,03** aumenti il costo base del 3%, con **0** lo azzeri. Usa **By year** per variare i fattori di un componente nel tempo e **Use defaults** per ripristinarli entrambi. Le sostituzioni incidono solo negli anni previsti.
 
 Progetto e BAU applicano gli stessi fattori ai rispettivi costi. In **ADV itemized** il monitoraggio segue il fattore FV e le riparazioni seguono la quota di costo di ciascun componente. Personale, fatturazione e riparazioni non attribuite usano **Default**. Il CAPEX iniziale resta invariato. I progetti esistenti mantengono i fattori già impostati.
+
+## Fronte Pareto, massimo VAN e budget
+
+Con **Optimize → Multi-objective** puoi scegliere due o tre obiettivi tra VAN, TIR, LCOE FV+BESS, energia servita ed emissioni. La configurazione mostrata inizialmente è un **punto rappresentativo di compromesso**, non necessariamente quello con VAN massimo o TIR massimo. I punti del fronte conservano i KPI della ricerca di dimensionamento; per risultati energetici e finanziari definitivi occorre **ricalcolare il dispatch completo** della configurazione scelta.
+
+I budget, se impostati, sono **tetti massimi e non obiettivi di spesa**. Il modello non installa automaticamente tutto il FV e tutta la BESS acquistabili: l'investimento aggiuntivo deve migliorare l'obiettivo selezionato. Con un budget attivo, Engreen confronta **Within budget** (limiti vincolanti) e **Without budget** (limite di spesa rimosso, limiti tecnici invariati); la seconda soluzione può dunque superare il budget originario. Il vincolo separato FV/BESS usa i rispettivi costi lordi, compreso il PCS lato BESS.
+
+La griglia di ricerca usa passi di taglia espliciti. L'algoritmo genetico **non certifica un ottimo globale**: `ga_max_evaluations` può interromperlo prima delle generazioni previste, per esempio se il numero massimo di valutazioni è inferiore alla popolazione richiesta. Per certificare il migliore sulla griglia ammissibile, usa **Complete search** nei limiti previsti.
 
 ## Comporre il CAPEX
 
@@ -160,6 +181,10 @@ Per conservare una copia trasferibile o continuare su un altro dispositivo, usa 
 | **Download dispatch Excel (.xlsx)** | Tutti gli intervalli del caso selezionato, organizzati per anno economico, con colonne numeriche, unità, filtri, impostazioni di stampa e guida ai campi. |
 
 La soglia di 100.000 intervalli complessivi, inclusi scenari, varianti e BAU, regola la memoria usata dal browser. Oltre questa soglia si carica il dettaglio di un anno alla volta. Restano disponibili tutti i report annuali e uno ZIP per lo scenario selezionato con il riepilogo e un Excel di dispatch per ciascun anno simulato. Gli anni stimati hanno valori annuali e nessun intervallo sintetico.
+
+## Stato delle modifiche in corso
+
+Il codice del ramo principale contiene già la distinzione tra i pathway annuali, l'ordine **valori economici base → moltiplicatori**, e la correzione della riserva BESS protetta dopo l'avvio del diesel. La nuova esperienza Pareto con grafico aperto e doppio clic e l'export finanziario Excel con verifica aggiuntiva sono in **pull request separate**; finché non vengono integrate non vanno confuse con le funzionalità già pubblicate nel ramo principale.
 
 ## Assunzioni e limiti del modello
 

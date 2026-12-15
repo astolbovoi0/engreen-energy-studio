@@ -51,10 +51,16 @@ In **Open saved project** usa **Delete** accanto a una versione oppure **Select 
 1. In Project scegliere sistema con rete o off-grid, orizzonte economico e durata degli intervalli in ore: 1 = 60 minuti, 0,5 = 30 minuti, 0,25 = 15 minuti.
 2. Scegliere Use my sizes per simulare taglie proprie, oppure Optimize sizes per cercare le taglie nei range. In Components si inseriscono taglie fisse, intervalli, O&M, grant, replacement e residual value.
 3. In Load profiles caricare un file, incollare una tabella o creare intervalli vuoti e compilarli. La generazione crea soltanto i timestamp: nessun consumo viene inventato. L'importazione da file sostituisce il dataset; nuovi profili creati o incollati vengono aggiunti con un nome distinto.
-4. Compilare Years, Supply, Scenarios, BoQ inputs e BoQ rates. I prezzi BoQ dei nuovi progetti sono vuoti e vanno compilati esplicitamente.
+4. Scegliere in **Project setup** tra **One annual profile, repeated** e **Up to five years of demand growth**. Compilare solo il percorso selezionato, quindi Supply, Scenarios e i costi pertinenti. Il BoQ dettagliato resta facoltativo e i relativi prezzi, se richiesti, devono essere inseriti esplicitamente.
 5. In Review & run eseguire Check all inputs, confermare le assunzioni ed eseguire il calcolo. Le tre viste risultanti sono Energy, Business Plan e BoQ.
 6. In Energy confrontare Suggested e Selected. Modificare anche una sola taglia Selected avvia una simulazione a taglie fisse e aggiorna tutte e tre le viste; non ripete l'ottimizzazione. Restano visibili violazioni di budget e continuità. Confermare il progetto scelto.
 7. Modificare titolo, colori e finestra dei grafici e scaricarli in JPEG. Esportare tutto il dispatch in CSV o il report Excel con formule se necessario.
+
+## Quale percorso annuale scegliere?
+
+In **Project setup** sono disponibili due scelte indipendenti dalla vita economica: **One annual profile, repeated** utilizza un solo anno completo di carico per tutti gli anni economici e dimensiona sull'anno 1; **Up to five years of demand growth** richiede i profili degli anni 1 e 5, può interpolare gli anni 2–4 e dimensiona sull'anno 5. La stima facoltativa degli anni 6–19 compare soltanto se pertinente al percorso di crescita e viene abilitata esplicitamente.
+
+Lo stato **Repeat initial state** reimposta il SOC e il generatore solo tra anni economici, come per un anno rappresentativo ripetuto in FlexZa. **Continuous** riporta il SOC finale da un anno al successivo. Il default corrente del motore rimane Continuous: non è stato cambiato automaticamente. Nessuna delle due opzioni reinizializza il SOC fra due blackout dello stesso anno.
 
 ## Profili, anni e utenti
 
@@ -64,7 +70,7 @@ Annual assumptions richiede un solo valore per tutto l'orizzonte. Attivando Set 
 
 ### O&M e sostituzioni per componente
 
-Apri **Demand & users → Annual assumptions → Financial assumptions**. Nella tabella **O&M and replacement factors**, una casella vuota usa il valore della riga **Default**. Un valore specifico lo sostituisce. Con **1,03** aumenti il costo base del 3%, con **0** lo azzeri. Usa **By year** per variare i fattori di un componente nel tempo e **Use defaults** per ripristinarli entrambi. Le sostituzioni incidono solo negli anni previsti.
+Inserisci prima i costi base in **Costs & funding → Operation & lifecycle costs**. Solo dopo apri **Yearly financial adjustments → Annual financial and lifecycle factors**. Nella tabella **O&M and replacement factors**, una casella vuota usa il valore della riga **Default**. Un valore specifico lo sostituisce. Con **1,03** aumenti il costo base del 3%, con **0** lo azzeri. Usa **By year** per variare i fattori di un componente nel tempo e **Use defaults** per ripristinarli entrambi. Le sostituzioni incidono solo negli anni previsti.
 
 Progetto e BAU applicano gli stessi fattori ai rispettivi costi. In **ADV itemized** il monitoraggio segue il fattore FV e le riparazioni seguono la quota di costo di ciascun componente. Personale, fatturazione e riparazioni non attribuite usano **Default**. Il CAPEX iniziale resta invariato. I progetti esistenti mantengono i fattori già impostati.
 
@@ -153,9 +159,9 @@ Valore residuo = costo lordo del componente × percentuale inserita, nell'ultimo
 
 LCOE FV + BESS = costi diretti attualizzati di FV, batteria e convertitore divisi per la produzione FV attualizzata al netto dei tagli. Si considerano investimento prima dei contributi, manutenzione e sostituzioni, detraendo il valore residuo. Esportazione e carica sono conteggiate alla produzione. La scarica non aggiunge produzione. Se il denominatore è nullo il risultato è indisponibile.
 
-L’analisi finanziaria Basic è disponibile. Advanced rimane bloccata. Il dimensionamento confronta i candidati sull’anno 5, o sull’ultimo anno per progetti più brevi. Le condizioni di quell’anno si ripetono per il confronto economico. La simulazione finale mantiene le taglie fisse e usa le ipotesi di ogni anno. Per un progetto di 20 anni in modalità rapida gli anni 6–19 sono stimati fra il 5 e il 20. Rete e diesel si ripartiscono la variazione del fabbisogno residuo in base alle quote di energia dell’anno 5 e nei limiti di capacità. Se entrambe sono nulle si usa il mix finale, quando disponibile.
+L'analisi finanziaria è disponibile senza il precedente riquadro inattivo Advanced, che è stato rimosso. Nel percorso con un profilo ripetuto il dimensionamento usa l'anno 1; nel percorso con crescita fino a cinque anni usa l'anno 5, o l'ultimo disponibile per studi più brevi. Le condizioni di quell’anno si ripetono per il confronto economico. La simulazione finale mantiene le taglie fisse e usa le ipotesi di ogni anno. Per un progetto di 20 anni in modalità rapida gli anni 6–19 sono stimati fra il 5 e il 20. Rete e diesel si ripartiscono la variazione del fabbisogno residuo in base alle quote di energia dell’anno 5 e nei limiti di capacità. Se entrambe sono nulle si usa il mix finale, quando disponibile.
 
-La riserva FlexZa e i vincoli ENS sono facoltativi e disattivati nei nuovi progetti. Per imporre ENS critica nulla abilita il limite sui soli carichi critici e imposta 0%. Il livello medio di servizio rapporta le ore interamente servite alle ore con domanda. I periodi sotto soglia rimangono fra gli avvisi. La soglia di avvio diesel in percentuale dei kW nominali si applica al solo avvio.
+La riserva FlexZa e i vincoli ENS sono facoltativi e disattivati nei nuovi progetti. Quando il controllo tecnico della riserva è attivo, la batteria può usare l'energia protetta durante l'avvio del diesel, ma dopo l'avvio non può consumare la riserva prevista per il blackout successivo: il diesel può ripristinarla se la ricarica è abilitata. Per imporre ENS critica nulla abilita separatamente il limite sui soli carichi critici e imposta 0%. Il livello medio di servizio rapporta le ore interamente servite alle ore con domanda. I periodi sotto soglia rimangono fra gli avvisi. La soglia di avvio diesel in percentuale dei kW nominali si applica al solo avvio.
 
 Altre correzioni ADV: investimento al tempo zero fuori dalla funzione NPV; tasso esplicito coerente; costi ed energia scontati separatamente nell'LCOE; diesel dal dispatch e non da un 5% arbitrario; fatturazione sull'anno corrente; efficienza batteria applicata ai soli flussi della batteria.
 
@@ -200,6 +206,12 @@ Apri **BoQ workbook** dal menu del progetto. La bozza si salva con il progetto. 
 2. Inserisci le quantità oppure usa **Copy equipment sizes** quando disponibile. Il pulsante copia le nuove taglie dal risultato selezionato o dai valori fissi disponibili, escludendo gli impianti esistenti mantenuti. Verifica FV (kW), batterie (kWh) e generatore (kVA). Puoi modificare separatamente le quantità di moduli, strutture e inverter.
 3. Compila le sezioni con i prezzi unitari nella valuta di riferimento. **Se non hai un costo, inserisci 0.** La voce resterà nel file. Se cambi valuta, reimposta il cambio e ricontrolla i prezzi già inseriti, che rimangono invariati.
 4. In **Review** verifica subtotali e totale nelle due valute e seleziona **Download BoQ Excel**. Le formule aggiornano i totali anche se modifichi quantità, prezzi o cambio in Excel.
+
+## Fronte Pareto e valutazione dei budget
+
+Con **Optimize → Multi-objective** scegli due o tre obiettivi. Il punto mostrato inizialmente è un compromesso rappresentativo: **non è automaticamente il massimo VAN**. Le anteprime del fronte sono punteggi della ricerca e, nel percorso di crescita, possono basarsi sull'anno 5; una volta scelta una taglia occorre una simulazione completa di energia e finanza.
+
+I limiti economici non sono obblighi di investimento. **Within budget** rispetta i tetti impostati; **Without budget** mantiene la griglia, il C-rate e i limiti tecnici ma elimina il vincolo di spesa e può superare il budget originario. Nel GA il numero massimo di valutazioni può interrompere le generazioni prima del numero richiesto; non è una dimostrazione di massimo globale.
 
 ## Discrete sizing and budget comparison
 

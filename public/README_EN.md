@@ -48,7 +48,7 @@ Configure the project on the site. Excel is optional: it records inputs, native 
 
 1. **Project:** choose Grid connected or Off-grid, economic life, interval duration, objective and optional BAU. `Use my sizes` simulates entered capacities; `Optimize sizes` searches only components marked Optimize.
 2. **Load profiles:** enter rows directly, paste a table, or import Excel/CSV. Creating blank intervals creates dates only. A missing load is never invented. A file import replaces the profile dataset; pasting or creating a new profile adds a separately named profile.
-3. **Years:** select the profile for every economic year, user counts, category energy shares and annual economic inputs. Repeat a profile name to repeat its supplied data. Use different supplied profiles for growth.
+3. **Load input pathway:** in Project setup select **One annual profile, repeated** (year 1 used for optimization, reused for the entire economic lifetime) or **Up to five years of demand growth** (years 1 and 5 supplied, 2–4 optional/interpolated, sizing on year 5). Configure customer numbers in **Load growth & users**. Economic life is independent from how many source annual profiles are supplied.
 4. **Supply / Components / Scenarios / BoQ:** review physical rules, fixed sizes or ranges, grants, costs, budgets and outages. New-project equipment prices are blank and must be entered explicitly. The calculation currency is the default for entered prices and budgets. Optional source currencies let equipment purchases, local revenues, operating costs and budgets use different currencies. Labels always show the currency of the entered amount; changing a label does not rewrite it.
 5. In **Review & run**, select **Check all inputs**, confirm the assumptions, then calculate. Results are not created from incomplete data.
 6. **Energy:** compare Suggested and Selected sizes. Edit any selected capacity to run a fixed-size resimulation. This updates Energy, Business Plan and BoQ together. It does not perform a new optimization. Budget and continuity failures remain visible. Accept the selected design when satisfied.
@@ -62,7 +62,7 @@ In Annual assumptions, one value applies to all years by default. `Set values by
 
 ### O&M and replacements by component
 
-Open **Demand & users → Annual assumptions → Financial assumptions**. In **O&M and replacement factors**, blank cells follow the **Default** row. A component value replaces the default. Use **1.03** for a 3% increase over the base cost or **0** to remove that cost. Select **By year** to vary one component’s factors over time and **Use defaults** to reset both. Replacements apply only in scheduled years.
+Enter base component maintenance and replacement costs first in **Costs & funding → Operation & lifecycle costs**. Then open **Yearly financial adjustments → Annual financial and lifecycle factors**. In **O&M and replacement factors**, blank cells follow the **Default** row. A component value replaces the default. Use **1.03** for a 3% increase over the base cost or **0** to remove that cost. Select **By year** to vary one component’s factors over time and **Use defaults** to reset both. Replacements apply only in scheduled years.
 
 The project and BAU apply the same factors to their respective costs. In **ADV itemized**, monitoring follows the PV factor and repairs follow each component’s cost share. Payroll, billing and unallocated repairs use **Default**. Initial CAPEX stays unchanged. Existing projects keep their previous factors.
 
@@ -152,7 +152,7 @@ Residual value = gross asset base × residual percentage, received in the final 
 
 PV + BESS LCOE = discounted direct gross PV, battery and converter costs including maintenance and replacements less residual value, divided by discounted PV generation after curtailment. Exports and battery charging are counted once at generation. The indicator is unavailable when useful solar generation is zero.
 
-Basic financial analysis is available. Advanced is locked for a later version. Sizing compares candidates using year 5 alone (or the last year of a shorter project). It repeats the reference year's operations and prices over the economic horizon. Final simulation keeps the chosen sizes and applies annual inputs. In fast mode, simulated years 5 and 20 anchor intermediate annual estimates on a 20-year study. The extra supply needed after PV losses, storage, exports and curtailment is split by year 5 grid and diesel energy shares, subject to capacity. When both shares are absent, the final year's mix is used if available.
+Financial analysis is available without a disabled Advanced-mode placeholder; the nonfunctional Advanced card has been removed. Sizing uses year 1 for the one-profile-repeated pathway, or year 5 (the last available year for a shorter study) for the five-year-growth pathway. It repeats the reference year's operations and prices over the economic horizon. Final simulation keeps the chosen sizes and applies annual inputs. In fast mode, simulated years 5 and 20 anchor intermediate annual estimates on a 20-year study. The extra supply needed after PV losses, storage, exports and curtailment is split by year 5 grid and diesel energy shares, subject to capacity. When both shares are absent, the final year's mix is used if available.
 
 ADV corrections beyond BoQ: the initial investment occurs at year zero (not inside Excel NPV); one explicit discount path replaces inconsistent fixed rates; the PV + BESS LCOE discounts direct costs and useful PV production separately; diesel fuel comes from dispatch instead of an arbitrary percentage; billing is based on the current year. The dispatch is chronological and applies battery efficiency only to battery flows.
 
@@ -263,8 +263,11 @@ and selection from the combined parent and offspring population. Its frontier
 is approximate unless the entire grid has been checked. Fast search is a
 single-objective option. Initial Pareto results show one disclosed representative
 near the normalized ideal point; this only chooses the initial displayed design
-and does not decide the user's preferred compromise. Preview another point and
-apply it to simulate its complete dispatch and financial results. The alternative
+and does not decide the user's preferred compromise. The currently published
+main-branch interface offers the alternatives in the Dashboard. Preview a point
+and apply it to simulate its complete dispatch and financial results. A separate
+pull request adds default-expanded chart, main KPI cards and double-click to open
+the full Energy results; those additions are not yet part of main. The alternative
 points remain available.
 
 Budget limits apply to gross initial CAPEX before grants and contributions. In
