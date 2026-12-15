@@ -27,13 +27,36 @@ Dopo **New project**, la guida presenta le decisioni principali. **Skip guide** 
 - **Preliminary component costs** usa prezzi installati per componente. **Detailed BoQ** calcola l’investimento dalle singole voci. Il metodo selezionato alimenta il budget e il piano economico.
 - **Optional procurement BoQ Excel** crea un documento di acquisto separato. Per tornare allo stesso punto del progetto usa **Back to…** in alto, **Return to…** accanto al download oppure **Esc**. La bozza resta nel progetto.
 - In **Load growth & users** attiva **Add demand categories** e apri **Paste connected users from Excel**. Copia una riga per categoria con il nome e le colonne annuali. Puoi includere le intestazioni italiane o inglesi e una colonna iniziale **Anno 0** o **Opening**. Con un profilo ripetuto basta un valore, salvo attivare **Set connected users by year**. Controlla l’anteprima e scegli **Apply pasted values**. I conteggi accettano solo interi non negativi. Se il formato è ambiguo, indica il separatore decimale.
-- Quando il limite di simulazioni è uguale o inferiore alla popolazione, la ricerca genetica può fermarsi alla popolazione iniziale. Il conteggio delle generazioni esclude l’inizializzazione. In **Fast search** il motivo di arresto distingue il limite di simulazioni dall’esaurimento della griglia.
+
+## Precisione e durata dell’ottimizzazione
+
+In **Optimization settings** scegli come valutare le taglie. La precisione è indipendente dal metodo di ricerca e dal dettaglio dei costi.
+
+| Precisione | Come vengono confrontate le configurazioni |
+| --- | --- |
+| **Quick** | Proietta le condizioni dell’anno di riferimento sulla vita economica e ricalcola la configurazione selezionata sul calendario di progetto. |
+| **Standard** | Dopo una prima selezione come in Quick, rivaluta sul calendario di progetto fino a 8 candidati per un obiettivo o 24 per più obiettivi. Include anche la soluzione esaminata con l’investimento lordo più basso e controlla le taglie adiacenti per un massimo di tre passaggi. |
+| **Detailed** | Valuta sul calendario di progetto ogni candidato esaminato dal metodo di ricerca. |
+
+I nuovi progetti partono da **Standard**. Gli studi precedenti privi di questa impostazione conservano **Quick**. L’anno di riferimento è il primo con profilo ripetuto e il quinto con crescita, o l’ultimo disponibile per studi più brevi. Con un solo anno economico i tre livelli coincidono.
+
+Per confrontare **tutte le taglie ammissibili su tutti gli anni**, scegli **Detailed** e **Complete search** e disattiva la stima degli anni intermedi in **Operating rules** se presente. Con la stima attiva, anche Detailed rispetta gli anni stimati. Con Standard una prima selezione esaustiva può comunque portare a una verifica pluriennale parziale. Il fronte Pareto finale di Standard comprende solo configurazioni rivalutate sulla durata del progetto.
+
+Se la griglia contiene più taglie del limite di simulazioni, il controllo degli input blocca una ricerca genetica con limite uguale o inferiore alla popolazione. Aumenta il limite o riduci la popolazione. Le generazioni escludono l’inizializzazione. In **Fast search** il motivo di arresto distingue il raggiungimento del limite dall’esaurimento della griglia.
+
+## Dalla revisione al PDF
+
+- **Basic** raggruppa i parametri tecnici già compilati. **Advanced** li mostra per esteso. Il passaggio conserva i valori. In **Review & run** controlla le ipotesi per scenario e la durata indicativa. Il browser può affinare la stima in base ai tempi misurati nei calcoli precedenti.
+- In **Results overview → Energy and financial checks** verifica i bilanci energetici e la ricostruzione dei flussi di cassa e del VAN, anche per il BAU se configurato. Questi controlli verificano la coerenza aritmetica. Gli anni stimati restano distinti da quelli simulati.
+- **Cost of the next size** indica quanto costa il passo successivo di FV o BESS e quanto manca per finanziarlo. Per esempio, con 1.200 € residui e un incremento da 1.900 € mancano 700 €.
+- In **Executive Summary** seleziona l’anno da mostrare per flussi energetici e impatti operativi. Gli indicatori economici coprono la vita del progetto. Il confronto con il BAU e le emissioni dipendono dalle opzioni abilitate. Usa **Print / Save PDF** e scegli il PDF nella finestra di stampa del browser.
+- Nello spazio scenari, il sito salva una versione locale prima di modificare, aggiungere o rimuovere uno scenario e prima di cambiare modalità di studio. Puoi riaprirla da **Open saved project**. Le modifiche consecutive allo stesso scenario condividono il salvataggio iniziale. Dopo modifiche agli input, ricalcola prima di esportare i risultati. I nomi dei file includono progetto, data e ora, oltre allo scenario quando applicabile.
 
 ## Pathway: un anno ripetuto oppure cinque anni di crescita
 
 La scelta iniziale in **Project setup → Which annual load data do you have?** separa i profili da fornire dalla durata economica del progetto.
 
-| Percorso selezionato | Dati richiesti | Anno di riferimento per il dimensionamento | Passaggi visibili |
+| Percorso selezionato | Dati richiesti | Anno per la prima selezione in Quick e Standard | Passaggi visibili |
 | --- | --- | --- | --- |
 | **One annual profile, repeated** | Un anno completo di carico (ad esempio 8.760 ore), ripetuto per i 20 anni economici se la vita è 20 anni | **Anno 1** | Nessun collegamento tra cinque profili né stima degli anni intermedi |
 | **Up to five years of demand growth** | Profili degli anni **1 e 5**, con 2–4 facoltativi e interpolabili | **Anno 5** (o ultimo disponibile) | Importazione e gestione della crescita, con stima degli anni intermedi solo se selezionata esplicitamente |
@@ -99,11 +122,11 @@ Tutti i profili di uno stesso progetto usano la medesima durata dell'intervallo.
 
 ## Crescita della minigrid e utenti collegati
 
-Per usare il percorso di crescita, seleziona **Up to five years of demand growth** già in **Project setup**, quindi apri **Load profiles**. L’impianto è dimensionato sull'anno 5. Fornisci almeno gli anni 1 e 5; gli anni 2–4 sono facoltativi e, se mancanti, vengono interpolati. Dal sesto anno il carico dell'anno 5 si ripete, salvo crescita aggiuntiva espressamente scelta. Il percorso **One annual profile, repeated** evita interamente questi passaggi.
+Per usare il percorso di crescita, seleziona **Up to five years of demand growth** già in **Project setup**, quindi apri **Load profiles**. Quick e Standard usano l’anno 5 per la prima selezione. Fornisci almeno gli anni 1 e 5; gli anni 2–4 sono facoltativi e, se mancanti, vengono interpolati. Dal sesto anno il carico dell'anno 5 si ripete, salvo crescita aggiuntiva espressamente scelta. Il percorso **One annual profile, repeated** evita interamente questi passaggi.
 
-In **Optimize** la ricerca confronta le taglie sul solo anno 5, o sull’ultimo anno se la durata è inferiore. Il BAU di confronto usa lo stesso profilo e calendario. Per ordinare i candidati in base a VAN, TIR o LCOE, il modello ripete le condizioni operative ed economiche dell’anno di riferimento su tutta la vita, con investimento iniziale, sostituzioni e valore residuo. I ricavi una tantum degli allacci entrano nel consuntivo della simulazione. Le taglie selezionate restano fisse dal primo anno. I risultati finali usano la sequenza annuale effettiva di domanda, tariffe e tassi, quindi possono differire dai punteggi di ricerca.
+Nella prima selezione di **Quick** e **Standard**, il BAU usa lo stesso profilo e calendario del progetto. Il modello proietta le condizioni operative ed economiche dell’anno di riferimento sulla vita economica, includendo investimento iniziale, sostituzioni e valore residuo. I ricavi una tantum degli allacci entrano nella valutazione sul calendario di progetto. Le taglie selezionate restano fisse dal primo anno. Domanda, tariffe e tassi possono variare di anno in anno e cambiare la graduatoria.
 
-L'analisi finanziaria disponibile comprende costi preliminari o BoQ, contributi, ricavi, flussi annuali e indicatori economici. Il vecchio riquadro **Advanced · coming later** è stato rimosso: non era un'opzione operativa.
+L'analisi finanziaria comprende costi preliminari o BoQ, contributi, ricavi, flussi annuali e indicatori economici.
 
 **LCOE FV + BESS** divide i costi diretti attualizzati di FV, batteria e convertitore per i kWh FV attualizzati al netto dei tagli. Il numeratore comprende investimento prima dei contributi, manutenzione, sostituzioni e detrazione del valore residuo. Sono esclusi rete, diesel e ricavi. L’energia FV esportata e quella immagazzinata sono conteggiate alla produzione. La scarica non si somma di nuovo. Senza produzione utile l’indicatore è indisponibile.
 
@@ -133,7 +156,7 @@ Con **Optimize → Multi-objective** puoi scegliere due o tre obiettivi tra VAN,
 
 I budget, se impostati, sono **tetti massimi e non obiettivi di spesa**. Il modello non installa automaticamente tutto il FV e tutta la BESS acquistabili: l'investimento aggiuntivo deve migliorare l'obiettivo selezionato. Con un budget attivo, Engreen confronta **Within budget** (limiti vincolanti) e **Without budget** (limite di spesa rimosso, limiti tecnici invariati); la seconda soluzione può dunque superare il budget originario. Il vincolo separato FV/BESS usa i rispettivi costi lordi, compreso il PCS lato BESS.
 
-La griglia di ricerca usa passi di taglia espliciti. L'algoritmo genetico **non certifica un ottimo globale**: `ga_max_evaluations` può interromperlo prima delle generazioni previste, per esempio se il numero massimo di valutazioni è inferiore alla popolazione richiesta. Per certificare il migliore sulla griglia ammissibile, usa **Complete search** nei limiti previsti.
+La griglia di ricerca usa passi di taglia espliciti. L’algoritmo genetico può arrestarsi al limite di simulazioni prima del numero di generazioni previsto. Per una verifica esaustiva sul calendario di progetto usa **Detailed** con **Complete search**, entro i limiti della griglia.
 
 ## Comporre il CAPEX
 
@@ -244,7 +267,7 @@ npm run build
 
 ### Verifiche locali
 
-Le verifiche documentate sono state eseguite nell'ambiente di sviluppo. Non è ancora riportato un esito di esecuzione su GitHub Actions.
+I controlli locali corrispondono alle verifiche principali del flusso **Validate Engreen** su GitHub Actions.
 
 Controllo TypeScript e test dell'interfaccia e dei suoi moduli:
 
@@ -261,6 +284,6 @@ python -m unittest discover -s tests -p 'test_*.py'
 
 ### GitHub e pubblicazione del sito
 
-Il sito resta disponibile all'indirizzo riportato in alto. Caricare o modificare il codice su GitHub conserva una versione del sorgente; l'aggiornamento del sito ospitato richiede una pubblicazione separata.
+GitHub Pages pubblica il contenuto del ramo `gh-pages`. Dopo un aggiornamento di `main`, il flusso **Publish Engreen Pages** attende il successo di **Validate Engreen**, compila la versione verificata e controlla il rilascio pubblico.
 
-L'applicazione comprende servizi server e produce un **Cloudflare Worker**. GitHub Pages serve file statici e richiederebbe un adattamento dell'architettura per coprire tutte le funzioni attuali. Un eventuale nuovo hosting o dominio è una scelta separata dal salvataggio del materiale in questo repository.
+Il motore di calcolo viene eseguito nel browser. PVGIS e i cambi BCE usano i servizi del **Cloudflare Worker** su Sites. Il rilascio conserva l’indirizzo configurato in `api-origin.json`. Le modifiche ai servizi richiedono una pubblicazione separata su Sites. Consulta la [procedura di rilascio](docs/pages-release.md).

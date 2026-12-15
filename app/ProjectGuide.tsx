@@ -34,7 +34,7 @@ export default function ProjectGuide({busy,onContinue,onHome,notice,error}:Props
         <SunMedium aria-hidden size={24}/>
         <div><h2>Simulate or optimize</h2>
           <p><strong>Simulate</strong> if you know the equipment sizes. <strong>Optimize</strong> to compare sizes within your limits and budget.</p>
-          <p className="guide-detail">The search uses year 1 for repeated demand or year 5 for five-year growth. The selected design is then assessed over the project lifetime.</p>
+          <p className="guide-detail">Quick ranks designs on a reference year. Standard checks leading and nearby sizes over the project life. Detailed uses the full schedule for every candidate.</p>
         </div>
       </section>
       <section>

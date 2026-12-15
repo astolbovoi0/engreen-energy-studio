@@ -28,6 +28,14 @@ def read_book(book):
 
 
 class ParetoReportTests(unittest.TestCase):
+    def test_precision_workbook_roundtrip_and_legacy_input(self):
+        for level in ('Quick','Standard','Detailed',None):
+            with self.subTest(level=level):
+                p=project()
+                if level:p['settings']['optimization_precision']=level
+                restored=read_book(input_book(p))
+                self.assertEqual(restored['settings'].get('optimization_precision'),level)
+
     def test_two_and_three_objective_selections_roundtrip_without_changing_order(self):
         for goals in [['Max NPV','Min LCOE'],['Min CO2','Max load served','Min LCOE']]:
             with self.subTest(goals=goals):

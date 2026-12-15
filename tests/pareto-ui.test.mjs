@@ -103,3 +103,23 @@ test('infeasible or stale results cannot offer an applicable feasible frontier',
   assert.match(html, /<button[^>]*disabled=""[^>]*>Apply and simulate this design<\/button>/);
   assert.match(html, /Recalculate before applying a point/);
 });
+
+test('Pareto ranking always identifies its actual horizon, including Quick and Standard previews',()=>{
+ const e=entry();
+ e.search.pareto.sizing_year=5;
+ e.search.pareto.optimization_precision='Quick';
+ const quick=render(ParetoResults,resultProps(e));
+ assert.match(quick,/Quick ranking.*year 5 operating conditions repeated/);
+ assert.doesNotMatch(quick,/Pareto design metrics for the full study horizon/);
+ for(const mode of ['Standard','Detailed']){
+   e.search.pareto.optimization_precision=mode;
+   e.search.pareto.exact=mode==='Detailed';
+   const html=render(ParetoResults,resultProps(e));
+   assert.match(html,new RegExp(mode+' ranking.*Each point uses the project schedule'));
+   assert.doesNotMatch(html,/operating conditions repeated/);
+   if(mode==='Standard'){
+    assert.match(html,/verified the shortlist and nearby designs/);
+    assert.doesNotMatch(html,/Complete frontier on the chosen grid/);
+   }
+ }
+});

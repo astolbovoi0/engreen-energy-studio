@@ -1,0 +1,51 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {isFoldedInput,reviewRows} from '../app/review-inputs.ts';
+import {freshProject} from '../app/workflow.ts';
+const create=()=>freshProject(JSON.parse(readFileSync('public/defaults.json','utf8')));
+test('Basic folds populated tuning fields only, never covering a blank or a core price',()=>{
+  const s={buy_price:0,seed:0,diesel_emissions:null,population:300};
+  assert.equal(isFoldedInput(s,'seed','Basic'),true);
+  assert.equal(isFoldedInput(s,'population','Advanced'),false);
+  assert.equal(isFoldedInput(s,'buy_price','Basic'),false);
+  assert.equal(isFoldedInput(s,'diesel_emissions','Basic'),false);
+});
+test('Review resolves scenario-specific prices, options, ranges and limits without editing the project',()=>{
+  const p=create();
+  Object.assign(p.configuration.components,{pv:true,battery:true});
+  p.configuration.distribution_losses=true;
+  Object.assign(p.settings,{base_currency:'EUR',study:'Optimize',c_rate:.5,rte:.9,distribution_loss:.04,prices:'Constant',buy_price:.2});
+  p.years.forEach(y=>y.discount=5);
+  const c={...p.scenarios[0],budget_mode:'Separate',pv_budget:100000,bess_budget:90000,changes:[{target:'settings.buy_price',value:.5},{target:'years.2.discount',value:8}]};
+  const before=structuredClone(p);
+  const values=Object.fromEntries(reviewRows(p,c));
+  assert.equal(values['Grid purchase price'],'0.5 EUR/kWh');
+  assert.match(values['Budget before funding'],/100,000 EUR.*90,000 EUR/);
+  assert.match(values['Battery power and efficiency'],/0.5 C.*90%/);
+  assert.equal(values['Distribution losses'],'4%');
+  assert.match(values['Discount rate'],/5.*8%/);
+  assert.equal(values['Diesel price'],undefined);
+  assert.match(values.Search,/Standard/);
+  assert.deepEqual(p,before);
+});
+test('Inactive pathways do not show controls for optimization, grid or hidden assets',()=>{
+  const p=create();
+  Object.assign(p.settings,{study:'Simulate',system:'Off-grid',use_bau:false});
+  const entries=reviewRows(p,p.scenarios[0]);
+  assert.ok(!entries.some(([label])=>/Grid|Search|Genetic|Battery|PV degradation|Critical unmet/.test(label)));
+  assert.equal(Object.fromEntries(entries)['Reference system'],'No BAU comparison');
+});
+test('Review includes shared parameters for a diesel generator present only in BAU',()=>{
+ const p=create();
+ p.settings.use_bau=true;
+ p.configuration.bau_components.diesel=true;
+ p.configuration.emissions=true;
+ Object.assign(p.settings,{base_currency:'EUR',diesel_emissions:2.7,startup_hours:1/12});
+ p.years.forEach(y=>y.diesel_price=1.6);
+ const values=Object.fromEntries(reviewRows(p,p.scenarios[0]));
+ assert.equal(values['Diesel price'],'1.6 EUR/L');
+ assert.equal(values['Diesel emissions'],'2.7 kg CO₂/L');
+ assert.equal(values['Generator start delay'],'5 min');
+ assert.equal(values['Diesel capacity'],undefined);
+});

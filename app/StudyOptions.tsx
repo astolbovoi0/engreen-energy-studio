@@ -42,7 +42,7 @@ export function ForecastImport({project:p,change,busy,engine}:Props&{engine:(act
     </select></label>}
     {counts&&<p>Active users to import · {counts.totals.map(fmt).join(' / ')}. Existing annual demand profiles and reporting dates stay unchanged.</p>}
     {!counts&&<><p>H72:L97 gives active connections. H44:L69 allocates delivered energy by annual share. Keep your existing interval profiles for dispatch. This import does not generate an hourly calendar.</p>
-    <p>The first operating year becomes {data.calendar[0]}. Year {Math.min(5,p.years.length)} supplies the sizing profile. Later demand follows the growth rate you set. {p.years.length<5?'Your shorter study uses only the first '+p.years.length+' columns.':''}</p>
+    <p>The first operating year becomes {data.calendar[0]}. Year {Math.min(5,p.years.length)} supplies the profile for subsequent growth. Later demand follows the growth rate you set. {p.years.length<5?'Your shorter study uses only the first '+p.years.length+' columns.':''}</p>
     </>}
     <label className="toggle"><input type="checkbox" checked={ok} onChange={e=>setOK(e.target.checked)}/>{counts?'Replace the category table and its prices with connection counts only.':'Replace the category table and its prices. I will check existing connections and fees, then enter sales tariffs separately.'}</label>
     <div className="actions"><button disabled={busy||!ok} onClick={apply} className="primary">Use forecast</button><button onClick={()=>setData(undefined)}>Cancel</button></div></>}
@@ -67,7 +67,7 @@ export function ServiceOptions({project:p,change,busy}:Props){
       {amount('service_min',unit==='Hours'?'Minimum hours per period':'Minimum % of demand hours',limit)}
       {(s.priority_mode!=='None'||scope==='Priority')&&choice('service_scope','Demand to serve',scope,['Total','Priority'])}
       </div>
-      <p>{s.service_aggregation==='Average'?'The overall target determines compliance. Individual shortfalls appear under Warnings.':'Each period must pass independently.'} {s.study==='Optimize'?'Sizing checks the reference year. The final simulation checks the study as a whole.':''}</p>
+      <p>{s.service_aggregation==='Average'?'The overall target determines compliance. Individual shortfalls appear under Warnings.':'Each period must pass independently.'} {s.study==='Optimize'?'The final simulation checks the study as a whole.':''}</p>
       {estimatesActive(p)&&s.service_aggregation==='Average'&&<p>Estimated years use interpolated service hours. Period warnings cover simulated years only. Simulate all years to verify actual hours.</p>}
       {s.limit_unserved&&Number(s.max_unserved_pct)===0&&<div className="warning" role="alert">A separate zero limit on total unserved energy requires all demand to be met, even with a lower service target. <button disabled={busy} onClick={()=>update({limit_unserved:false})}>Remove total energy limit</button></div>}
     </>}

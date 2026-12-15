@@ -321,7 +321,15 @@ test('rendered demand form exposes a clear opt-in, sizing year, existing connect
   const editor=demandEditor();
   const p=plan.setGrowthMode(project(),true);
   const html=key=>renderToStaticMarkup(React.createElement(editor[key],{project:p,change(){}}));
+  assert.match(html('GrowthPlan'),/Growth reference/);
+  assert.doesNotMatch(html('GrowthPlan'),/Sizing year/);
+  p.settings.study='Optimize';
+  p.settings.optimization_precision='Quick';
   assert.match(html('GrowthPlan'),/Sizing year/);
+  p.settings.optimization_precision='Standard';
+  assert.match(html('GrowthPlan'),/Screening year/);
+  p.settings.optimization_precision='Detailed';
+  assert.doesNotMatch(html('GrowthPlan'),/Sizing year|Screening year/);
   assert.equal(html('GrowthPlan').match(/Duplicate a profile for year/g).length,5);
   assert.match(html('DemandCategories'),/Public services opening users/);
   assert.match(html('DemandCategories'),/Base tariffs/);

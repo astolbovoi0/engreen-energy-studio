@@ -1,0 +1,13 @@
+.run-audit h3 {margin:.3rem 0 .7rem}
+.run-audit h4 {margin:0 0 .4rem;font-size:1rem}
+.run-audit p {font-size:.92rem;margin:.5rem 0 .8rem}
+.run-audit .audit-ok {border-left:3px solid var(--teal);background:#eff8f5;color:#184f49;padding:.75rem 1rem}
+.run-audit details {padding:.75rem 0;margin-top:.5rem;margin-bottom:.75rem}
+.run-audit summary {font-weight:600;cursor:pointer}
+.run-audit .audit-detail {margin:1rem 0}
+.run-audit .audit-detail table {font-variant-numeric:tabular-nums}
+.run-audit .audit-detail th:first-child {white-space:normal;min-width:10rem}
+.run-audit .audit-error > * {background:#fff3dd;color:#7a400c}
+.run-audit .audit-steps {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,19rem),1fr));gap:1rem;margin:1rem 0}
+.run-audit .audit-steps article {padding:1rem;background:#f4f8fb;border-radius:.6rem;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.run-audit .audit-steps article > strong {color:var(--navy);font-size:.93rem}

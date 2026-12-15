@@ -2,10 +2,9 @@ import {inactiveProjectPowerTarget} from './bau-configuration.ts';
 import {prepareInputs} from './workflow.ts';
 import {canEstimateYears,sizingReferenceYear} from './simulation-pathways.ts';
 import {MODEL_REVISION,upgradeProject} from './project-updates.ts';
-// Dispatch now protects the enforced reserve after startup and estimated
-// years respect diesel running hours. Invalidate older results without changing
-// the user's project inputs or forcing an unrelated schema migration.
-const RUN_RULES_REVISION=MODEL_REVISION+'-20261215-diesel-running-hours';
+// Keep archived reports readable, but rerun before exporting decisions
+// made with earlier optimization rules or without the balance audit.
+const RUN_RULES_REVISION=MODEL_REVISION+'-20261215-optimization-horizon-audit';
 import {preliminary,detailedOnlySetting} from './investment.ts';
 import {withConfiguration} from './system-options.ts';
 

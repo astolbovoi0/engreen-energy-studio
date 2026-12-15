@@ -25,7 +25,7 @@ function Summary({years,supplied}:{years:Year[],supplied:boolean[]}){
     <div className="tablewrap"><table><thead><tr><th>Year</th><th>Source</th><th>Annual kWh</th><th>Peak kW</th></tr></thead>
       <tbody>{years.map((y,i)=>{
         const left=supplied.slice(0,i).lastIndexOf(true)+1,right=supplied.indexOf(true,i+1)+1;
-        return <tr key={y.year}><th scope="row">{y.year}{i===4?' · Sizing':''}</th>
+        return <tr key={y.year}><th scope="row">{y.year}{i===4?' · Growth reference':''}</th>
           <td>{supplied[i]?<span className="gt-origin">Supplied</span>:<span className="gt-derived">Interpolated · Y{left} and Y{right}</span>}</td>
           <td><span className="gt-value"><span aria-hidden="true" style={{width:100*y.energy/high+'%'}}/>{fmt(y.energy)}</span></td>
           <td>{fmt(y.peak)}</td></tr>;
@@ -66,7 +66,7 @@ export function GrandTotalSummary(props:Props&{onEdit:()=>void}){
   return <section className="gt-panel" id={fieldId('growth_plan')} tabIndex={-1}>
     <h3>Grand Total · annual demand</h3>
     {issue?<p role="alert" className="gt-warning">{issue}</p>:<>
-      <p>The plant is installed from the start. Sizing uses the supplied year 5 profile. {p.settings.estimate_energy&&p.years.length>6?<>Dispatch is simulated for years 1–5 and {p.years.length}. Annual energy totals in between are interpolated.</>:'Dispatch follows each year’s demand.'}</p>
+      <p>The plant is installed from the start. The year 5 profile anchors subsequent growth. {p.settings.estimate_energy&&p.years.length>6?<>Dispatch is simulated for years 1–5 and {p.years.length}. Annual energy totals in between are interpolated.</>:'Dispatch follows each year’s demand.'}</p>
       {p.grand_total.repeat_days&&<p className="gt-warning">This saved schedule was built by repeating daily inputs. The previous values are retained. Import annual profiles to replace it.</p>}
       <Summary years={years} supplied={flags(p.grand_total)}/>
     </>}
@@ -146,7 +146,7 @@ export default function GrandTotalSetup(props:Setup){
   return <section className="card gt-panel" id={fieldId('grand_total')} tabIndex={-1}>
     <div className="gt-title"><div><span className="eyebrow">DEMAND GROWTH</span><h2>Annual Grand Total profiles</h2></div>
       {link&&!issue&&<span className="gt-active">{suppliedNow} supplied · {5-suppliedNow} interpolated</span>}</div>
-    <p><b>Use this only when demand changes over the first five years.</b> Here you enter an entire annual load curve for year 1 and year 5 (e.g. 8,760 hourly values per year). Years 2, 3 and 4 are optional: if absent, their hourly load values are interpolated between the supplied years. The system is sized for year 5. If you have just one annual load profile for the entire project, select <b>One annual profile, repeated</b> in Project setup instead.</p>
+    <p><b>Use this only when demand changes over the first five years.</b> Here you enter an entire annual load curve for year 1 and year 5 (e.g. 8,760 hourly values per year). Years 2, 3 and 4 are optional: if absent, their hourly load values are interpolated between the supplied years. Year 5 is the reference for later demand. If you have just one annual load profile for the entire project, select <b>One annual profile, repeated</b> in Project setup instead.</p>
     {issue&&<p className="gt-warning" role="alert">{issue}</p>}
     {!editing&&<>
       {link?.repeat_days&&<p className="gt-warning">This project still uses previously repeated daily profiles. Update the schedule with your prepared annual data when available.</p>}

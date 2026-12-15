@@ -80,9 +80,9 @@ export function GrowthPlan({project:p,change,busy}:Props){
   </div>;
   return <section className="demand-plan growth-plan" aria-label="Annual load profiles" id={fieldId('growth_plan')} tabIndex={-1}>
     <div className="heading-with-info"><h3>Annual load profiles</h3>
-      <InfoPopover title="Annual load profiles">The plant is installed in full before the first operating year. With one repeating profile, sizing uses year 1. Five-year growth or distinct annual assignments use the representative year 5 (or the final available year). The final dispatch and cash flows use the actual conditions of every economic year. Energy and peak below exclude load margins and grid losses.</InfoPopover>
+      <InfoPopover title="Annual load profiles">The plant is installed in full before the first operating year. Quick and Standard screening uses year 1 for a repeated profile and year 5 for growth or custom assignments, or the last available year in a shorter study. Detailed compares every candidate over the project schedule. Energy and peak below exclude load margins and grid losses.</InfoPopover>
     </div>
-    {enabled?<p>Year {n} is the sizing reference.{p.years.length>n?' From year '+(n+1)+' onward, its profile is the basis for annual growth. The consumer mix repeats.':''} Sizing uses only this year's dispatch. The final simulation applies each year's prices at fixed capacities. Choose profiles from Load profiles or duplicate a previous year and adjust its demand.</p>:
+    {enabled?<p>Year {n} is the growth reference.{p.years.length>n?' From year '+(n+1)+' onward, its profile is the basis for annual growth. The consumer mix repeats.':''} The final simulation applies each year's prices at fixed capacities. Choose profiles from Load profiles or duplicate a previous year and adjust its demand.</p>:
       <>{p.years.length>1&&<label className="toggle"><input type="checkbox" checked={separate} disabled={busy} onChange={e=>custom(e.target.checked)}/>Use custom annual profiles</label>}
       <p className="demand-note">{pathway==='repeated'?'The same load profile applies to every year. Change the load profile method in Project setup.':'Each year uses its assigned load profile.'}</p></>}
     {!names.length?<p>Import or enter a load profile first.</p>:
@@ -91,7 +91,8 @@ export function GrowthPlan({project:p,change,busy}:Props){
         <tbody>{series(separate?n:1).map(i=>{
           const m=metrics.get(String(p.years[i].profile));
           const designation=pathway!=='repeated'&&i===sizingYear-1;
-          return <GrowthRow key={i} active={designation} year={separate?String(i+1):'All years'} profile={profileInput(i)}
+          const reference=p.settings.study==='Optimize'&&p.settings.optimization_precision!=='Detailed'?(p.settings.optimization_precision==='Standard'?'Screening year':'Sizing year'):'Growth reference';
+          return <GrowthRow key={i} active={designation} reference={reference} year={separate?String(i+1):'All years'} profile={profileInput(i)}
             energy={m?.valid?number(m.energy):'—'} peak={m?.valid?number(m.peak):'—'}
             duplicate={separate?<button type="button" disabled={busy} aria-label={'Duplicate a profile for year '+(i+1)} aria-expanded={copy?.index===i} onClick={()=>copy?.index===i?setCopy(null):choose(i)}>Duplicate</button>:null}
             form={copy?.index===i?copyForm:null}/>;
@@ -102,9 +103,9 @@ export function GrowthPlan({project:p,change,busy}:Props){
   </section>;
 }
 
-function GrowthRow({active,year,profile,energy,peak,duplicate,form}:{active:boolean,year:string,profile:ReactNode,energy:string,peak:string,duplicate:ReactNode,form:ReactNode}){
+function GrowthRow({active,reference,year,profile,energy,peak,duplicate,form}:{active:boolean,reference:string,year:string,profile:ReactNode,energy:string,peak:string,duplicate:ReactNode,form:ReactNode}){
   return <>
-    <tr className={active?'growth-reference':''}><th scope="row">{year}{active&&<small>Sizing year</small>}</th>
+    <tr className={active?'growth-reference':''}><th scope="row">{year}{active&&<small>{reference}</small>}</th>
       <td>{profile}</td><td>{energy}</td><td>{peak}</td>{duplicate&&<td>{duplicate}</td>}</tr>
     {form&&<tr><td className="copy-container" colSpan={5}>{form}</td></tr>}
   </>;

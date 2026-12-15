@@ -2,6 +2,7 @@
 
 import {useLayoutEffect,useRef,useState} from 'react';
 import BoqDocument from './BoqDocument';
+import {exportName} from './export-name';
 import {boqSizes,hydrateBoq,withBoqSizes} from './boq-project';
 import type {BoqDraft} from './boq-document';
 
@@ -43,7 +44,7 @@ export default function BoqWorkspace({project,entry,busy,change,returnLabel,onRe
       const url=URL.createObjectURL(new Blob([new Uint8Array(bytes)],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}));
       const a=document.createElement('a');
       a.href=url;
-      a.download='Engreen_BoQ_'+draft.title.trim().replace(/[^\p{L}\p{N}._-]+/gu,'_').slice(0,90)+'.xlsx';
+      a.download=exportName(project,'BoQ '+(draft.title===project.settings.name?'':draft.title),'xlsx');
       (dialog.current??document.body).appendChild(a);
       a.click();
       a.remove();

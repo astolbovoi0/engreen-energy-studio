@@ -206,7 +206,45 @@ def payload(p,front,exact,status,evaluations,undefined_count=0):
         undefined_objectives_count=undefined_count,equivalent_vectors='One deterministic design is shown per distinct objective vector.')
 
 
-def search(p,case,keys,base,cost,budget_ok,evaluate,log,seeds,progress,plan,complete_limit,known=None):
+def front_payload(p,candidates,front,complete):
+    """Report only metrics evaluated on the basis used to build this front."""
+    if not front:
+        details=[]
+        if 'Min LCOE' in p['settings']['pareto_objectives']:details.append('LCOE requires positive PV generation after curtailment.')
+        if 'Max IRR' in p['settings']['pareto_objectives']:details.append('IRR requires a negative initial incremental investment and one unambiguous real return; undefined or multiple roots are excluded.')
+        status='No evaluated design has defined values for every selected objective. '+' '.join(details)
+    elif front[0]['feasible']:status='Feasible Pareto trade-offs'
+    else:status='No design meets every service and reserve target; shown trade-offs have the smallest remaining violation.'
+    undefined_count=sum(not candidate['_valid'] for candidate in candidates)
+    return payload(p,front,complete,status,len(candidates),undefined_count)
+
+
+def anchors(data):
+    """Include the displayed compromise and the best point for each goal."""
+    points=data['points']
+    if not points:return []
+    start=next(row for row in points if row['id']==data['representative_id'])
+    selected=[start]
+    for goal in data['objectives']:
+        sign=1 if goal['direction']=='min' else -1
+        extreme=min(points,key=lambda row:sign*row['values'][goal['key']])
+        if extreme not in selected:selected.append(extreme)
+    return [point['sizes'] for point in selected]
+
+
+def shortlist(data,limit):
+    """Stratify the ordered frontier; never truncate it to its first points."""
+    points=data['points']
+    if len(points)<=limit:return [row['sizes'] for row in points]
+    selected=anchors(data)
+    for i in range(limit):
+        sizes=points[round(i*(len(points)-1)/(limit-1))]['sizes']
+        if sizes not in selected:selected.append(sizes)
+        if len(selected)==limit:break
+    return selected
+
+
+def search(p,case,keys,base,cost,budget_ok,evaluate,log,seeds,progress,plan,complete_limit,known=None,screening=False):
     s=p['settings'];goals=definitions(p);method=s['search_method'];algorithm='NSGA-II' if method=='Genetic algorithm' else 'Exhaustive Pareto search'
     if progress:progress.emit('stage','Building the size grid and budget constraints for the Pareto search.',phase='Preparing Pareto search',algorithm=algorithm,pareto_count=0)
     axes,design,info=plan(p,case,keys,base,cost,budget_ok);dims=len(axes);last=tuple(axis['last'] for axis in axes)
@@ -304,20 +342,13 @@ def search(p,case,keys,base,cost,budget_ok,evaluate,log,seeds,progress,plan,comp
         complete=len(memo)+len(rejected)==info['combinations']
         if complete:stop_reason='All grid combinations checked'
     if not memo:raise ValueError('No evaluated Pareto design has a valid non-negative net investment. Check grants, community contribution and size limits.')
-    if not current_front:
-        details=[]
-        if 'Min LCOE' in s['pareto_objectives']:details.append('LCOE requires positive PV generation after curtailment.')
-        if 'Max IRR' in s['pareto_objectives']:details.append('IRR requires a negative initial incremental investment and one unambiguous real return; undefined or multiple roots are excluded.')
-        status='No evaluated design has defined values for every selected objective. '+' '.join(details)
-    elif current_front[0]['feasible']:status='Feasible Pareto trade-offs'
-    else:status='No design meets every service and reserve target; shown trade-offs have the smallest remaining violation.'
-    undefined_count=sum(not candidate['_valid'] for candidate in memo.values())
-    data=payload(p,current_front,complete,status,len(memo),undefined_count)
+    data=front_payload(p,memo.values(),current_front,complete)
+    status=data['status']
     data.update(new_evaluations=new_evaluations,reused_evaluations=reused_evaluations)
     # An empty front retains a diagnostic simulation, never a fake zero LCOE.
     chosen=current_start or min(memo.values(),key=lambda candidate:(quality(candidate),candidate['_tie']))
     info.update(method=method,algorithm=algorithm,evaluations=new_evaluations,evaluated_designs=len(memo),reused_evaluations=reused_evaluations,budget_rejections=len(rejected),complete=complete,evaluation_limit=limit,
         generations_completed=last_generation,stop_reason=stop_reason,budget_policy='Hard budget constraint',status=status,pareto=data,
         elitism='Parent plus offspring environmental selection; a fixed elite count is not used.')
-    if progress:progress.emit('search_complete',f'Pareto search finished: {len(current_front)} trade-offs. '+('Every grid combination was checked.' if complete else 'The front is approximate and covers evaluated designs; global completeness is not guaranteed.'),phase='Pareto search finished',stop_reason=stop_reason,evaluations=new_evaluations,evaluated_designs=len(memo),reused_evaluations=reused_evaluations,scanned=info['combinations'] if complete else scanned,rejected=len(rejected),pareto_count=len(current_front),best=summary(chosen))
+    if progress and not screening:progress.emit('search_complete',f'Pareto search finished: {len(current_front)} trade-offs. '+('Every grid combination was checked.' if complete else 'The front is approximate and covers evaluated designs; global completeness is not guaranteed.'),phase='Pareto search finished',stop_reason=stop_reason,evaluations=new_evaluations,evaluated_designs=len(memo),reused_evaluations=reused_evaluations,scanned=info['combinations'] if complete else scanned,rejected=len(rejected),pareto_count=len(current_front),best=summary(chosen))
     return chosen['sizes'],history,info

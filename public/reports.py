@@ -178,6 +178,10 @@ def fill_inputs(w,p):
         if name not in w.sheetnames:
             sheet=w.create_sheet(name);sheet.cell(1,1,name);header(sheet,6,['Input','Value','Unit','Explanation','','Key']);sheet.freeze_panes='B7'
             for col,width in [('A',42),('B',27),('C',22),('D',85),('F',40)]:sheet.column_dimensions[col].width=width
+        # Append to the export only. Existing workbook coordinates are stable
+        # and a legacy project without a precision field retains Quick sizing.
+        if name=='GA' and p['settings'].get('optimization_precision'):
+            rows=[*rows,['optimization_precision',None,'Optimization precision','choice','Quick projects a reference year. Standard checks a shortlist and its neighbours. Detailed uses the project schedule for every evaluated candidate.',['Quick','Standard','Detailed']]]
         w[name].data_validations.dataValidation=[]
         for i,row in enumerate(rows,7):
             for c,v in enumerate([row[2],setting_value(p,row[0]),row[3],row[4],None,row[0]],1):w[name].cell(i,c,v)
@@ -785,7 +789,11 @@ def write_pareto_frontiers(w,result,maps):
             'Displayed solution follows the selected capacities in Energy. Selecting a different frontier design on the site reruns dispatch and finances with all its capacities together.',
             'NPV is versus simulated BAU and includes monetized unserved energy. LCOE uses direct PV + BESS costs before support and useful PV generation. Service is a share of total horizon demand. CO2 is cumulative operating emissions, without embodied emissions.',
         ]
-        if pareto.get('sizing_year'):
+        precision=pareto.get('optimization_precision','Quick')
+        if precision in ('Standard','Detailed'):
+            source='a shortlist and nearby designs after screening' if precision=='Standard' else 'all evaluated candidates'
+            notes[3]=f"{precision} search. The displayed frontier uses the {horizon}-year project schedule for {source}. Applying a design reruns dispatch and finances."
+        elif pareto.get('sizing_year'):
             notes[3]=f"Search uses year {pareto['sizing_year']} projected over {horizon} years. Final results simulate the selected sizes with the project’s annual assumptions. Rerun to update the frontier."
         for row,note in enumerate(notes,1):
             ws.cell(row,1,note);ws.cell(row,1).data_type='s';ws.merge_cells(start_row=row,start_column=1,end_row=row,end_column=8);ws.cell(row,1).alignment=Alignment(wrap_text=True,vertical='top');ws.row_dimensions[row].height=32 if row>1 else 28

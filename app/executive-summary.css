@@ -1,0 +1,138 @@
+.exec-report {
+  --exec-green: #00685e;
+  --exec-blue: #152f48;
+  --exec-faint: #526879;
+  --exec-rule: #d7e2e5;
+  margin: 22px 0;
+  color: var(--exec-blue);
+  font-size: 15px;
+  line-height: 1.45;
+  container-type: inline-size;
+}
+.exec-tools,.exec-mast,.exec-end,.exec-title {
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  flex-wrap:wrap;
+  gap:12px;
+}
+.exec-tools {
+  margin-bottom:16px;
+  color:var(--exec-faint);
+  font-size:14px;
+}
+.exec-tools label{display:flex;align-items:center;gap:12px;font-weight:600}
+.exec-tools select {background-color:white}
+.exec-tools span{margin-left:auto}
+.exec-sheet{
+  background:#fff;
+  border:1px solid var(--exec-rule);
+  border-radius:12px;
+  padding:clamp(18px,3.8cqw,52px);
+  font-variant-numeric:tabular-nums;
+  overflow-wrap:anywhere;
+}
+.exec-sheet p{color:var(--exec-faint);font-size:.89em;margin:.65em 0 0}
+.exec-mast{border-bottom:2px solid var(--exec-green);padding-bottom:1em}
+.exec-brand{position:relative;display:block;width:151px;height:36px;overflow:hidden}
+.exec-brand img{position:absolute;width:570px;max-width:none;left:-30px;top:-19px}
+.exec-mast>span:last-child{font-size:.78em;font-weight:600;letter-spacing:.13em;text-transform:uppercase;color:var(--exec-faint)}
+.exec-mast b{display:block;color:var(--exec-green);font-size:1.28em;letter-spacing:.08em}
+.exec-title{margin:1.35em 0 1.1em;align-items:baseline}
+.exec-title h2{margin:0;color:var(--exec-blue);letter-spacing:-.03em;font-size:1.9em}
+.exec-title span{font-size:1em;color:var(--exec-faint)}
+.exec-sheet .exec-alert{color:#7c350e;padding:.75em 1em;background:#fff2df;border-left:4px solid #e7952e;margin:.5em 0 1em}
+.exec-kpis,.exec-balance,.exec-legend{display:flex;flex-wrap:wrap;margin:0;gap:1em}
+.exec-kpis{
+  background:#eef7f5;
+  border-top:1px solid #c8e3dc;
+  border-bottom:1px solid #c8e3dc;
+  padding:1.25em 1em;
+}
+.exec-kpis div{flex:1 1 124px;min-width:0}
+.exec-kpis dt{font-size:.86em;font-weight:600}
+.exec-kpis dd{font:800 clamp(18px,2.4cqw,29px)/1.25 Manrope,Arial,sans-serif;letter-spacing:-.03em;margin:.18em 0;color:var(--exec-green)}
+.exec-kpis small,.exec-balance span,.exec-legend span{font-size:.8em;color:var(--exec-faint)}
+.exec-sheet h3{margin:0;font-size:1.17em;letter-spacing:-.01em;line-height:1.4}
+.exec-sheet h3 span{color:var(--exec-green);font-size:.83em;font-weight:600;float:right;margin-left:1em}
+.exec-basis,.exec-comparison,.exec-energy{margin-top:1.5em}
+.exec-basis{padding-left:1em;border-left:3px solid #078778}
+.exec-basis p{font-size:1em;margin-top:.25em;color:var(--exec-blue)}
+.exec-comparison{display:grid;grid-template-columns:minmax(0,.92fr) minmax(0,1.08fr);gap:2em}
+.exec-comparison table{white-space:normal;table-layout:fixed;margin-top:.8em;font-size:.92em}
+.exec-comparison :is(th,td){padding:.55em .3em;vertical-align:middle;border-bottom:1px solid var(--exec-rule);background:none}
+.exec-comparison th:first-child{width:37%;padding-left:0}
+.exec-comparison th small{display:inline;font-size:.88em;color:var(--exec-faint)}
+.exec-comparison thead th{background:#f2f6f9;color:#405a6b;font-size:.94em}
+.exec-comparison thead th:first-child{padding-left:.45em}
+.exec-comparison td:last-child{font-weight:bold;color:var(--exec-green)}
+.exec-energy{border-top:1px solid var(--exec-rule);padding-top:1.2em}
+.exec-balance{margin:1em 0}
+.exec-balance>div,.exec-legend>div{display:grid;gap:.12em;flex:1 1 144px;min-width:0}
+.exec-balance b{font-size:1.19em}
+.exec-flow{display:flex;overflow:hidden;gap:0;border-radius:4px}
+.exec-flow i{height:1.5em}
+.exec-legend{margin-top:.8em}
+.exec-legend i{display:inline-block;width:.78em;height:.78em;border-radius:2px;margin-right:.45em}
+.exec-legend b{font-size:.95em}
+.exec-end{margin-top:2em;padding-top:.8em;border-top:1px solid var(--exec-rule);color:var(--exec-faint);font-size:.82em}
+.exec-end span:first-child{color:var(--exec-green);font-weight:700}
+@media screen {
+  @container (max-width: 930px) {
+    .exec-comparison{grid-template-columns:minmax(0,1fr);gap:1.4em}
+    .exec-tools span{order:3;flex:1 0 100%;margin:0}
+    .exec-kpis div{flex-basis:160px}
+  }
+  @container (max-width: 530px) {
+    .exec-sheet{font-size:14px;padding:14px}
+    .exec-sheet h3 span{float:none;display:block;margin-left:0}
+    .exec-kpis div,.exec-balance>div,.exec-legend>div{flex-basis:105px}
+    .exec-comparison table{font-size:.88em}
+    .exec-comparison th:first-child{width:32%}
+    .exec-comparison :is(th,td){padding:.45em .15em}
+    .exec-comparison th small{display:block}
+    .exec-title h2{font-size:1.55em}
+  }
+}
+/* A named page keeps the brief's A4 rules separate from BoQ and other printouts.
+   The report is a direct child of main, next to the standard project controls. */
+@page engreen-brief{size:A4 portrait;margin:13mm}
+@media print{
+  body:has(.exec-report){page:engreen-brief;background:#fff}
+  body:has(.exec-report) .app,body:has(.exec-report) .app>main{
+    display:block!important;
+    margin:0!important;
+    padding:0!important;
+    width:auto!important;
+    max-width:none!important;
+    min-height:0!important;
+    overflow:visible!important;
+  }
+  .app:has(.exec-report)>:not(main),main:has(.exec-report)>:not(.exec-report,.exec-report *):not(:has(.exec-report)),
+  .exec-report .exec-tools{display:none!important}
+  .exec-report{
+    margin:0;
+    container-type:normal;
+    font:10pt/1.35 Arial,sans-serif;
+    -webkit-print-color-adjust:exact;
+    print-color-adjust:exact;
+  }
+  .exec-sheet{padding:0;border:0}
+  .exec-mast{padding-bottom:.8em}
+  .exec-title{margin:1em 0}
+  .exec-title h2{font:700 18pt/1.2 Arial,sans-serif}
+  .exec-sheet h3{font:700 11pt/1.3 Arial,sans-serif}
+  .exec-kpis{padding:1em .75em;gap:.6em}
+  .exec-kpis div,.exec-balance>div,.exec-legend>div{flex:1 1 0}
+  .exec-kpis dd{font:700 13pt/1.35 Arial,sans-serif}
+  .exec-kpis dt{font-size:8.5pt;min-height:2.7em}
+  .exec-basis,.exec-comparison,.exec-energy{margin-top:1.15em}
+  .exec-comparison{gap:1.4em}
+  .exec-comparison table{font-size:8.4pt}
+  .exec-comparison th:first-child{width:33%}
+  .exec-comparison :is(th,td){padding:.44em .15em}
+  .exec-comparison th small{display:block}
+  .exec-legend b{font-size:8.8pt}
+  .exec-end{margin-top:1.5em}
+  .exec-basis,.exec-comparison section,.exec-energy,.exec-kpis{break-inside:avoid}
+}

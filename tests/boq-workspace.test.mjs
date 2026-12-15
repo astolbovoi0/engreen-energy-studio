@@ -7,12 +7,14 @@ import * as jsx from 'react/jsx-runtime';
 import * as doc from '../app/boq-document.ts';
 import * as workbook from '../app/boq-project.ts';
 import {boqExcel} from '../app/boq-excel.ts';
+import {exportName} from '../app/export-name.ts';
 import {freshProject} from '../app/workflow.ts';
 import seed from '../public/defaults.json' with {type:'json'};
 
 // Exercise the real workbook controls with an in-memory dialog and download.
 function editor({valid=true,online=true,returnLabel='Project setup'}={}){
   const project=freshProject(seed),slots=[],downloads=[];
+  project.settings.name='Cape Town';
   project.boq_document={...doc.newBoqDraft(),title:'Solar',location:'Site',base:'EUR',second:'USD',fx:valid?1.1:null,enabledSections:['A.1']};
   let index=0,mount,cleanup,returns=0;
   const box={open:false,showModal(){this.open=true},close(){this.open=false},appendChild(){}};
@@ -22,7 +24,7 @@ function editor({valid=true,online=true,returnLabel='Project setup'}={}){
     useState(value){const i=index++;if(!(i in slots))slots[i]=value;return [slots[i],v=>{slots[i]=v}]},
   };
   const deps={'react':hooks,'react/jsx-runtime':jsx,'./boq-document':doc,'./boq-project':workbook,
-    './currency-inputs':{},'lucide-react':{FileSpreadsheet:'svg',PencilLine:'svg'},'./boq-document.css':{},'./boq-excel':{boqExcel}};
+    './currency-inputs':{},'lucide-react':{FileSpreadsheet:'svg',PencilLine:'svg'},'./boq-document.css':{},'./boq-excel':{boqExcel},'./export-name':{exportName}};
   function compile(name){
     const source=fs.readFileSync(new URL('../app/'+name+'.tsx',import.meta.url),'utf8');
     const code=ts.transpileModule(source,{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX}}).outputText;
@@ -76,7 +78,8 @@ for(const online of [true,false])test('return to project setup after '+(online?'
   assert.equal(action.disabled,false);
   await action.onClick();
   const after=h.render();
-  assert.deepEqual(h.downloads,online?['Engreen_BoQ_Solar.xlsx']:[]);
+  assert.equal(h.downloads.length,online?1:0);
+  if(online)assert.match(h.downloads[0],/^Engreen_Cape_Town_BoQ_Solar_\d{8}_\d{6}\.xlsx$/);
   assert.equal(after.nodes.some(n=>n.props.role==='alert'),!online);
   assert.equal(h.returns(),0);
   after.button('Return to Project setup').onClick();

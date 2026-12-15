@@ -19,7 +19,7 @@ const pageLabels:Record<string,string>={
   GA:'Optimization settings',Scenarios:'Scenarios & sensitivity',Review:'Review & run',
   Dashboard:'Results overview',Compare:'Compare results'
 };
-const resultPages=new Set(['Dashboard','Compare','Energy','Business Plan','BoQ']);
+const resultPages=new Set(['Dashboard','Executive Summary','Compare','Warnings','Energy','Business Plan','BoQ']);
 const label=(page:string)=>pageLabels[page]||page;
 
 export function studyJourneyStages(project:D,pages:string[],hasResults:boolean):StudyStage[]{

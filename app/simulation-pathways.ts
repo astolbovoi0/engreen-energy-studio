@@ -29,5 +29,5 @@ export function annualPathDescription(p:D):string{
  const path=annualDemandPath(p);
  if(path==='repeated')return 'One annual load profile is reused for '+life+' economic year'+(life===1?'':'s')+'. Every year is simulated with its own calendar, PV degradation, operating assumptions and cash flows. No intermediate-year estimates.';
  if(path==='custom')return 'Different annual load profiles are assigned. Every economic year is simulated using its actual assigned profile; there is no intermediate-year interpolation.';
- return 'Five-year demand-growth pathway: sizing uses year '+Math.min(5,life)+'. '+(estimatesActive(p)?'Only years 1–5 and '+life+' are dispatched; intermediate years are estimated.':'Every economic year is simulated at the selected capacities.');
+ return 'Demand growth uses up to five annual profiles. '+(estimatesActive(p)?'Only years 1–5 and '+life+' are dispatched; intermediate years are estimated.':'Every economic year is simulated at the selected capacities.');
 }

@@ -1,3 +1,4 @@
+import {recordRunTiming} from '../app/run-estimate.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -9,6 +10,8 @@ import {boqWorkbookEnabled} from '../app/investment.ts';
 import {initialBoq} from '../app/boq-project.ts';
 import * as state from '../app/project-state.ts';
 import * as workspace from '../app/study-workspace.ts';
+import {scenarioCheckpoint} from '../app/scenario-history.ts';
+import {exportName,runScope} from '../app/export-name.ts';
 
 // Exercise the actual async page handlers without a browser or the numerical
 // engine. AST selection keeps the tests independent of whitespace/formatting.
@@ -41,19 +44,20 @@ function calculated(p,sizes={pv:10,battery:20,power:10,diesel:0,grid:100}){
 function harness(p=project()){
   const timers=new Map();let timerSeq=0;
   const context={...state,...workspace,freshProject,prepareInputs,withConfiguration,blank,structuredClone,Date,crypto,URLSearchParams,AbortController,console,
+    scenarioCheckpoint,editSession:{current:{}},unsavedVersions:[],
     p,currentUI:{tab:'Supply',inputPage:2},pages:()=>[],spec:{},result:undefined,selected:{},scenario:0,validated:true,busy:false,pendingSize:false,dirty:false,ready:true,
     tab:'Supply',projectActive:true,importPurpose:'project',saved:[],savedStatus:'idle',savedError:'',
     boqWorkbookEnabled,boqOpen:false,setBoqOpen:value=>{context.boqOpen=value;},
     revision:{current:0},latestProject:{current:p},latestResult:{current:undefined},pendingSave:{current:false},resizeGeneration:{current:0},timer:{current:null},
     worker:{current:null},tasks:{current:{}},requestGeneration:{current:0},saveGeneration:{current:0},draftQueue:{current:Promise.resolve()},
     savedRequest:{current:0},projectReturnTrail:{current:[]},projectTemplate:{current:seed},
-    allIssues:()=>[],formSections:{},
+    performance,recordRunTiming,allIssues:()=>[],formSections:{},
     setTimeout(fn){const id=++timerSeq;timers.set(id,fn);return id;},clearTimeout(id){timers.delete(id);},
     library:async()=>[],engine:async(type,args)=>calculated(args.project),fetch:async()=>{throw new Error('Unexpected fetch');},
     document:{querySelector:()=>null,getElementById:()=>null},window:{scrollTo(){}},
     money:value=>String(value),showIssues(){},keys:['pv','battery','power','diesel','grid']
   };
-  const setters={P:'p',Result:'result',Selected:'selected',Dirty:'dirty',PendingSize:'pendingSize',Confirmed:'confirmed',Validated:'validated',Busy:'busy',Err:'err',Notice:'notice',Tab:'tab',Scenario:'scenario',Offset:'offset',Problems:'problems',Logs:'logs',CalculationState:'calculationProgress',Saved:'saved',SensitivityTarget:'sensitivityTarget',SaveState:'saveState',InputPage:'inputPage',YearGroup:'yearGroup',ProfileEditorOpen:'profileEditorOpen',TablePage:'tablePage',WindowSize:'windowSize',ChartTitle:'chartTitle',Series:'series',NewProfile:'newProfile',TemplateDate:'templateDate',TemplateCount:'templateCount',PasteText:'pasteText',ProjectActive:'projectActive',ImportPurpose:'importPurpose',SavedStatus:'savedStatus',SavedError:'savedError',Spec:'spec',Ready:'ready'};
+  const setters={UnsavedVersions:'unsavedVersions',P:'p',Result:'result',Selected:'selected',Dirty:'dirty',PendingSize:'pendingSize',Confirmed:'confirmed',Validated:'validated',Busy:'busy',Err:'err',Notice:'notice',Tab:'tab',Scenario:'scenario',Offset:'offset',Problems:'problems',Logs:'logs',CalculationState:'calculationProgress',Saved:'saved',SensitivityTarget:'sensitivityTarget',SaveState:'saveState',InputPage:'inputPage',YearGroup:'yearGroup',ProfileEditorOpen:'profileEditorOpen',TablePage:'tablePage',WindowSize:'windowSize',ChartTitle:'chartTitle',Series:'series',NewProfile:'newProfile',TemplateDate:'templateDate',TemplateCount:'templateCount',PasteText:'pasteText',ProjectActive:'projectActive',ImportPurpose:'importPurpose',SavedStatus:'savedStatus',SavedError:'savedError',Spec:'spec',Ready:'ready'};
   for(const [setter,key] of Object.entries(setters))context[setter]=value=>{context[key]=typeof value==='function'?value(context[key]):value;if(key==='p')context.latestProject.current=context.p;if(key==='result')context.latestResult.current=context.result;};
   vm.createContext(context);
   for(const name of ['task','restoreViewState','change','setting','run','cancel','resize','recalculateSelectedSizes','choosePareto','fx','pvgis','navigate','openBoq','editBoq','backFromProjects','openSavedProjects','openProjectFile','refreshSavedProjects','manageSavedProjects','preserveWorkingProject','openSavedProject','applyImportedProject','closeProject','saveSnapshot','importJSON','openSnapshot','newProject','startAnalysis','returnToReference','adoptSolution']){
@@ -170,7 +174,7 @@ test('entering saved projects automatically loads recent versions and keeps erro
   const h=harness(),loading=deferred();let calls=0;
   h.library=async action=>{assert.equal(action,'list');calls++;return loading.promise;};
   assert.equal(h.savedProjectsForRender()(),undefined);assert.equal(calls,0,'other sections do not read the project list');
-  h.Tab('My projects');const cleanup=h.savedProjectsForRender()();
+  h.Tab('My projects');const cleanup=h.savedProjectsForRender()();await tick();
   assert.equal(calls,1);assert.equal(h.savedStatus,'loading');assert.equal(h.savedError,'');
   loading.resolve([{id:'older',date:'2026-11-01T10:00:00Z'},{id:'__draft__',date:'2026-12-02T10:00:00Z'},{id:'newer',date:'2026-12-03T10:00:00Z'}]);await tick();
   assert.equal(h.savedStatus,'ready');assert.deepEqual(Array.from(h.saved,item=>item.id),['newer','__draft__','older']);
@@ -481,4 +485,91 @@ test('deleting and undoing saved copies refreshes the list without touching the 
   h.library=async()=>{throw new Error('Selection changed');};
   await assert.rejects(h.manageSavedProjects('delete',[another]),/Selection changed/);
   assert.equal(h.saved.length,2);assert.equal(h.busy,false);
+});
+
+test('scenario session captures the original version once and serializes it before the working draft',async()=>{
+  const p=workspace.beginAnalysis(project('Village'));
+  p.scenarios.push({...structuredClone(p.scenarios[0]),name:'Solar'});
+  const h=harness(p),writes=[],saving=deferred();
+  h.Result(state.bindRunResult(calculated(h.p),h.p));h.Selected(state.selectedFromResult(h.result));
+  h.library=async(action,value)=>{assert.equal(action,'save');writes.push(value);if(writes.length===1)await saving.promise;};
+  const rename=name=>h.change({...h.p,scenarios:[h.p.scenarios[0],{...h.p.scenarios[1],name}]});
+  rename('S');rename('Su');rename('Sun');
+  h.autosaveForRender(h.p,h.result,h.selected)();await h.flushTimers();
+  assert.equal(writes.length,1);assert.match(writes[0].label,/Before editing Solar/);
+  assert.notEqual(writes[0].id,'__draft__');
+  assert.equal(writes[0].project.scenarios[1].name,'Solar');
+  assert.equal(state.restoreSnapshot(writes[0]).project.scenarios[1].name,'Solar');
+  assert.ok(writes[0].result);
+  saving.resolve();await h.draftQueue.current;
+  assert.equal(writes.length,2);assert.equal(writes[1].id,'__draft__');assert.equal(writes[1].project.scenarios[1].name,'Sun');
+  await h.saveSnapshot();rename('Wind');await h.draftQueue.current;
+  assert.equal(writes.length,4);assert.match(writes[3].label,/Before editing Sun/);
+  assert.equal(writes[3].project.scenarios[1].name,'Sun');assert.equal(writes[3].result,undefined);
+});
+
+test('scenario edits, additions, removal and mode switches each preserve the pre-change inputs',async()=>{
+  const h=harness(workspace.beginAnalysis(project('Farm'))),writes=[];
+  h.library=async(_,value)=>writes.push(value);
+  h.change(structuredClone(h.p));
+  h.change({...h.p,scenarios:[...h.p.scenarios,{...structuredClone(h.p.scenarios[0]),name:'Grid'}]});
+  h.change({...h.p,scenarios:[h.p.scenarios[0],{...h.p.scenarios[1],enabled:false}]});
+  h.change({...h.p,scenarios:[h.p.scenarios[0]]});
+  h.change(workspace.setAnalysisMode(h.p,h.p.settings.study==='Optimize'?'Simulate':'Optimize'));
+  await h.draftQueue.current;
+  assert.equal(writes.length,4);assert.equal(new Set(writes.map(x=>x.id)).size,4);
+  assert.equal(writes[0].project.scenarios.length,1);
+  assert.equal(writes[1].project.scenarios[1].enabled,true);
+  assert.equal(writes[2].project.scenarios[1].enabled,false);
+  assert.notEqual(writes[3].project.settings.study,h.p.settings.study);
+});
+
+test('automatic scenario version falls back to inputs or offers a recoverable copy when storage fails',async()=>{
+  for(const full of [true,false]){
+    const h=harness(workspace.beginAnalysis(project('Reserve'))),writes=[];
+    h.Result(state.bindRunResult(calculated(h.p),h.p));h.Selected(state.selectedFromResult(h.result));
+    h.library=async(_,value)=>{writes.push(value);if(full||value.result)throw new Error('Storage full');};
+    h.change({...h.p,scenarios:[...h.p.scenarios,{...structuredClone(h.p.scenarios[0]),name:'BESS'}]});
+    await h.draftQueue.current;
+    assert.equal(writes.length,2);
+    assert.ok(writes[0].result);assert.equal(writes[1].result,undefined);
+    assert.equal(writes[0].id,writes[1].id);
+    assert.equal(h.unsavedVersions.length,full?1:0);
+    const previous=state.restoreSnapshot(full?h.unsavedVersions[0]:writes[1]);
+    assert.equal(previous.project.scenarios.length,1);assert.equal(h.p.scenarios.length,2);
+  }
+});
+
+test('actual Download run JSON button rejects stale, pending and unverified runs, while project inputs remain downloadable',()=>{
+  const h=harness(project('Solar park')),files=[];
+  h.Result(state.bindRunResult(calculated(h.p),h.p));h.Selected(state.selectedFromResult(h.result));
+  Object.assign(h,{exportName,runScope,download:(name,text)=>files.push({name,data:JSON.parse(text)})});
+  function control(label,attribute){
+    let button;
+    function find(node){
+      if(ts.isJsxElement(node)&&node.openingElement.tagName.getText(ast)==='button'&&
+        node.children.some(child=>ts.isJsxText(child)&&child.text.trim()===label))button=node;
+      ts.forEachChild(node,find);
+    }
+    find(home);assert.ok(button);
+    const expression=button.openingElement.attributes.properties.find(prop=>ts.isJsxAttribute(prop)&&prop.name.getText(ast)===attribute).initializer.expression;
+    return vm.runInContext('('+expression.getText(ast)+')',h);
+  }
+  h.freshness=state.resultFreshness(h.p,h.result,h.selected);
+  assert.equal(control('Download run JSON','disabled'),false);
+  control('Download run JSON','onClick')();
+  assert.match(files[0].name,/^Engreen_Solar_park_Base_Run_\d{8}_\d{6}\.json$/);
+  for(const key of ['busy','pendingSize','dirty']){
+    h[key]=true;
+    assert.equal(control('Download run JSON','disabled'),true);
+    h[key]=false;
+  }
+  h.p={...h.p,settings:{...h.p.settings,name:'Updated study'},components:{...h.p.components,pv:{...h.p.components.pv,fixed:75}}};
+  h.freshness=state.resultFreshness(h.p,h.result,h.selected);
+  assert.equal(h.freshness.fresh,false);
+  assert.equal(control('Download run JSON','disabled'),true);
+  control('Download project','onClick')();
+  assert.match(files[1].name,/^Engreen_Updated_study_Project_\d{8}_\d{6}\.json$/);
+  assert.equal(files[1].data.result,undefined);
+  assert.equal(files[1].data.project.components.pv.fixed,75);
 });

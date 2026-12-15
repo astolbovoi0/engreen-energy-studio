@@ -26,3 +26,19 @@ export function checks(entry:D):string {
  !r.feasible&&(r.continuity_violation??r.violation)>1e-6?'Service targets unmet':null].filter(Boolean);
  return messages.join(' · ')||(r.feasible===false?'Design constraints unmet':'Targets met');
 }
+
+export const precisionLevels=['Quick','Standard','Detailed'] as const;
+export type Precision=typeof precisionLevels[number];
+
+/** The comparison without a budget can explore the entire technical grid.
+ * A grid that already fits the cap has no room for more distinct candidates. */
+export function geneticLimit(project:D, count=gridSummary(project).count) {
+ const s=project.settings, cap=s.ga_max_evaluations, population=s.population;
+ if(s.study!=='Optimize'||s.search_method!=='Genetic algorithm'||!Number.isInteger(cap)||cap<4||
+    !Number.isInteger(population)||population<4||cap>population||count!==null&&count<=cap)return null;
+ const recommended=Math.min(count??Infinity,2*population);
+ const minPopulation=Math.max(4,s.tournament??0,s.objective==='Multi-objective'?0:(s.elite??0)+1);
+ const remedy=cap>minPopulation?` or reduce the population below ${cap}`:'';
+ return {recommended,blocked:count!==null,
+  message:`The initial population has ${population} designs and the cap is ${cap}. Raise the cap to ${recommended}${remedy} to allow new designs or cover the full grid.`};
+}

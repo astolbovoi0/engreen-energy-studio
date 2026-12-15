@@ -4,7 +4,7 @@ import {estimateBlockers,badStart} from './dispatch-policy.ts';
 import {capacityPowerMode,capacityCRate,inactiveProjectPowerTarget,usesProjectCRate} from './bau-configuration.ts';
 import {currencyIssues} from './currency-inputs.ts';
 import {existingDefaults,retainedPV,keepReference,referenceSizes} from './existing-assets.ts';
-import {searchDefaults,independentSearchKeys,gridSummary,COMPLETE_LIMIT} from './sizing-search.ts';
+import {searchDefaults,independentSearchKeys,gridSummary,COMPLETE_LIMIT,geneticLimit,precisionLevels} from './sizing-search.ts';
 // Navigation checks only. The shared Python engine remains the final validator.
 import {preliminary,preliminaryRequired,prepareInvestment,detailedOnlySetting,inactiveInvestmentTarget} from './investment.ts';
 import {MODEL_REVISION} from './project-updates.ts';
@@ -46,7 +46,7 @@ export function stage(page:string):string {
   return 'Review & run';
 }
 export function freshProject(seed:D):D {
-  const p=structuredClone(seed);p.settings={...searchDefaults,...existingDefaults,...p.settings,search_method:'Genetic algorithm',population:12,generations:6,mutation:.25,elite:2,tournament:3,ga_max_evaluations:60,ga_stall_generations:3,bau_cost_mode:'Independent amounts'};
+  const p=structuredClone(seed);p.settings={...searchDefaults,...existingDefaults,...p.settings,optimization_precision:'Standard',search_method:'Genetic algorithm',population:12,generations:6,mutation:.25,elite:2,tournament:3,ga_max_evaluations:60,ga_stall_generations:3,bau_cost_mode:'Independent amounts'};
   for(const k of ['step','rte','initial_soc','c_rate','buy_price','sell_price','unserved_cost','latitude','longitude','utc_offset','export_limit','watchman_salary','technician_salary','lineman_salary','monitoring_fixed','monitoring_per_kw'])p.settings[k]=null;
   p.model_revision=MODEL_REVISION;p.settings.investment_mode='Preliminary component costs';p.boq_requested=false;
   p.settings.power_mode='C-rate';p.components.power.optimize=false;
@@ -184,6 +184,9 @@ export function issuesFor(p:D,page:string,spec:D,sections:D):Issue[] {
     if(page==='Components'&&s.study==='Optimize'&&!keys.some(k=>componentSelected(p,k)&&p.components[k].optimize&&!(k==='power'&&capacityPowerMode(p,scope)==='C-rate')&&!(k==='grid'&&s.system==='Off-grid')))add('components.'+keys.find(k=>componentSelected(p,k))+'.optimize','Components to optimize','Select at least one included component to optimize, or choose Use my sizes.');
   }
   if(page==='GA'&&s.study==='Optimize'){
+    if(s.optimization_precision!==undefined&&!precisionLevels.includes(s.optimization_precision))add('settings.optimization_precision','Optimization precision','Choose Quick, Standard or Detailed.');
+    const limit=geneticLimit(p);
+    if(limit?.blocked)add('settings.ga_max_evaluations','Maximum simulated designs',limit.message);
     if(!['Genetic algorithm','Fast search','Complete search'].includes(s.search_method||'Fast search'))add('settings.search_method','Search method','Choose Genetic algorithm, Fast search or Complete search.');
     if(!['Best objective','Use available budget'].includes(s.budget_policy||'Best objective'))add('settings.budget_policy','Budget use','Choose how the budget should be used.');
     if(s.objective==='Multi-objective'){

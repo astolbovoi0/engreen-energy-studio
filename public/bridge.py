@@ -32,7 +32,7 @@ def handle(action,request):
         help_sheet=w.create_sheet('Instructions')
         help_sheet.column_dimensions['A'].width=108
         for n,line in enumerate(['Annual Grand Total profiles','Use one common calendar. Paste total demand values into the Grand Total sheet.',
-                                 'Fill every row in Year 1 and Year 5. The plant is sized using Year 5.',
+                                 'Fill every row in Year 1 and Year 5. Year 5 is the reference for demand after growth.',
                                  'If you have a profile for Year 2, Year 3 or Year 4, fill that column completely.',
                                  'Leave any missing year blank. Engreen interpolates each interval between the nearest supplied years.',
                                  'Keep zeros. Do not leave gaps in a supplied year. Paste values only, without formulas.',

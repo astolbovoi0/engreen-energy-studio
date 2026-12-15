@@ -37,7 +37,7 @@ export default function AnnualDemandPathway({project:p,change,busy,onProfiles,on
     <div role="note" className="model-assumption">
       <strong>Model assumption</strong>
       <p>{path==='custom'?'The model keeps your existing annual profile assignments. ':''}
-        {life>1&&p.settings.study==='Optimize'&&<>The optimizer sizes the system using year {designYear}. </>}
+        {life>1&&p.settings.study==='Optimize'&&(p.settings.optimization_precision==='Detailed'?<>The optimizer compares each candidate over the project schedule. </>:p.settings.optimization_precision==='Standard'?<>The optimizer screens designs on year {designYear} and checks leading and nearby sizes over the project schedule. </>:<>The optimizer sizes the system using year {designYear}. </>)}
         {path==='growth'&&life>5&&<>After year 5, demand follows the year 5 profile with any additional growth you enter. </>}
         {estimatesActive(p)?<>The model simulates years 1–5 and {life}. It estimates {life===7?'year 6':'years 6–'+(life-1)} from years 5 and {life}. Cash flows are calculated each year.</>:
           life===1?'The model simulates one operating year.':<>The model simulates all {life} years individually, including any PV degradation and each year’s costs.</>}

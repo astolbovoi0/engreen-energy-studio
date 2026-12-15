@@ -11,8 +11,8 @@ export const PARETO_OBJECTIVES: {name: ObjectiveName; label: string; detail: str
   {name: 'Max NPV', label: 'Maximize NPV versus BAU', detail: 'Economic benefit over the reference system'},
   {name: 'Max IRR', label: 'Maximize IRR versus BAU', detail: 'Annual return on incremental economic flows, including unserved-energy value'},
   {name: 'Min LCOE', label: 'Minimize PV + BESS LCOE', detail: 'Direct cost per useful solar kWh'},
-  {name: 'Max load served', label: 'Maximize load served', detail: 'Share of demand supplied in the sizing year'},
-  {name: 'Min CO2', label: 'Minimize operating CO₂', detail: 'Grid and diesel emissions in the sizing year'},
+  {name: 'Max load served', label: 'Maximize load served', detail: 'Share of demand supplied over the evaluated period'},
+  {name: 'Min CO2', label: 'Minimize operating CO₂', detail: 'Grid and diesel emissions over the evaluated period'},
 ];
 
 export function ObjectiveFormula({name}: {name: ObjectiveName}) {
@@ -39,7 +39,7 @@ export function ObjectiveFormula({name}: {name: ObjectiveName}) {
   if (name === 'Max load served') return <>
     <p><b>Maximize the share of total demand served.</b></p>
     <p className="po-formula">100 × Σₜ served kWhₜ ÷ Σₜ demanded kWhₜ</p>
-    <p>Sizing uses the reference year. Final results cover the full economic horizon. The result is a percentage of energy demand, not the percentage of intervals without an outage.</p>
+    <p>Quick uses the reference year for ranking. Standard and Detailed rank verified designs over the full economic horizon. The result is a percentage of energy demand, not the percentage of intervals without an outage.</p>
     <p>For a fixed demand this is equivalent to minimizing unserved kWh. Total-service, priority-service and battery-reserve constraints remain separate requirements.</p>
   </>;
   return <>

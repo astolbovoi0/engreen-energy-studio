@@ -1,0 +1,21 @@
+.search-precision .studychoices,.search-presets .studychoices {
+  grid-template-columns: repeat(auto-fit,minmax(min(100%,210px),1fr));
+  gap: 12px;
+}
+.search-precision .studychoices button,.search-presets .studychoices button {
+  white-space: normal;
+  justify-content: flex-start;
+  align-items: flex-start;
+  text-align: left;
+  gap: .45rem;
+  padding: 1.05rem;
+}
+.search-precision .studychoices span,.search-presets .studychoices span {
+  font-size: .96rem;
+  font-weight: 400;
+  line-height: 1.5;
+}
+.search-presets .studychoices small { font-size: .84rem; font-weight: 400; }
+.search-presets .warning .actions { margin-top: .75rem; }
+.runtime-estimate .heading-with-info h3,.runtime-estimate p:last-child { margin: 0; }
+.runtime-estimate p strong { margin-right: .8rem; font-size: 1.2rem; color: #155e54; font-variant-numeric: tabular-nums; }
