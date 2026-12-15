@@ -5,6 +5,7 @@ Cost bounds use the same monotone non-negative investment calculation as results
 """
 import heapq,itertools,json,math,random
 import pareto,irr
+from investment import budget_amount
 from pathlib import Path
 from progress import sizes_text
 
@@ -78,9 +79,9 @@ def plan(p,case,keys,base,cost,budget_ok):
     return axes,design,dict(axes=axes,technical_combinations=technical_count,combinations=math.prod(a['values'] for a in axes),grid_rule='minimum + n × step; values above the maximum are excluded')
 
 def utilization(b,case):
-    if case['budget_mode']=='Shared':return b['gross']/case['total_budget'] if case['total_budget']>0 else 0.
-    ratios=[b['assets']['pv']/case['pv_budget']] if case['pv_budget']>0 else []
-    if case['bess_budget']>0:ratios.append((b['assets']['battery']+b['assets']['power'])/case['bess_budget'])
+    if case['budget_mode']=='Shared':return budget_amount(b)/case['total_budget'] if case['total_budget']>0 else 0.
+    ratios=[budget_amount(b,'pv')/case['pv_budget']] if case['pv_budget']>0 else []
+    if case['bess_budget']>0:ratios.append(budget_amount(b,'battery')/case['bess_budget'])
     return sum(ratios)/len(ratios) if ratios else 0.
 
 def ranking(p,result,case):

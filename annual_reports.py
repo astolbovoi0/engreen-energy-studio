@@ -146,7 +146,7 @@ def preliminary_sheet(ws,run):
     """Only the component amounts are known for preliminary designs."""
     currency=run['inputs']['settings']['base_currency']
     items=run['result']['boq']['items']
-    ws['B1']='Engreen  |  Component estimate · '+str(run['name'])
+    ws['B1']='Engreen  |  '+reports.cost_method_label(run['inputs'],'Component estimate')+' · '+str(run['name'])
     ws['B1'].font=cf._font(cf.NAVY,True)
     ws.merge_cells('B1:G1')
     ws['B2']='Preliminary costs include installation and taxes. No detailed quantities were entered.'
@@ -179,16 +179,19 @@ def preliminary_sheet(ws,run):
         c.fill=cf.BAND
     ws[f'G{last}'].number_format=cf.MONEY
     ws.row_dimensions[last].height=24
+    budget={}
     if run['result']['boq'].get('capex_lines'):
         reports.write_capex_inputs(ws.parent,run['inputs'])
-        ws['B2']='Totals include the charges below. Edit quantities and rates on CAPEX lines. Exclude these costs from base rates.'
+        ws['B2']='Edit rates and budget inclusion on CAPEX lines. All active costs remain in gross CAPEX.'
         ws['F8']='Base unit price'
         ws['G8']=f'Gross ({currency})'
         ws.column_dimensions['B'].width=14
         ws.column_dimensions['D'].width=17
+        ws.column_dimensions['H'].width=20
         reports.write_capex_detail(ws,last+2,run['inputs']['capex_lines'],base_cells)
+        budget=reports.capex_budget_refs(ws,last+2,base_cells)
     link_pcs_quantity(ws,run,base_cells['battery'][0],base_cells['power'][0])
-    return dict(gross=f"'BoQ'!G{last}",assets=assets)
+    return dict(gross=f"'BoQ'!G{last}",assets=assets,**budget)
 
 
 def detailed_sheet(ws,run):
@@ -263,7 +266,19 @@ def boq_sheet(book,run,audit):
     ws.row_dimensions[5].height=22
     if audit:
         ws['C7']=f"1 {audit['calculation_currency']} = {audit['reporting_rate']:.8g} {audit['reporting_currency']}"
-    ws.print_area=f'B1:G{ws.max_row}'
+    limits=reports.budget_limits(costs,run.get('budget_reference') or run.get('case') or {'budget_mode':'None'})
+    if limits:
+        start=ws.max_row+2
+        label='Original budget (comparison only)' if run.get('budget_variant')=='without' else 'Budget before funding'
+        reports.header(ws,start,['','',label,'','Limit','Counted','Remaining'])
+        for i,(scope,spent,limit) in enumerate(limits,start+1):
+            ws.cell(i,3,scope)
+            for col,value in enumerate([limit,'='+spent,f'=E{i}-F{i}'],5):
+                ws.cell(i,col,value).number_format=cf.MONEY
+        ws.cell(i+1,3,'Outside the budget')
+        ws.cell(i+1,7,'=G5-('+reports.budget_sum(limits)+')').number_format=cf.MONEY
+    last_col='I' if ws.max_column>=9 else 'H' if ws.max_column>=8 and not ws.column_dimensions['H'].hidden else 'G'
+    ws.print_area=f'B1:{last_col}{ws.max_row}'
     return costs
 
 

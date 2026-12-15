@@ -113,9 +113,9 @@ def _report_values(result,factor):
     if result.get('dispatch_warnings'):
         import service_levels
         service_levels.convert_warnings(result,factor)
-    boq=result.get('boq',{});_scale_fields(boq,['base_gross','gross','grants','equity'],factor)
+    boq=result.get('boq',{});_scale_fields(boq,['base_gross','gross','budget_gross','grants','equity'],factor)
     _report_capex_lines(boq,factor,computed=True)
-    for key in ['assets','rates','totals']:_scale_fields(boq.get(key),list(boq.get(key,{}) or {}),factor)
+    for key in ['assets','budget_assets','rates','totals']:_scale_fields(boq.get(key),list(boq.get(key,{}) or {}),factor)
     for row in boq.get('items',[]):_scale_fields(row,['rate','cost'],factor)
     _scale_fields(result.get('pareto_metrics'),['npv_vs_bau','lcoe_net'],factor)
     for row in result.get('annual',[]):_scale_fields(row,['grid_cost','export_revenue','base_grid_cost','base_export_revenue'],factor)

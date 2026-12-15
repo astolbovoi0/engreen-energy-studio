@@ -21,7 +21,7 @@ IMPORT_ALIASES={
 
 PROFILE_FIELDS=['profile','timestamp','load_kW','load_kWh','pv_capacity_factor','irradiance_W_m2','grid_available','grid_price','export_price','priority_load_kW']
 COMP_FIELDS=['key','fixed','min','max','optimize','om','grant','replacement_year','replacement_pct','residual']
-CAPEX_FIELDS=['label','component','basis','quantity','rate','enabled','id']
+CAPEX_FIELDS=['label','component','basis','quantity','rate','enabled','id','include_in_budget','boq_row','boq_basis']
 CASE_FIELDS=['enabled','name','budget_mode','pv_budget','bess_budget','total_budget','outage_hours']
 
 # A:W are positional legacy fields, X:Z are used by demand.write_study.
@@ -104,13 +104,26 @@ def read_workbook(path):
             if key:p['settings'][key]=row[1].value;seen_settings.add(key)
     if 'CAPEX lines' in w.sheetnames:
         costs=w['CAPEX lines']
-        if costs['A1'].value!='Engreen CAPEX lines v1':
+        if costs['A1'].value not in ('Engreen CAPEX lines v1','Engreen CAPEX lines v2'):
             raise ValueError('Unrecognized CAPEX lines sheet. Use the exported column layout.')
         p['capex_lines']=[]
-        for values in costs.iter_rows(min_row=5,max_col=len(CAPEX_FIELDS),values_only=True):
+        fields=CAPEX_FIELDS if costs['A1'].value.endswith('v2') else CAPEX_FIELDS[:7]
+        for i,values in enumerate(costs.iter_rows(min_row=5,max_col=len(fields),values_only=True),5):
             if all(v is None for v in values):continue
-            line=dict(zip(CAPEX_FIELDS,values))
+            line=dict(zip(fields,values))
             line['enabled']=truth(line['enabled'])
+            if line.pop('include_in_budget',None) not in (None,'Yes (default)'):
+                line['include_in_budget']=truth(values[7])
+            if line.get('boq_row') is None:line.pop('boq_row',None)
+            elif type(line['boq_row']) is not int or line['boq_row']<1:
+                raise ValueError(f'CAPEX lines I{i}: invalid source row.')
+            basis=line.pop('boq_basis',None)
+            if basis is not None:
+                try:parts=json.loads(basis)
+                except (TypeError,ValueError):parts=None
+                if not isinstance(parts,list) or not all((type(part) is int and part>0) or part in (*KEYS,'other') for part in parts):
+                    raise ValueError(f'CAPEX lines J{i}: invalid percentage basis. Restore the exported row references.')
+                line['boq_basis']=parts
             p['capex_lines'].append(line)
     if 'Objective selection' in w.sheetnames:
         selection=w['Objective selection']
@@ -156,7 +169,7 @@ def read_workbook(path):
         if metadata['A1'].value!='Engreen input metadata v1':raise ValueError('The saved import metadata format is not recognized.')
         for key,part,fragment in metadata.iter_rows(min_row=5,max_col=3,values_only=True):
             if key is None and part is None and fragment is None:continue
-            if key not in ['sources','reference_import','currency_conversion_audit','grand_total','financial_kpis'] or not isinstance(part,int) or part<1 or not isinstance(fragment,str):raise ValueError('Saved import metadata is incomplete. Do not edit the Import metadata sheet.')
+            if key not in ['sources','reference_import','currency_conversion_audit','grand_total','financial_kpis','boq_budget','boq_snapshot'] or not isinstance(part,int) or part<1 or not isinstance(fragment,str):raise ValueError('Saved import metadata is incomplete. Do not edit the Import metadata sheet.')
             group=chunks.setdefault(key,{})
             if part in group:raise ValueError('Saved import metadata has duplicate parts.')
             group[part]=fragment
@@ -164,6 +177,10 @@ def read_workbook(path):
             if sorted(parts)!=list(range(1,len(parts)+1)):raise ValueError('Saved import metadata has a missing part.')
             try:p[key]=json.loads(''.join(parts[i] for i in sorted(parts)))
             except (ValueError,TypeError):raise ValueError('Saved import metadata is invalid. Do not edit the Import metadata sheet.')
+    if 'boq_snapshot' in p and p['boq_snapshot'] not in ('full','extras'):
+        raise ValueError('Invalid BoQ pricing method in Import metadata.')
+    if 'boq_budget' in p and not (isinstance(p['boq_budget'],dict) and all(isinstance(v,bool) for v in p['boq_budget'].values())):
+        raise ValueError('Invalid BoQ budget selections in Import metadata.')
     if 'financial_kpis' in p and not (isinstance(p['financial_kpis'],list) and all(isinstance(k,str) for k in p['financial_kpis'])):
         raise ValueError('Saved financial indicators must be a list of names.')
     if not isinstance(p['sources'],list):raise ValueError('Saved sources must be a list.')
