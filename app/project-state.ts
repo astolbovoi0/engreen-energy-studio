@@ -1,5 +1,6 @@
 import {inactiveProjectPowerTarget} from './bau-configuration.ts';
 import {prepareInputs} from './workflow.ts';
+import {selectedKpis} from './financial-kpis.ts';
 import {canEstimateYears,sizingReferenceYear} from './simulation-pathways.ts';
 import {MODEL_REVISION,upgradeProject} from './project-updates.ts';
 // Keep archived reports readable, but rerun before exporting decisions
@@ -19,7 +20,7 @@ export type LinkedChange = {
   source:D;
 };
 const componentKeys = ['pv','battery','power','diesel','grid'];
-const metadataKeys = new Set(['boq_document','boq_requested','sources','accepted_defaults','annual_custom_fields','profile_patterns','analysis_workspace','linked_data','history','ui','saved_at','created_at','updated_at','state_binding','model_revision','update_history','calendar_history']);
+const metadataKeys = new Set(['financial_kpis','boq_document','boq_requested','sources','accepted_defaults','annual_custom_fields','profile_patterns','analysis_workspace','linked_data','history','ui','saved_at','created_at','updated_at','state_binding','model_revision','update_history','calendar_history']);
 const pvgisKeys = ['latitude','longitude','tilt','azimuth','loss','weather_year','database','utc_offset','leap_day'];
 const labels:D = {latitude:'Latitude',longitude:'Longitude',tilt:'Panel tilt',azimuth:'Panel orientation',loss:'System losses',weather_year:'Weather year',database:'Weather database',utc_offset:'Local time offset',leap_day:'Leap-day rule',calendar:'Profile calendar',base:'Cost currency',target:'Report currency'};
 const copy = <T,>(value:T):T => structuredClone(value);
@@ -323,4 +324,11 @@ export function retainLinkedChange(project:D,issue:LinkedChange):D {
   next.sources=[...(next.sources||[]),{kind:'Linked input decision',dependency:issue.kind,choice:'keep existing values',previous_parameters:copy(binding.request),current_parameters:copy(current.after),original_source:copy(binding.source),assumption:current.effect,accepted_at:new Date().toISOString()}];
   next.settings.inputs_reviewed=false;
   return next;
+}
+
+// Keep the calculation snapshot intact even if the user later edits their
+// report. The format is shared between the standalone run and detailed XLSX.
+export function runForDownload(result:D,project:D):D {
+  const keys=selectedKpis(project);
+  return {...result,financial_kpis:keys,project:{...result.project,financial_kpis:keys}};
 }

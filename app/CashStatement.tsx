@@ -5,7 +5,7 @@ import {finiteNumber, incrementalNpv} from './financial-comparison';
 import './cash-statement.css';
 
 type D = Record<string, any>;
-type Props = {entry: D; currency: string; disabled: boolean; onExport: () => void};
+type Props = {entry: D; currency: string; kpis?: string[]; disabled: boolean; onExport: () => void};
 type Amount = number | null;
 type Line = {label: string; amounts: Amount[]; unit?: string; places?: number; total?: boolean};
 
@@ -19,7 +19,7 @@ function cumulative(amounts: number[]) {
   return amounts.map(amount => (balance += amount));
 }
 
-export default function CashStatement({entry, currency, disabled, onExport}: Props) {
+export default function CashStatement({entry, currency, disabled, onExport, kpis}: Props) {
   const scroll = useRef<HTMLDivElement>(null);
   const [showGroups, setShowGroups] = useState(true);
   const [edges, setEdges] = useState({earlier:false, later:false});
@@ -49,6 +49,8 @@ export default function CashStatement({entry, currency, disabled, onExport}: Pro
   const groups: D[] = years[0]?.categories ?? [];
   const retail = settings.revenue_mode === 'Retail and export';
   const npv = incrementalNpv(entry);
+  const showPayback = kpis === undefined || (npv !== null && kpis.includes('payback'));
+  const showNpv = kpis === undefined || (npv !== null && kpis.includes('npv'));
   const annual = (label: string, read: (y: D, i: number) => Amount, options: Partial<Line> = {}): Line =>
     ({label, amounts: [null, ...years.map(read)], ...options});
   const capital = (label: string, amount: number, total = false): Line =>
@@ -76,9 +78,17 @@ export default function CashStatement({entry, currency, disabled, onExport}: Pro
     }, {unit: '%'}),
     annual('Total revenues before capacity payment', y => y.revenue - y.capacity_revenue, {total: true}),
     annual('Capacity or additional annual payment', y => y.capacity_revenue),
+    ...(kpis?.includes('revenue') ? [annual('Total revenue including capacity payments', y=>y.revenue, {total: true})] : []),
     annual('OPEX', y => y.opex),
     annual('EBITDA', y => y.revenue - y.opex, {total: true}),
   );
+  if(kpis?.includes('savings') && npv !== null) {
+    const byYear = new Map<number,D>(bau.financial.years.map((row:D)=>[Number(row.year), row]));
+    sales.push(annual('Operating cost savings vs BAU', y => {
+      const current = finiteNumber(y.opex), base = finiteNumber(byYear.get(Number(y.year))?.opex);
+      return current === null || base === null ? null : base - current;
+    }));
+  }
   const investment: Line[] = [
     capital('Total CAPEX',-finance.gross_capex),
     capital('Grant',result.boq.grants),
@@ -144,12 +154,12 @@ export default function CashStatement({entry, currency, disabled, onExport}: Pro
       <div><h2>Cash flow statement</h2><p>{entry.name} · {currency} · {years.length} operating {years.length === 1 ? 'year' : 'years'}</p></div>
       <button type="button" className="primary" disabled={disabled} onClick={onExport}><Download size={17}/>Export cash flows to Excel</button>
     </div>
-    <div className="cs-summary">
+    {kpis === undefined && <div className="cs-summary">
       <div><span>Discounted payback vs BAU</span><strong>{payback}</strong></div>
       <div><span>Economic NPV vs BAU</span><strong>{npv === null ? 'Requires a BAU simulation' : show(npv)+' '+currency}</strong></div>
-    </div>
-    {result.discounted_pbp_reversal_year != null && <p className="warning">After payback the discounted balance turns negative again in year {result.discounted_pbp_reversal_year}. Check replacement costs and the yearly operating margin.</p>}
-    <p>Year 0 records the initial investment. Payback is the first year-end when discounted cash savings and additional revenue recover the extra investment over BAU. Economic NPV also includes the value of unserved energy.</p>
+    </div>}
+    {showPayback && result.discounted_pbp_reversal_year != null && <p className="warning">After payback the discounted balance turns negative again in year {result.discounted_pbp_reversal_year}. Check replacement costs and the yearly operating margin.</p>}
+    <p>Year 0 records the initial investment.{showPayback && ' Payback is the first year-end when discounted cash savings and additional revenue recover the extra investment over BAU.'}{showNpv && ' Economic NPV also includes the value of unserved energy.'}</p>
     {estimates.size>0 && <p>Columns marked “Estimated energy” use interpolated energy totals. Each year uses its own prices, costs and discount rate.</p>}
     <div className="cs-controls">
       {retail && groups.length>0 && <label className="toggle"><input type="checkbox" checked={showGroups} onChange={e=>setShowGroups(e.target.checked)}/>Show sales and fees by category</label>}

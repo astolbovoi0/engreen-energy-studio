@@ -289,7 +289,8 @@ def export(run,kind):
     show_costs=kind in ('boq','combined') or (kind=='finance' and run['result']['boq'].get('capex_lines'))
     costs=boq_sheet(workbook,run,audit) if show_costs else None
     if kind in ('finance','combined'):
-        cash_flow=cf.add_cash_flow(workbook,run,energy=energy,investment=costs)
+        kpi_schedules=[]
+        cash_flow=cf.add_cash_flow(workbook,run,energy=energy,investment=costs,kpi_schedules=kpi_schedules)
         if kind=='finance':workbook.active=cash_flow
         if audit:
             ws=workbook['CF Inputs']
@@ -297,6 +298,7 @@ def export(run,kind):
             ws.append([None,'Display currency',audit['reporting_currency']])
             ws.append([None,'Display units per calculation unit',audit['reporting_rate']])
             ws.print_area=f'B1:{col(ws.max_column)}{ws.max_row}'
+        cf.write_financial_kpis(workbook,cf.financial_kpis(run),kpi_schedules)
     stream=io.BytesIO()
     workbook.save(stream)
     return stream.getvalue()

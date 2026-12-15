@@ -3,16 +3,47 @@ import {useState} from 'react';
 import {executiveReport, printName} from './executive-summary';
 import './executive-summary.css';
 
-type Props = {entry:Record<string, any>; currency:string; stale:boolean};
+type Props = {entry:Record<string, any>; currency:string; stale:boolean; kpis?:string[]};
 const fmt = (n:number|null,digits=0) => n===null ? '—' : n.toLocaleString('en-GB',{maximumFractionDigits:digits});
 const signed = (n:number|null,digits=0) => n===null ? '—' : (n>0?'+':'')+fmt(n,digits);
 const rate = (n:number|null) => n===null?'—':fmt(n,2)+'%';
 const sourceColours:Record<string,string> = {pv:'#e7952e',battery:'#008478',grid:'#2e537d',diesel:'#76619d'};
 
-export default function ExecutiveSummary({entry,currency,stale}:Props) {
+function FinancialHighlights({report:x}:{report:ReturnType<typeof executiveReport>}) {
+  const {highlights,hasBau} = x;
+  if (highlights!==undefined) {
+    if (!highlights.length) return null;
+    return <dl className="exec-kpis exec-financial" aria-label="Selected financial indicators">
+      {highlights.map(({key,label,value,detail})=><div key={key} data-kpi={key}>
+        <dt>{label}</dt><dd>{value}</dd>{detail&&<small>{detail}</small>}
+      </div>)}
+    </dl>;
+  }
+  // Existing projects keep their original report until the first selection.
+  return <>
+    <dl className="exec-kpis">
+      <div><dt>Gross CAPEX</dt><dd>{fmt(x.capex)}</dd><small>{x.currency} before funding</small></div>
+      {hasBau&&<>
+        <div><dt>NPV vs BAU</dt><dd>{signed(x.npv)}</dd><small>{x.currency} over the study</small></div>
+        <div><dt>Economic IRR</dt><dd>{rate(x.irr.economic.value)}</dd><small>vs BAU</small></div>
+        <div><dt>Discounted payback</dt><dd>{x.payback}</dd><small>Cash flows vs BAU</small></div>
+      </>}
+      {!hasBau&&<div><dt>Net investment</dt><dd>{fmt(x.net)}</dd><small>{x.currency} after funding</small></div>}
+      {x.showLcoe&&<div><dt>PV + BESS LCOE</dt><dd>{fmt(x.lcoe,4)}</dd><small>{x.currency}/kWh of useful PV</small></div>}
+    </dl>
+    {hasBau ? <p className="exec-sub">
+      BAU means business as usual. Economic NPV and IRR include the assigned value of unserved energy.
+      {x.valuation!==null&&x.valuation!==0&&<> Its NPV contribution is <b>{signed(x.valuation,2)} {x.currency}</b>.</>}
+      {x.irr.economic.value===null&&<> {x.irr.economic.explanation}</>}
+      {x.irr.financial.value!==null&&<> Cash-only IRR is <b>{rate(x.irr.financial.value)}</b>.</>}
+    </p> : <p className="exec-sub">Project figures only. Simulate business as usual (BAU) to compare savings, returns and payback.</p>}
+  </>;
+}
+
+export default function ExecutiveSummary({entry,currency,stale,kpis}:Props) {
   const [selected,select] = useState<number|null>(null);
-  const x = executiveReport(entry,currency,selected);
-  const {flow,year,hasBau} = x;
+  const x = executiveReport(entry,currency,selected,kpis);
+  const {flow,year,hasBau,highlights} = x;
   const period = year===null ? 'Annual figures' : 'Year '+year+(x.estimated?' · estimated':'');
   function print() {
     if (stale) return;
@@ -30,7 +61,7 @@ export default function ExecutiveSummary({entry,currency,stale}:Props) {
       <span>Choose “Save as PDF” in the print dialog to export this A4 brief.</span>
       <button type="button" className="primary" onClick={print} disabled={stale}>Print / Save PDF</button>
     </div>
-    <article className="exec-sheet">
+    <article className={'exec-sheet'+((highlights?.length??0)>8?' exec-dense':'')}>
       <div className="exec-mast">
         <span className="exec-brand"><img src="./engreen-reference.png" alt="Engreen"/></span>
         <span>Energy Studio <b>Executive summary</b></span>
@@ -41,22 +72,7 @@ export default function ExecutiveSummary({entry,currency,stale}:Props) {
       </div>
       {stale&&<p role="alert" className="exec-alert">Previous results. Complete the calculation with the current inputs before sharing this summary.</p>}
       {x.messages.length>0&&<p role="status" className="exec-alert">{x.messages.join(' ')}</p>}
-      <dl className="exec-kpis">
-        <div><dt>Gross CAPEX</dt><dd>{fmt(x.capex)}</dd><small>{x.currency} before funding</small></div>
-        {hasBau&&<>
-          <div><dt>NPV vs BAU</dt><dd>{signed(x.npv)}</dd><small>{x.currency} over the study</small></div>
-          <div><dt>Economic IRR</dt><dd>{rate(x.irr.economic.value)}</dd><small>vs BAU</small></div>
-          <div><dt>Discounted payback</dt><dd>{x.payback}</dd><small>Cash flows vs BAU</small></div>
-        </>}
-        {!hasBau&&<div><dt>Net investment</dt><dd>{fmt(x.net)}</dd><small>{x.currency} after funding</small></div>}
-        {x.showLcoe&&<div><dt>PV + BESS LCOE</dt><dd>{fmt(x.lcoe,4)}</dd><small>{x.currency}/kWh of useful PV</small></div>}
-      </dl>
-      {hasBau ? <p className="exec-sub">
-        BAU means business as usual. Economic NPV and IRR include the assigned value of unserved energy.
-        {x.valuation!==null&&x.valuation!==0&&<> Its NPV contribution is <b>{signed(x.valuation,2)} {x.currency}</b>.</>}
-        {x.irr.economic.value===null&&<> {x.irr.economic.explanation}</>}
-        {x.irr.financial.value!==null&&<> Cash-only IRR is <b>{rate(x.irr.financial.value)}</b>.</>}
-      </p> : <p className="exec-sub">Project figures only. Simulate business as usual (BAU) to compare savings, returns and payback.</p>}
+      <FinancialHighlights report={x}/>
       <div className="exec-basis">
         <h3>Why these sizes</h3>
         <p>{x.basis}{x.budget.referenceOnly?' This scenario removes the investment limit.':x.budget.mode!=='None'?' Investment limits apply before funding.':''}{x.estimatedCount>0&&<> The study uses estimated energy for {x.estimatedCount} intermediate {x.estimatedCount===1?'year':'years'}.</>}</p>
@@ -83,7 +99,10 @@ export default function ExecutiveSummary({entry,currency,stale}:Props) {
               {hasBau&&<td>{signed(row.saving,row.digits)}</td>}
             </tr>)}</tbody>
           </table>
-          <p>{hasBau&&'Savings equal BAU minus project. '}Operating costs include grid purchases, diesel fuel and maintenance.</p>
+          {(hasBau||highlights===undefined)&&<p>
+            {hasBau&&'Savings equal BAU (business as usual) minus project. '}
+            {highlights===undefined&&'Operating costs include grid purchases, diesel fuel and maintenance.'}
+          </p>}
           {x.factors.length>0&&<p>{x.factors.map(f=>f.label+' '+fmt(f.value,6)+' '+f.unit).join(' · ')}.{x.factorZero&&' A zero factor excludes that source.'}{x.factorMissing&&' Enter valid emission factors to compare CO₂.'}</p>}
         </section>
       </div>

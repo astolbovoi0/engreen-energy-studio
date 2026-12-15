@@ -8,3 +8,5 @@
 @media(max-width:680px){.investment-returns .ir-grid{grid-template-columns:1fr}}
 
 @media(max-width:1020px) and (min-width:681px){.investment-returns .ir-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+.investment-returns .ir-grid>div:only-child{grid-column:1 / -1}

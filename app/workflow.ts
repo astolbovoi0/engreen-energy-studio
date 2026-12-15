@@ -35,7 +35,7 @@ export function potential(p:D,k:string):boolean {
   return componentPotential(p,k);
 }
 export function pages(p:D,includeScenarios=true):string[] {
-  return ['Project','Load profiles','Components',...(potential(p,'pv')?['PVGIS']:[]),'Supply',...(p.settings.system==='Off-grid'?[]:['Grid & outages']),'Years','Energy prices',...(preliminary(p)?['Investment costs']:[]),...(!preliminary(p)&&(featureEnabled(p,'extra_costs')||featureEnabled(p,'distribution'))?['BoQ inputs']:[]),...(Object.keys(p.boq_rates).some(row=>!['75','76'].includes(row)&&rateRequired(p,row))?['BoQ rates']:[]),'Operating costs',...(p.settings.use_bau?['BAU']:[]),'Annual adjustments',...(p.settings.study==='Optimize'?['GA']:[]),...(includeScenarios?['Scenarios']:[]),'Review'];
+  return ['Project','Load profiles','Components',...(potential(p,'pv')?['PVGIS']:[]),'Supply',...(p.settings.system==='Off-grid'?[]:['Grid & outages']),'Years','Energy prices',...(preliminary(p)?['Investment costs']:[]),...(!preliminary(p)&&(featureEnabled(p,'extra_costs')||featureEnabled(p,'distribution'))?['BoQ inputs']:[]),...(Object.keys(p.boq_rates).some(row=>!['75','76'].includes(row)&&rateRequired(p,row))?['BoQ rates']:[]),'Operating costs',...(p.settings.use_bau?['BAU']:[]),'Annual adjustments',...(p.settings.study==='Optimize'?['GA']:[]),...(includeScenarios?['Scenarios']:[]),'Financial KPIs','Review'];
 }
 export function stage(page:string):string {
   if(['Project','Components','BAU'].includes(page))return 'Project & sizes';
@@ -403,7 +403,7 @@ export function allIssues(p:D,spec:D,sections:D):Issue[]{
 export function prepareInputs(p:D):D {
   const prepareCase=(project:D):D=>{
   const n=applyConfiguration(structuredClone(project)),s=n.settings;
-  delete n.boq_document;delete n.boq_requested;
+  delete n.boq_document;delete n.boq_requested;delete n.financial_kpis;
   for(const [key,value] of Object.entries({...searchDefaults,...existingDefaults}))if(s[key]===undefined)s[key]=value;
   // Only the calculation copy is normalized: saved user inputs remain untouched.
   if(!canEstimateYears(n))s.estimate_energy=false;

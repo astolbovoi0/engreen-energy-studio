@@ -1,6 +1,7 @@
 import {exportName} from './export-name.ts';
 import {reportingEntry} from './currency-inputs.ts';
 import {energyFlowSummary} from './energy-flow.ts';
+import {kpiValues} from './financial-kpis.ts';
 import {budgetSummary, finiteNumber as num, incrementalNpv, investmentReturns, unservedValueContribution} from './financial-comparison.ts';
 
 type D = Record<string, any>;
@@ -47,12 +48,12 @@ function selectionBasis(entry: D) {
 
 /** Always compare like economic years. Work only with stored, annualized totals,
  * never with a dispatch preview or by multiplying a single year across the life. */
-export function executiveReport(raw: D, currency: string, requestedYear?: number | null) {
+export function executiveReport(raw: D, currency: string, requestedYear?: number | null, kpis?:string[]) {
   const entry = reportingEntry(raw), result = entry.result||{}, settings = entry.inputs?.settings||{};
   const config = entry.inputs?.configuration, fin = result.financial||{};
   currency = entry._reporting_currency || currency || settings.base_currency;
   const npv = incrementalNpv(entry), baseline = npv !== null ? entry.bau : undefined;
-  const years = [...new Set<number>((Array.isArray(result.annual) ? result.annual : fin.years || [])
+  const years = [...new Set<number>((Array.isArray(result.annual) && result.annual.length ? result.annual : fin.years || [])
     .map((row:D)=>num(row.year)).filter((year:number|null)=>year!==null))].sort((a,b)=>a-b);
   const year = requestedYear!=null && years.includes(requestedYear) ? requestedYear : (years[0]??null);
   const a = yearOf(result.annual,year), b = yearOf(baseline?.annual,year);
@@ -79,8 +80,11 @@ export function executiveReport(raw: D, currency: string, requestedYear?: number
     const p = num(project), b = num(reference);
     return {label,unit,project:p,bau:b,saving:p===null||b===null ? null : b-p,digits};
   }
+  // A saved choice also controls the PDF. Never expose an unselected
+  // operating cost or OPEX saving in a second row of the energy comparison.
+  const highlights = kpis===undefined ? undefined : kpiValues(entry,currency,kpis,year??1);
   const impact = [
-    change('Operating cost',currency,proj?.opex,bau?.opex),
+    ...(highlights===undefined ? [change('Operating cost',currency,proj?.opex,bau?.opex)] : []),
     ...(grid ? [change('Grid imports','kWh',a?.grid,b?.grid)] : []),
     ...(diesel ? [change('Diesel fuel','L',proj?.fuel_litres,bau?.fuel_litres,1)] : []),
     ...(showCO2 ? [change('Operating emissions','kg CO₂',factorMissing ? null : proj?.emissions,factorMissing ? null : bau?.emissions,1)] : []),
@@ -101,7 +105,7 @@ export function executiveReport(raw: D, currency: string, requestedYear?: number
   const mix = flow?.busBalanced && flow.busSupply && flow.busSupply>0 && !flow.inconsistent
     ? sources.map(source=>({...source,percent:100*source.value!/flow.busSupply!})) : [];
   return {
-    project:String(settings.name||'Energy study'), scenario:String(entry.name||'Project'), currency, year, years,
+    highlights, project:String(settings.name||'Energy study'), scenario:String(entry.name||'Project'), currency, year, years,
     life:fin.years?.length || settings.life, estimated:!!(a?.estimated||b?.estimated),
     estimatedCount:result.annual?.filter((row:D)=>row.estimated).length||0,
     budget, basis:selectionBasis(entry), messages, hasBau:!!baseline, equipment, impact, mix, flow,

@@ -27,13 +27,13 @@ export function studyJourneyStages(project:D,pages:string[],hasResults:boolean):
   const definitions:StudyStage[]=isAnalysis(project)?[
     {id:'scenarios',label:'Scenarios',pages:['Scenarios']},
     {id:'search',label:'Sizes & search',pages:['Components','GA']},
-    {id:'review',label:'Review',pages:['Review']}
+    {id:'review',label:'Review',pages:['Financial KPIs','Review']}
   ]:[
     {id:'project',label:'Project',pages:['Project']},
     {id:'load',label:'Load',pages:['Load profiles','Years']},
     {id:'system',label:'System & operation',pages:['Components','PVGIS','Supply','Grid & outages','BAU']},
     {id:'costs',label:'Costs',pages:['Energy prices','Investment costs','BoQ inputs','BoQ rates','Operating costs','Annual adjustments']},
-    {id:'review',label:available.includes('GA')?'Search & review':'Review & run',pages:['Scenarios','GA','Review']}
+    {id:'review',label:available.includes('GA')?'Search & review':'Review & run',pages:['Scenarios','GA','Financial KPIs','Review']}
   ];
   const known=new Set(definitions.flatMap(stage=>stage.pages));
   // Keep future setup pages reachable without creating an extra stage or

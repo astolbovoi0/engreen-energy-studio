@@ -156,7 +156,7 @@ def read_workbook(path):
         if metadata['A1'].value!='Engreen input metadata v1':raise ValueError('The saved import metadata format is not recognized.')
         for key,part,fragment in metadata.iter_rows(min_row=5,max_col=3,values_only=True):
             if key is None and part is None and fragment is None:continue
-            if key not in ['sources','reference_import','currency_conversion_audit','grand_total'] or not isinstance(part,int) or part<1 or not isinstance(fragment,str):raise ValueError('Saved import metadata is incomplete. Do not edit the Import metadata sheet.')
+            if key not in ['sources','reference_import','currency_conversion_audit','grand_total','financial_kpis'] or not isinstance(part,int) or part<1 or not isinstance(fragment,str):raise ValueError('Saved import metadata is incomplete. Do not edit the Import metadata sheet.')
             group=chunks.setdefault(key,{})
             if part in group:raise ValueError('Saved import metadata has duplicate parts.')
             group[part]=fragment
@@ -164,6 +164,8 @@ def read_workbook(path):
             if sorted(parts)!=list(range(1,len(parts)+1)):raise ValueError('Saved import metadata has a missing part.')
             try:p[key]=json.loads(''.join(parts[i] for i in sorted(parts)))
             except (ValueError,TypeError):raise ValueError('Saved import metadata is invalid. Do not edit the Import metadata sheet.')
+    if 'financial_kpis' in p and not (isinstance(p['financial_kpis'],list) and all(isinstance(k,str) for k in p['financial_kpis'])):
+        raise ValueError('Saved financial indicators must be a list of names.')
     if not isinstance(p['sources'],list):raise ValueError('Saved sources must be a list.')
     if import_warnings:p['sources'].append(dict(kind='Workbook print settings',warnings=import_warnings))
     choices=next((x for x in p['sources'] if x.get('kind')=='Input choices'),{})

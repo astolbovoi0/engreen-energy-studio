@@ -20,7 +20,7 @@ vm.runInNewContext(compiled,{module,exports:module.exports,require:name=>{
   if (name.endsWith('.css')) return {};
   throw Error('Unexpected dependency '+name);
 }});
-const render = (entry,stale=false)=>renderToStaticMarkup(React.createElement(module.exports.default,{entry,currency:'EUR',stale}));
+const render = (entry,stale=false,kpis)=>renderToStaticMarkup(React.createElement(module.exports.default,{entry,currency:'EUR',stale,kpis}));
 function sample() {
   const annual = {year:1,load:100,served:90,unserved:10,distribution_losses:0,
     pv:40,pv_charge:9,curtail:1,export:0,charge:10,discharge:8,
@@ -101,4 +101,80 @@ test('Selection text explains search scope. Stale results cannot invoke the PDF 
   assert.match(html,/disabled="">Print \/ Save PDF/);
   assert.match(html,/\.\/engreen-reference.png/);
   assert.equal(printName('A/B','South test',3,new Date(2026,2,10,10,21,32)),'Engreen_A_B_South_test_Summary_Y3_20260310_102132');
+});
+
+test('An explicit KPI set controls the whole printable brief, including side tables and notes',()=>{
+  const entry=sample();
+  const old=render(entry);
+  assert.match(old,/Gross CAPEX/);
+  assert.match(old,/Operating cost/);
+  const html=render(entry,false,['capex']);
+  assert.deepEqual([...html.matchAll(/data-kpi="([^"]+)"/g)].map(m=>m[1]),['capex']);
+  assert.match(html,/140/);
+  assert.doesNotMatch(html,/Operating cost|Cash-only IRR|NPV contribution|Discounted payback/);
+  const empty=render(entry,false,[]);
+  assert.doesNotMatch(empty,/exec-kpis|data-kpi=|Gross CAPEX|Operating cost|Cash-only IRR|NPV contribution|Discounted payback/);
+  assert.match(empty,/Installed capacity/);
+  assert.match(empty,/Operating emissions/);
+  assert.match(empty,/Print \/ Save PDF/);
+});
+
+test('Selected annual indicators follow the operating year and use the reporting currency once',()=>{
+  const entry=sample();
+  entry.result.financial.years[0].revenue=64;
+  entry.result.financial.years[1].revenue=79;
+  const keys=['ebitda','opex','savings'];
+  const first=executiveReport(entry,'EUR',1,keys);
+  const second=executiveReport(reportingEntry(entry),'ZAR',2,keys);
+  function metric(report,key){return report.highlights.find(item=>item.key===key).value;}
+  assert.match(metric(first,'ebitda'),/\b28\b/);
+  assert.match(metric(second,'ebitda'),/\b98\b/);
+  assert.match(metric(first,'opex'),/\b100\b/);
+  assert.match(metric(first,'savings'),/\b80\b/);
+  assert.match(metric(second,'savings'),/[-−]20\b/);
+  assert.equal(first.currency,'ZAR');
+  assert.equal(second.estimated,true);
+  assert.equal(entry.result.financial.years[0].revenue,64);
+});
+
+test('A complete selection uses a compact printable layout and suppresses missing project features',()=>{
+  const keys=['capex','grants','net_capex','npv','financial_npv','irr','financial_irr','payback','lcoe','revenue','opex','ebitda','savings'];
+  const entry=sample();
+  entry.inputs.settings.use_bau=true;
+  entry.inputs.configuration.components={pv:true,battery:true};
+  entry.result.boq.grants=4;
+  entry.result.financial_irr=.11;
+  entry.result.financial_irr_status='OK_UNIQUE';
+  entry.result.financial.years[0].revenue=60;
+  const html=render(structuredClone(entry),false,keys);
+  assert.match(html,/exec-dense/);
+  assert.deepEqual([...html.matchAll(/data-kpi="([^"]+)"/g)].map(m=>m[1]).sort(),keys.slice().sort());
+  assert.doesNotMatch(html,/NaN|undefined|Infinity/);
+  delete entry.bau;
+  entry.inputs.settings.use_bau=false;
+  entry.result.npv_basis='Absolute';
+  entry.inputs.configuration.components.pv=false;
+  entry.result.total_sizes.pv=0;
+  entry.result.new_sizes.pv=0;
+  entry.result.financial.lcoe_net=null;
+  const standalone=render(structuredClone(entry),false,keys);
+  assert.doesNotMatch(standalone,/data-kpi="(?:npv|financial_npv|irr|financial_irr|payback|savings|lcoe)"/);
+  assert.match(standalone,/data-kpi="capex"/);
+});
+
+test('Cash-only NPV removes the discounted unserved-energy benefit and LCOE preserves missing and zero values',()=>{
+  const entry=sample();
+  const values=raw=>Object.fromEntries(executiveReport(raw,'EUR',1,['npv','financial_npv','lcoe']).highlights.map(h=>[h.key,h.value]));
+  assert.equal(values(structuredClone(entry)).financial_npv,'—');
+  for(const y of entry.result.financial.years)Object.assign(y,{factor:.5,unserved_cost:2});
+  for(const y of entry.bau.financial.years)Object.assign(y,{factor:.5,unserved_cost:5});
+  // 50 EUR economic NPV minus 3 EUR avoided unserved-energy valuation, at 2 ZAR/EUR.
+  const converted=values(structuredClone(entry));
+  assert.equal(converted.npv,'100 ZAR');
+  assert.equal(converted.financial_npv,'94 ZAR');
+  assert.equal(converted.lcoe,'0.24 ZAR/kWh');
+  entry.result.financial.lcoe_net=0;
+  assert.equal(values(structuredClone(entry)).lcoe,'0 ZAR/kWh');
+  entry.result.financial.lcoe_net=null;
+  assert.equal(values(entry).lcoe,'—');
 });

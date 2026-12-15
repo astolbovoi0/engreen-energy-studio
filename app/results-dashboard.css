@@ -3,3 +3,8 @@
 @media(max-width:1050px){.rd-top-grid{grid-template-columns:minmax(0,1fr)}.rd-funding-grid{gap:.75rem}.rd-stat{padding:1.1rem}}
 @media(max-width:700px){.rd-funding-grid{grid-template-columns:minmax(0,1fr)}.results-dashboard .card{padding:1.15rem}.rd-main-value{font-size:2.25rem}.rd-reconciliation dl>div{flex-direction:column;gap:.25rem}.rd-reconciliation dd{text-align:left}.rd-heading .actions{width:100%}.rd-heading .actions button{flex:1}.rd-comparison-table th,.rd-comparison-table td{padding:.6rem}}
 @media print{.results-dashboard button,.results-dashboard .info-trigger{display:none}.rd-top-grid,.rd-comparison-grid{display:block}.results-dashboard .card{margin:1rem 0;break-inside:avoid}.rd-funding-grid{break-inside:avoid}}
+
+.rd-top-grid > :only-child,.rd-comparison-grid > :only-child{grid-column:1 / -1}
+.results-dashboard > .rd-reconciliation,.results-dashboard > .rd-operation{padding:1rem 1.25rem;margin:1rem 0;border:1px solid var(--line);border-radius:.7rem;background:white}
+.results-dashboard > details > summary{color:#11635a;font-weight:650;cursor:pointer}
+.results-dashboard > .rd-operation .card{padding:1rem 0 0;border:none;box-shadow:none}

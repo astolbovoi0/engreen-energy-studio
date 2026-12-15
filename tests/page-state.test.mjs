@@ -60,7 +60,7 @@ function harness(p=project()){
   const setters={UnsavedVersions:'unsavedVersions',P:'p',Result:'result',Selected:'selected',Dirty:'dirty',PendingSize:'pendingSize',Confirmed:'confirmed',Validated:'validated',Busy:'busy',Err:'err',Notice:'notice',Tab:'tab',Scenario:'scenario',Offset:'offset',Problems:'problems',Logs:'logs',CalculationState:'calculationProgress',Saved:'saved',SensitivityTarget:'sensitivityTarget',SaveState:'saveState',InputPage:'inputPage',YearGroup:'yearGroup',ProfileEditorOpen:'profileEditorOpen',TablePage:'tablePage',WindowSize:'windowSize',ChartTitle:'chartTitle',Series:'series',NewProfile:'newProfile',TemplateDate:'templateDate',TemplateCount:'templateCount',PasteText:'pasteText',ProjectActive:'projectActive',ImportPurpose:'importPurpose',SavedStatus:'savedStatus',SavedError:'savedError',Spec:'spec',Ready:'ready'};
   for(const [setter,key] of Object.entries(setters))context[setter]=value=>{context[key]=typeof value==='function'?value(context[key]):value;if(key==='p')context.latestProject.current=context.p;if(key==='result')context.latestResult.current=context.result;};
   vm.createContext(context);
-  for(const name of ['task','restoreViewState','change','setting','run','cancel','resize','recalculateSelectedSizes','choosePareto','fx','pvgis','navigate','openBoq','editBoq','backFromProjects','openSavedProjects','openProjectFile','refreshSavedProjects','manageSavedProjects','preserveWorkingProject','openSavedProject','applyImportedProject','closeProject','saveSnapshot','importJSON','openSnapshot','newProject','startAnalysis','returnToReference','adoptSolution']){
+  for(const name of ['task','restoreViewState','change','setting','run','cancel','resize','recalculateSelectedSizes','choosePareto','fx','pvgis','navigate','openBoq','editBoq','editKpis','backFromProjects','openSavedProjects','openProjectFile','refreshSavedProjects','manageSavedProjects','preserveWorkingProject','openSavedProject','applyImportedProject','closeProject','saveSnapshot','importJSON','openSnapshot','newProject','startAnalysis','returnToReference','adoptSolution']){
     const declaration=handlers.find(node=>node.name?.text===name);
     assert.ok(declaration,`Page handler ${name} exists`);
     const code=ts.transpileModule(declaration.getText(ast),{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.ESNext}}).outputText;
@@ -572,4 +572,30 @@ test('actual Download run JSON button rejects stale, pending and unverified runs
   assert.match(files[1].name,/^Engreen_Updated_study_Project_\d{8}_\d{6}\.json$/);
   assert.equal(files[1].data.result,undefined);
   assert.equal(files[1].data.project.components.pv.fixed,75);
+});
+
+test('editing KPIs preserves current results, validation and the run snapshot across both JSON formats',async()=>{
+  const h=harness();
+  const original=state.bindRunResult(calculated(h.p),h.p);
+  h.Result(original);
+  h.Selected(state.selectedFromResult(original));
+  const signature=state.projectSignature(h.p);
+  h.editKpis(['capex','ebitda']);
+  assert.deepEqual(h.p.financial_kpis,['capex','ebitda']);
+  assert.equal(h.p.settings.inputs_reviewed,true);
+  assert.equal(h.validated,true);
+  assert.equal(state.projectSignature(h.p),signature);
+  assert.equal(state.resultFreshness(h.p,h.result,h.selected).fresh,true);
+  assert.equal(prepareInputs(h.p).financial_kpis,undefined);
+  assert.equal(original.project.financial_kpis,undefined);
+  for(const envelope of [state.makeSnapshot(h.p,h.result,h.selected),state.runForDownload(h.result,h.p)]){
+    const r=state.restoreSnapshot(JSON.parse(JSON.stringify(envelope)));
+    assert.deepEqual(r.project.financial_kpis,['capex','ebitda']);
+    assert.equal(r.dirty,false);
+  }
+  h.editKpis([]);
+  assert.deepEqual(state.runForDownload(h.result,h.p).project.financial_kpis,[]);
+  h.busy=true;
+  h.editKpis(['opex']);
+  assert.deepEqual(h.p.financial_kpis,[]);
 });
