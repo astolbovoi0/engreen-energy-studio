@@ -1,0 +1,123 @@
+name: Publish Engreen Pages
+
+on:
+  workflow_run:
+    workflows: ["Validate Engreen"]
+    types: [completed]
+    branches: [main]
+
+permissions: {}
+
+env:
+  SOURCE_SHA: ${{ github.event.workflow_run.head_sha }}
+
+jobs:
+  build:
+    # Never run code or download artifacts from pull requests or forks.
+    if: >-
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      github.event.workflow_run.head_sha == github.sha
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ env.SOURCE_SHA }}
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          package-manager-cache: false
+      - name: Read active public service address
+        id: service
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api -H 'Accept: application/vnd.github.raw+json' \
+            "repos/$GITHUB_REPOSITORY/contents/api-origin.json?ref=gh-pages" \
+            | jq -ce '{origin}' > "$RUNNER_TEMP/service.json"
+          echo "config=$(cat "$RUNNER_TEMP/service.json")" >> "$GITHUB_OUTPUT"
+      - run: npm run install:ci
+      - name: Build static client with reviewed service address
+        env:
+          ENGREEN_API_ORIGIN: ${{ fromJSON(steps.service.outputs.config).origin }}
+        run: |
+          set -euo pipefail
+          node scripts/build-pages.mjs
+          for file in index.html compute-worker.js model.py schema.json api-origin.json; do
+            test -s "work/gh-pages/$file"
+          done
+      - uses: actions/upload-artifact@v7
+        with:
+          name: engreen-client
+          path: work/gh-pages/
+          if-no-files-found: error
+          retention-days: 1
+
+  release:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      pages: write
+    concurrency:
+      group: engreen-gh-pages-release
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: gh-pages
+          path: site
+      - uses: actions/download-artifact@v8
+        with:
+          name: engreen-client
+          path: client
+      - name: Publish only the validated client and verify the live release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        working-directory: site
+        run: |
+          set -euo pipefail
+          repo="repos/$GITHUB_REPOSITORY"
+          gh api "$repo/pages" | jq -e '.source.branch == "gh-pages" and .source.path == "/"' >/dev/null
+          # Never execute project code in this job. Reject hidden files and links.
+          test -z "$(find ../client -mindepth 1 \( -name '.*' -o -type l \) -print -quit)"
+          test -s ../client/index.html
+          test ! -L api-origin.json
+          cmp <(jq -ce '.origin' api-origin.json) <(jq -ce '.origin' ../client/api-origin.json)
+          rm ../client/api-origin.json
+          test ! -e ../client/CNAME
+          git rm -rq -- . ':(exclude)api-origin.json' ':(exclude)CNAME'
+          cp -R ../client/. .
+          touch .nojekyll
+          printf '%s\n' "$SOURCE_SHA" > release.txt
+          git add -A
+          # A new main push may have landed during the build or while queued.
+          if [[ "$(gh api "$repo/git/ref/heads/main" --jq .object.sha)" != "$SOURCE_SHA" ]]; then
+            echo "Skipping superseded release $SOURCE_SHA"
+            exit 0
+          fi
+          if ! git diff --cached --quiet; then
+            git -c user.name='github-actions[bot]' \
+              -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+              commit -m "Publish validated Engreen client $SOURCE_SHA"
+            git push origin HEAD:refs/heads/gh-pages
+          fi
+          # A push with GITHUB_TOKEN does not start a branch Pages build.
+          gh api --method POST "$repo/pages/builds"
+          url='https://astolbovoi0.github.io/engreen-energy-studio/'
+          for attempt in {1..48}; do
+            if [[ "$(curl -fsS --max-time 8 "${url}release.txt?v=$SOURCE_SHA-$attempt")" == "$SOURCE_SHA" ]]; then
+              echo "Published $SOURCE_SHA at $url" >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            sleep 10
+          done
+          echo "::error::Pages did not serve validated release $SOURCE_SHA in time."
+          exit 1
