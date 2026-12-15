@@ -184,48 +184,71 @@ export function annualDemandIssues(p:D):string[]{
   return problems;
 }
 
+type PasteFormat = 'auto'|'.'|',';
+function sheetNumber(raw:string,format:PasteFormat,label:string,whole:boolean){
+  // Excel puts the displayed (possibly grouped) number on the clipboard.
+  // Never guess whether 1.000 means one or a thousand.
+  const value=raw.replace(/[\u00A0\u202F]/g,' ');
+  const point=format!==','&&/^(?:(?:\d+|[1-9]\d{0,2}(?:,\d{3})+|[1-9]\d{0,2}(?: \d{3})+)(?:\.\d+)?|\.\d+)$/.test(value);
+  const comma=format!=='.'&&/^(?:(?:\d+|[1-9]\d{0,2}(?:\.\d{3})+|[1-9]\d{0,2}(?: \d{3})+)(?:,\d+)?|,\d+)$/.test(value);
+  if(point&&comma&&/[.,]/.test(value))throw new Error(label+' contains “'+raw+'”. Choose the decimal separator used in Excel to confirm the amount.');
+  const result=point?Number(value.replace(/[ ,]/g,'')):comma?Number(value.replace(/[ .]/g,'').replace(',','.')):NaN;
+  if(!Number.isFinite(result)||(whole&&!Number.isSafeInteger(result)))throw new Error(label+' needs '+(whole?'a whole number.':'a non-negative number.')+' Use 0 for none.');
+  return result;
+}
+
 /** Paste named rows from the external tool. Unlisted categories and other fields are retained. */
-export function pastedDemand(plan:DemandPlan,field:CategoryKey,source:string,years:number){
-  const text=source.replace(/^\uFEFF/,'');
-  const lines=text.split(/\r\n?|\n/).filter(line=>line.trim());
+export function pastedDemand(plan:DemandPlan,field:CategoryKey,source:string,years:number,format:PasteFormat='auto'){
+  const lines=source.replace(/^\uFEFF/,'').split(/\r\n?|\n/).filter(line=>line.trim());
   if(!lines.length)throw new Error('Paste one category per row.');
   const separator=lines[0].includes('\t')?'\t':lines[0].includes(';')?';':',';
+  if(separator===','&&format===',')throw new Error('Use tabs or semicolons between columns when entering decimal commas.');
   const rows=lines.map(line=>line.split(separator).map(cell=>cell.trim()));
   const first=rows[0];
+  const opening=/^(opening(?: users)?|existing(?: users)?|iniziali|utenti iniziali|(?:year|anno|y)\s*0)$/i.test(first[1]);
+  const offset=opening?2:1;
   let headerColumns=0;
-  if(/^(category|type|user type|demand category|categoria|tipologia|utenza|tipologia di utenza|)$/i.test(first[0])||/^(year|anno)\s*1$/i.test(first[1])){
-    if(!first.slice(1).every((v,i)=>new RegExp('^(?:(?:year|anno)\\s*)?'+(i+1)+'$','i').test(v)))throw new Error('Use consecutive column headers from Year 1 or paste the rows without a header.');
+  if(opening||/^(category|type|customer type|user type|demand category|connected users|categoria|tipologia|utenza|tipologia di utenza|utenti connessi|)$/i.test(first[0])||/^(year|anno|y)\s*1$/i.test(first[1])){
+    if(opening&&field!=='users')throw new Error('Include the Opening column only when pasting connected users.');
+    if(!first.slice(offset).every((v,i)=>new RegExp('^(?:(?:year|anno|y)\\s*)?'+(i+1)+'$','i').test(v)))throw new Error('Use consecutive column headers from Year 1 or paste the rows without a header.');
     headerColumns=rows.shift()!.length;
   }
   if(!rows.length)throw new Error('Include at least one category under the header.');
-  const n=rows[0].length-1;
-  if(headerColumns&&headerColumns!==n+1)throw new Error('Each category needs one value under each year in the header.');
-  if(n<1||n>years)throw new Error('Start each row with a category name and paste up to '+years+' annual values.');
+  const n=rows[0].length-offset;
+  if(headerColumns&&headerColumns!==n+offset)throw new Error('Each category needs one value under each year in the header.');
+  if(n<1||n>years)throw new Error('Start each row with a category name and paste '+(years===1?'one annual value':'up to '+years+' annual values')+'.');
   const names=new Set<string>(),matches:string[]=[],added:string[]=[];
   const categories=plan.categories.slice();
-  for(const [index,[name,...cells]] of rows.entries()){
-    if(!name||name.startsWith('=')||['total','totale'].includes(keyOf(name)))throw new Error('Use one category name per row and exclude the totals row.');
+  const positions=new Map<string,number>();
+  for(const [index,row] of categories.entries()){
+    if(positions.has(keyOf(row.name)))throw new Error('Rename duplicate category “'+row.name+'” in the table before pasting.');
+    positions.set(keyOf(row.name),index);
+  }
+  const entries=rows.map(([name,...cells],index)=>{
+    if(!name||name.startsWith('=')||/^(?:grand total|total|totale)(?:\s|$)/i.test(name))throw new Error('Use one category name per row and exclude the totals row.');
+    if(!headerColumns&&/^[\d.,\s]+$/.test(name))throw new Error('Copy the category names in the first column. For numeric names include the Category header.');
     if(names.has(keyOf(name)))throw new Error('The category “'+name+'” is repeated.');
     names.add(keyOf(name));
-    if(cells.length!==n)throw new Error('Row '+(index+1)+' has a different number of years.');
-    const values=cells.map((cell,i)=>{
-      const raw=(field==='energy'&&plan.basis==='Percent'?cell.replace(/\s*%$/,''):cell).replace(',','.');
-      if(!/^(?:\d+(?:\.\d*)?|\.\d+)$/.test(raw)||!valid(raw)||(field==='users'&&!Number.isSafeInteger(Number(raw)))){
-        throw new Error(name+' in year '+(i+1)+' needs '+(field==='users'?'a whole number.':'a non-negative number.')+' Use 0 for none and omit thousands separators.');
-      }
-      return Number(raw);
-    });
-    const position=categories.findIndex(row=>keyOf(row.name)===keyOf(name));
-    if(position<0){
-      categories.push({...emptyCategory(name),[field]:values});
+    if(cells.length+1!==n+offset)throw new Error('Row '+(index+1)+' has a different number of years.');
+    const openingUsers=opening?sheetNumber(cells.shift()!,format,name+' before year 1',true):undefined;
+    const values=cells.map((cell,i)=>sheetNumber(
+      field==='energy'&&plan.basis==='Percent'?cell.replace(/\s*%$/,''):cell,
+      format,name+' in year '+(i+1),field==='users'
+    ));
+    const position=positions.get(keyOf(name));
+    const old=position===undefined?emptyCategory(name):categories[position];
+    const row={...old,[field]:[...values,...old[field].slice(n,years)]};
+    if(openingUsers!==undefined)row.opening_users=openingUsers;
+    if(position===undefined){
+      categories.push(row);
       added.push(name);
     }else{
-      const old=categories[position],valuesToKeep=old[field].slice(n);
-      categories[position]={...old,[field]:[...values,...valuesToKeep]};
+      categories[position]=row;
       matches.push(old.name);
     }
-  }
-  return {next:{...plan,categories},matches,added,columns:n};
+    return {name:row.name,openingUsers,values};
+  });
+  return {next:{...plan,categories},matches,added,columns:n,opening,entries};
 }
 
 export function changeAllocation(plan:DemandPlan,basis:DemandPlan['basis'],annualEnergy:Amount[]):DemandPlan{

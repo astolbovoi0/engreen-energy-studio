@@ -1,0 +1,29 @@
+main.project-guide{width:min(100%,72rem);margin-inline:auto;padding:clamp(1rem,4vw,3rem);color:var(--navy);font-size:1rem}
+.project-guide .guide-top,.project-guide .guide-end{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:1rem}
+.project-guide .guide-top{border-bottom:1px solid var(--line);padding-bottom:1.2rem}
+.project-guide p[role="status"]{margin-top:1rem;color:#176651;font-size:.95rem}
+.project-guide .guide-brand{background:transparent;border:0;color:var(--navy);padding:0;gap:.7rem;letter-spacing:-.02em}
+.guide-brand img{width:2.35rem;height:2.35rem;object-fit:contain}
+.project-guide h1{font-size:clamp(1.9rem,4vw,2.7rem);line-height:1.15;letter-spacing:-.04em;margin:1.6rem 0 .55rem;outline:0}
+.project-guide p{font-size:1rem;line-height:1.55;color:#425b6c;margin:0}
+.project-guide .guide-lead{font-size:1.125rem;margin-bottom:1.6rem}
+.guide-topics{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));border:1px solid #d5e0e6;border-radius:1rem;background:white;overflow:hidden}
+.guide-topics section{padding:clamp(1rem,2.4vw,1.65rem);display:flex;gap:1rem}
+.guide-topics section:nth-child(odd){border-right:1px solid var(--line)}
+.guide-topics section:nth-child(n+3){border-top:1px solid var(--line)}
+.guide-topics svg{flex:none;color:#08776b;background:#e8f6f1;border-radius:.7rem;padding:.55rem;width:2.65rem;height:2.65rem}
+.guide-topics h2{color:var(--navy);margin:.35rem 0 .55rem;font-size:1.16rem;line-height:1.35}
+.guide-topics p+p{margin-top:.65rem}
+.project-guide .guide-detail{color:#48616b;font-size:.95rem}
+.project-guide .guide-end{padding:1.25rem 0}
+.guide-end p{flex:1 1 17rem;max-width:39rem}
+.guide-end button{min-height:3rem}
+@media(max-width:740px){
+ .guide-topics{grid-template-columns:1fr}
+ .guide-topics section:nth-child(odd){border-right:0}
+ .guide-topics section+section{border-top:1px solid var(--line)}
+ .guide-end button{width:100%}
+ .project-guide .guide-top{gap:.4rem}
+ .project-guide .guide-top button{font-size:.875rem}
+ .project-guide .guide-brand img{display:none}
+}

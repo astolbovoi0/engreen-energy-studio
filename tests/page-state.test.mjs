@@ -5,6 +5,8 @@ import vm from 'node:vm';
 import ts from 'typescript';
 import {freshProject,prepareInputs,blank} from '../app/workflow.ts';
 import {withConfiguration} from '../app/system-options.ts';
+import {boqWorkbookEnabled} from '../app/investment.ts';
+import {initialBoq} from '../app/boq-project.ts';
 import * as state from '../app/project-state.ts';
 import * as workspace from '../app/study-workspace.ts';
 
@@ -41,6 +43,7 @@ function harness(p=project()){
   const context={...state,...workspace,freshProject,prepareInputs,withConfiguration,blank,structuredClone,Date,crypto,URLSearchParams,AbortController,console,
     p,currentUI:{tab:'Supply',inputPage:2},pages:()=>[],spec:{},result:undefined,selected:{},scenario:0,validated:true,busy:false,pendingSize:false,dirty:false,ready:true,
     tab:'Supply',projectActive:true,importPurpose:'project',saved:[],savedStatus:'idle',savedError:'',
+    boqWorkbookEnabled,boqOpen:false,setBoqOpen:value=>{context.boqOpen=value;},
     revision:{current:0},latestProject:{current:p},latestResult:{current:undefined},pendingSave:{current:false},resizeGeneration:{current:0},timer:{current:null},
     worker:{current:null},tasks:{current:{}},requestGeneration:{current:0},saveGeneration:{current:0},draftQueue:{current:Promise.resolve()},
     savedRequest:{current:0},projectReturnTrail:{current:[]},projectTemplate:{current:seed},
@@ -53,7 +56,7 @@ function harness(p=project()){
   const setters={P:'p',Result:'result',Selected:'selected',Dirty:'dirty',PendingSize:'pendingSize',Confirmed:'confirmed',Validated:'validated',Busy:'busy',Err:'err',Notice:'notice',Tab:'tab',Scenario:'scenario',Offset:'offset',Problems:'problems',Logs:'logs',CalculationState:'calculationProgress',Saved:'saved',SensitivityTarget:'sensitivityTarget',SaveState:'saveState',InputPage:'inputPage',YearGroup:'yearGroup',ProfileEditorOpen:'profileEditorOpen',TablePage:'tablePage',WindowSize:'windowSize',ChartTitle:'chartTitle',Series:'series',NewProfile:'newProfile',TemplateDate:'templateDate',TemplateCount:'templateCount',PasteText:'pasteText',ProjectActive:'projectActive',ImportPurpose:'importPurpose',SavedStatus:'savedStatus',SavedError:'savedError',Spec:'spec',Ready:'ready'};
   for(const [setter,key] of Object.entries(setters))context[setter]=value=>{context[key]=typeof value==='function'?value(context[key]):value;if(key==='p')context.latestProject.current=context.p;if(key==='result')context.latestResult.current=context.result;};
   vm.createContext(context);
-  for(const name of ['task','restoreViewState','change','setting','run','cancel','resize','recalculateSelectedSizes','choosePareto','fx','pvgis','navigate','backFromProjects','openSavedProjects','openProjectFile','refreshSavedProjects','manageSavedProjects','preserveWorkingProject','openSavedProject','applyImportedProject','closeProject','saveSnapshot','importJSON','openSnapshot','newProject','startAnalysis','returnToReference','adoptSolution']){
+  for(const name of ['task','restoreViewState','change','setting','run','cancel','resize','recalculateSelectedSizes','choosePareto','fx','pvgis','navigate','openBoq','editBoq','backFromProjects','openSavedProjects','openProjectFile','refreshSavedProjects','manageSavedProjects','preserveWorkingProject','openSavedProject','applyImportedProject','closeProject','saveSnapshot','importJSON','openSnapshot','newProject','startAnalysis','returnToReference','adoptSolution']){
     const declaration=handlers.find(node=>node.name?.text===name);
     assert.ok(declaration,`Page handler ${name} exists`);
     const code=ts.transpileModule(declaration.getText(ast),{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.ESNext}}).outputText;
@@ -69,6 +72,32 @@ function harness(p=project()){
   }
   return Object.assign(context,{timers,async flushTimers(){const jobs=[...timers.values()];timers.clear();for(const job of jobs)await job();await tick();}});
 }
+
+test('opening and editing the optional workbook leaves the current page and selected design in place',async()=>{
+  const h=harness(),run=state.bindRunResult(calculated(h.p),h.p);
+  h.Result(run);h.Selected(state.selectedFromResult(run));h.Confirmed(true);
+  h.openBoq();assert.equal(h.boqOpen,false,'not enabled for this study');
+  h.editBoq(true);
+  h.PendingSize(true);h.openBoq();assert.equal(h.boqOpen,false);
+  h.PendingSize(false);
+  for(const tab of ['Project','Scenarios','Dashboard','Energy','Business Plan']){
+    h.Tab(tab);h.Notice('Existing message');h.InputPage(2);h.Offset(48);
+    h.openBoq();assert.equal(h.boqOpen,true);
+    const draft=initialBoq(h.p);draft.lines[21].rate=173.5;
+    h.editBoq(draft);h.setBoqOpen(false);
+    assert.equal(h.tab,tab);assert.equal(h.offset,48);assert.equal(h.inputPage,2);
+    assert.equal(h.notice,'Existing message');assert.equal(h.result,run);
+    assert.equal(h.confirmed,true);assert.equal(h.dirty,false);
+    assert.equal(state.resultFreshness(h.p,run,h.selected).fresh,true);
+  }
+  h.editBoq(false);assert.equal(boqWorkbookEnabled(h.p),false);
+  h.editBoq(true);
+  let saved;
+  h.library=async(action,value)=>{if(action==='save')saved=value;};
+  h.autosaveForRender(h.p,run,h.selected)();await h.flushTimers();
+  assert.equal(saved.project.boq_document.lines[21].rate,173.5);
+  assert.equal(h.p.settings.inputs_reviewed,true);
+});
 
 test('welcome loads a blank template without reopening or overwriting the dormant draft',async()=>{
   const h=harness(),stored=state.makeSnapshot(project('Dormant work')),calls=[],schema={sections:[]};
@@ -116,7 +145,7 @@ for(const entry of ['new project','saved project','JSON import'])test(`inactive 
   assert.ok(writes[0].result,'the archived copy includes its calculated results');
   assert.deepEqual(dormant,originalDraft,'opening must not mutate the source snapshot');
   assert.equal(h.p.settings.name,entry==='new project'?'':'Chosen project');
-  assert.equal(h.tab,entry==='new project'?'Project':'Overview','explicit open starts at the project overview');
+  assert.equal(h.tab,entry==='new project'?'Project guide':'Overview','only new projects start with the guide');
   if(entry!=='new project'){
     assert.equal(h.result.project.settings.name,'Chosen project');assert.equal(h.selected.Base.pv,10);
     assert.equal(h.scenario,0);assert.equal(h.inputPage,0,'restored UI indices are clamped to available data');

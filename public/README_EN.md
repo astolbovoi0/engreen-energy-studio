@@ -1,8 +1,17 @@
 # Engreen Energy Studio — calculation guide
 
+## New projects, cost estimates and Excel input
+
+After **New project**, choose **Skip guide** or **Continue to project setup**. Saved and imported projects open directly. **Model assumption** describes the calculation implied by the current inputs. Growth studies lasting more than six years can optionally estimate intermediate energy balances in **Operating rules**. Cash flows are calculated annually. Estimates limit generator output to available operating hours, excluding waiting and startup during outages.
+
+- **Preliminary component costs** uses installed unit prices. **Detailed BoQ** builds the investment from individual items. The selected method feeds the budget check and economic analysis.
+- **Optional procurement BoQ Excel** creates a separate purchasing document. Use **Back to…**, **Return to…** beside the download, or **Esc** to return to the same point in the project with your draft saved.
+- In **Load growth & users**, choose **Add demand categories**, then **Paste connected users from Excel**. Copy one row per category with the name followed by annual counts. English or Italian headers may include an **Opening** or **Anno 0** column. A repeated profile accepts a single value by default. Choose **Set connected users by year** for more columns. Review the preview before selecting **Apply pasted values**. Counts must be non-negative integers. Select the decimal separator for ambiguous numbers.
+- A genetic search with a simulation cap at or below population size may stop during initialization. Generation counts exclude initialization. **Fast search** distinguishes the simulation cap from an exhausted grid.
+
 ## Define the system before entering its inputs
 
-In Project setup choose Grid connected or Off-grid, then include Solar PV, Battery storage (BESS) and/or Diesel generator. New projects start with these three technologies unchecked; grid supply follows the connection choice. Excluded equipment does not require capacities, fuel data, efficiencies or prices. Battery selection includes its power/PCS; C-rate and independent power remain available. An enabled BAU has its own equipment selection and may include diesel even when the project does not.
+In Project setup choose Grid connected or Off-grid, then include Solar PV, Battery storage (BESS) and/or Diesel generator. New projects start with these three technologies unchecked; grid supply follows the connection choice. Excluded equipment does not require capacities, fuel data, efficiencies or prices. Project battery power equals capacity times C-rate. The BAU can use its existing PCS power. An enabled BAU has its own equipment selection and may include diesel even when the project does not.
 
 Optional details are Demand categories, Additional annual revenue, Export electricity to the grid, Distribution network and connections, Additional project costs, and Emissions assessment. With categories off, only total demand is used; no user counts or shares are invented. Additional annual payments are zero when excluded. With export off, no selling price or export limit is required and surplus is stored within the available battery limits or curtailed. With distribution off, demand is evaluated at its connection point without additional distribution losses or network costs. Additional project costs enables the detailed ADV items; selected generation and storage equipment costs remain required. Enter an explicit zero for an active item already included in another quote.
 
@@ -107,9 +116,9 @@ Diesel output is limited by continuous kW. BoQ kVA = kW / power factor. Startup 
 2. PV serves bus demand first. Surplus charges the battery, then exports within the grid export limit, then is curtailed.
 3. Remaining load follows the specified order of battery/grid/diesel when the grid is available. In a blackout the selected startup and service controls apply. There is no knowledge of the next blackout or future prices.
 4. Unserved end-user demand = remaining bus deficit / (1 + loss ratio). Non-priority demand is shed first.
-5. Charge/discharge efficiency = square root of round-trip efficiency. SOC_next = SOC_start + charge_kW × dt × efficiency − discharge_kW × dt / efficiency. Initial SOC is used once. SOC carries across every interval and economic-year boundary.
+5. Charge/discharge efficiency = square root of round-trip efficiency. SOC_next = SOC_start + charge_kW × dt × efficiency − discharge_kW × dt / efficiency. SOC carries across intervals within a year. At each new year, Continuous carries the previous state forward and Repeat initial state restores the configured starting conditions.
 
-Technical floor = battery_kWh × (1 − DoD). With grid, the protected floor is min(capacity, technical floor + reserve_kWh). During startup and diesel service it is the technical floor; before a demand-triggered start the reserve remains protected: **all** stored energy above it can be discharged. A reserve is a discharge restriction, not a promise that energy will be available; PV-only charging may not replenish it. The reserve is stored DC energy; useful AC output is reduced by discharge efficiency and the kW limit. Charge and discharge cannot occur simultaneously within one phase.
+Technical floor = battery_kWh × (1 − DoD). With grid, the protected floor is min(capacity, technical floor + reserve_kWh). During startup the technical floor applies. With a generator the reserve stays protected before a demand-triggered start and, when reserve enforcement is enabled, after startup. Without a generator the technical floor applies during outages. A reserve is a discharge restriction, not a promise that energy will be available; PV-only charging may not replenish it. The reserve is stored DC energy; useful AC output is reduced by discharge efficiency and the kW limit. Charge and discharge cannot occur simultaneously within one phase.
 
 Project BESS power always equals capacity_kWh × C-rate. Enter the C-rate in Component sizes. It stays fixed throughout each optimization, which varies battery energy capacity only. At 200 kWh and 0.5 C the BESS has 100 kW. Selected-size edits, component costs, dispatch, reserve checks and Excel formulas use the same relation. A minimum power requirement can therefore impose a minimum energy capacity at the chosen C-rate. BAU power remains a fixed physical reference and may use its own installed PCS rating. Legacy projects with independent project power retain their previous inputs in the update record and require a C-rate before recalculation. Temperature, cycle degradation and equipment catalogue constraints are outside the current model.
 
@@ -160,7 +169,7 @@ ADV corrections beyond BoQ: the initial investment occurs at year zero (not insi
 
 An individual is a vector of component capacities within the input ranges. Fixed/unselected components remain fixed; linked battery power follows C-rate. A seeded first population includes boundary combinations and random candidates. Every candidate receives the same scenario calendar. Duplicate designs are cached.
 
-For each candidate: calculate BoQ and budget validity → simulate every supplied annual profile chronologically → calculate annual financials and NPV → rank. `Max NPV` first minimizes continuity-target violation, then maximizes NPV. If no design is feasible it returns the least violation found with a warning. Violation is the sum of total and priority kWh exceeding their allowed limits; these can overlap when priority equals all load. `Max load served` minimizes total unserved kWh first, then discounted technical cost (NPC). This is a lexicographic order, not an undisclosed penalty tariff.
+For each candidate the model checks the investment and budget, simulates the sizing year and projects its operating flows over the economic horizon to rank the design. It then evaluates the selected capacities using the actual project schedule. `Max NPV` first minimizes continuity-target violation, then maximizes NPV. If no design is feasible it returns the least violation found with a warning. Violation is the sum of total and priority kWh exceeding their allowed limits; these can overlap when priority equals all load. `Max load served` minimizes total unserved kWh first, then discounted technical cost (NPC). This is a lexicographic order, not an undisclosed penalty tariff.
 
 Tournament selection chooses parents; arithmetic crossover mixes their capacities; mutation replaces a gene with a new random value; elites survive unchanged. Repeat for the specified generations. The log reports best-so-far NPV and number of unique evaluated designs, so an unchanged NPV does not mean no alternatives were tested. Population/generations trade runtime for search coverage. There is no certificate of global optimality. Use repeated seeds or an independent comparison for design assurance.
 
@@ -204,7 +213,7 @@ Average service is fully served hours divided by hours with demand. Missed perio
 
 ## Preliminary financial analysis or detailed BoQ
 
-In Project setup, leave **Prepare a detailed BoQ for CAPEX** unchecked to use **Costs & funding → Investment costs**. New projects start in this mode. Existing projects keep their original settings and prices.
+In Project setup, choose **Preliminary component costs** to use **Costs & funding → Investment costs**. New projects start in this mode. Existing projects keep their original settings and prices.
 
 Gross CAPEX equals base costs plus active items. To enter your entire estimate from scratch, set the relevant base prices to zero. A blank required price is incomplete. Select **Add cost item** and enter a description and rate in the calculation currency. Clear **Use** to exclude an item while keeping its inputs.
 

@@ -57,6 +57,8 @@ test('five-year profile uploader is gated by the growth route, not the economic 
  const source=readFileSync(new URL('../app/page.tsx',import.meta.url),'utf8');
  assert(source.includes("tab==='Project'&&<AnnualDemandPathway"));
  assert(source.includes("p.settings.growth_enabled===true&&<GrandTotalSetup"));
+ assert(source.includes("p.settings.growth_enabled===true&&<ForecastImport"));
+ assert(!source.includes('Simulation length</h2>'));
  assert(source.includes("p.settings.growth_enabled&&p.grand_total?<GrandTotalSummary"));
 });
 

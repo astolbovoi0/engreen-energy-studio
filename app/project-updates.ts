@@ -1,3 +1,4 @@
+import {sizingReferenceYear} from './simulation-pathways.ts';
 import {inactiveProjectPowerTarget} from './bau-configuration.ts';
 import {existingDefaults,EXISTING_REVISION,RETENTION_REVISION} from './existing-assets.ts';
 import {searchDefaults,SEARCH_REVISION} from './sizing-search.ts';
@@ -54,7 +55,7 @@ export function upgradeProject(original:D):{project:D;upgraded:boolean} {
  const history=[...(p.update_history||[])];
  if(original.model_revision===RETENTION_REVISION){
   history.push({id:MODEL_REVISION,date:new Date().toISOString(),pending:true,page:'Supply',reviewLabel:'Review operating rules',title:'Check your study before recalculating',message:'Your original constraints are retained. Review any enabled reserve and unserved-energy limits. New projects start with both switched off.',changes:[
-    {label:'Sizing',before:'Full project history',after:'Year 5 or last available year',page:'Project'},
+    {label:'Sizing',before:'Full project history',after:'Year '+sizingReferenceYear(p),page:'Project'},
     {label:'LCOE',before:'Cost of energy served',after:'PV and battery production cost only',page:'Supply'},
     {label:'Service target',before:s.service_enabled?'Enabled':'Off',after:s.service_enabled?'Choose average or keep the existing rule':'Off',page:'Supply'}
   ]});

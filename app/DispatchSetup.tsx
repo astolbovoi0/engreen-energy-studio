@@ -60,13 +60,13 @@ export default function DispatchSetup({project:p,busy,change}:Props){
  const blocks=estimateAvailable?estimateBlockers(p):[];
  return <>
   {estimateAvailable&&<section className="card dispatch-setup">
-   <h2>Simulation years · five-year growth only</h2>
-   <p>You selected five years of demand input in Project setup. This optional shortcut reduces the number of full operating-year dispatch simulations; it does not change the economic life or the yearly cash flows. For one annual input repeated over all economic years, select <b>One annual profile, repeated</b> in Project setup and this option disappears.</p>
-   <label className="toggle"><input id={fieldId('settings.estimate_energy')} type="checkbox" disabled={busy||(!s.estimate_energy&&!!blocks.length)} checked={active} onChange={e=>set({...s,estimate_energy:e.target.checked,pv_loss_allocation:'Year 5 shares'})}/>Estimate years 6–{life-1} from years 5 and {life}</label>
+   <h2>Energy calculation for later years</h2>
+   <p>The model calculates cash flows for all {life} years. To shorten the simulation, you can estimate the energy balance between year 5 and the final year.</p>
+   <label className="toggle"><input id={fieldId('settings.estimate_energy')} type="checkbox" disabled={busy||(!s.estimate_energy&&!!blocks.length)} checked={active} onChange={e=>set({...s,estimate_energy:e.target.checked,pv_loss_allocation:'Year 5 shares'})}/>Estimate {life===7?'year 6':'years 6–'+(life-1)} from years 5 and {life}</label>
    {s.estimate_energy?<><p>Simulate years 1–5 and {life} with the selected PV degradation. {s.pv_loss_allocation==='Year 5 shares'?'Interpolate PV output. The change in energy needed from the grid and diesel is split in proportion to their year 5 contributions. Storage, exports and curtailment are accounted for separately.':'Interpolate each flow from the simulated years.'} Prices, operating costs and cash flows are calculated for each year. Interval data exist only for simulated years.</p>
      {s.annual_state_mode!=='Repeat initial state'&&(battery||diesel)&&<p>The final year starts from the battery and generator state at the end of year 5.</p>}
      {s.growth_enabled&&Number(s.post_growth_pct)>0&&<p>Year {life} includes compounded demand growth. Between the two simulated years, the energy totals follow a straight line.</p>}
-    </>:<p>Every year is simulated in full. Estimation limits the final dispatch to six simulated years.</p>}
+    </>:<p>The model currently simulates every interval of each year.</p>}
    {s.estimate_energy&&s.pv_loss_allocation!=='Year 5 shares'&&<button disabled={busy} onClick={()=>set({...s,pv_loss_allocation:'Year 5 shares'})}>Use year 5 grid and diesel shares</button>}
    {!s.estimate_energy&&blocks.map(reason=><p key={reason}>{reason}</p>)}
   </section>}

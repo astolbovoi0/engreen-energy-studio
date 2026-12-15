@@ -20,6 +20,15 @@ Per usare il sito basta aprire questo collegamento. Il repository GitHub raccogl
 
 Le etichette dei comandi qui riportate corrispondono all'interfaccia in inglese.
 
+## Guida iniziale, costi e importazione utenti
+
+Dopo **New project**, la guida presenta le decisioni principali. **Skip guide** e **Continue to project setup** portano entrambi alla configurazione. I progetti salvati o importati si aprono direttamente. La nota **Model assumption** descrive il calcolo applicato alle scelte correnti. Per i progetti con crescita e durata superiore a sei anni, l’opzione in **Operating rules** permette di stimare i bilanci intermedi. Il calcolo dei flussi di cassa resta annuale. La stima tiene conto delle ore in cui il diesel è effettivamente disponibile, escludendo l’attesa e l’avvio durante le interruzioni.
+
+- **Preliminary component costs** usa prezzi installati per componente. **Detailed BoQ** calcola l’investimento dalle singole voci. Il metodo selezionato alimenta il budget e il piano economico.
+- **Optional procurement BoQ Excel** crea un documento di acquisto separato. Per tornare allo stesso punto del progetto usa **Back to…** in alto, **Return to…** accanto al download oppure **Esc**. La bozza resta nel progetto.
+- In **Load growth & users** attiva **Add demand categories** e apri **Paste connected users from Excel**. Copia una riga per categoria con il nome e le colonne annuali. Puoi includere le intestazioni italiane o inglesi e una colonna iniziale **Anno 0** o **Opening**. Con un profilo ripetuto basta un valore, salvo attivare **Set connected users by year**. Controlla l’anteprima e scegli **Apply pasted values**. I conteggi accettano solo interi non negativi. Se il formato è ambiguo, indica il separatore decimale.
+- Quando il limite di simulazioni è uguale o inferiore alla popolazione, la ricerca genetica può fermarsi alla popolazione iniziale. Il conteggio delle generazioni esclude l’inizializzazione. In **Fast search** il motivo di arresto distingue il limite di simulazioni dall’esaurimento della griglia.
+
 ## Pathway: un anno ripetuto oppure cinque anni di crescita
 
 La scelta iniziale in **Project setup → Which annual load data do you have?** separa i profili da fornire dalla durata economica del progetto.
@@ -109,7 +118,7 @@ L'analisi finanziaria disponibile comprende costi preliminari o BoQ, contributi,
 - In modalità continua lo stato finale dell’anno 5 è lo stato iniziale dell’ultimo anno simulato. In presenza di crescita della domanda dopo il quinto anno, la crescita composta determina l’ultimo anno e i flussi intermedi restano stime lineari. Per verificare il servizio di ogni periodo, riserva a inizio blackout di rete, profili diversi dopo il quinto anno o un cambio di dispatch successivo, scegliere la simulazione di tutti gli anni.
 - In **Operating rules → Dispatch priority** trascina le fonti o usa i pulsanti per cambiare l’ordine in rete e durante il funzionamento del diesel. Il FV serve il carico per primo. Puoi bloccare l’ordine corrente del BAU prima di cambiare il progetto e impostare un secondo ordine da un anno a scelta. Il cambio programmato riguarda solo il progetto.
 - **Warnings** confronta alternative a parità di taglie e calendario. Puoi mantenere la strategia o salvare il caso corrente e ricalcolare una variante con taglie fisse dall’anno scelto. Se hai già impostato un cambio, il confronto riguarda solo la priorità iniziale.
-- In **Project setup** attiva **Prepare a detailed BoQ for CAPEX**. In **Costs & funding → Bill of quantities** compila i prezzi per sezione e verifica il CAPEX progressivo. Un prezzo mancante resta in sospeso. Nella ricerca delle taglie i costi di anteprima si riferiscono ai limiti selezionati. Il preventivo finale usa le taglie del risultato.
+- In **Project setup** seleziona **Detailed BoQ**. In **Costs & funding → Bill of quantities** compila i prezzi per sezione e verifica il CAPEX progressivo. Un prezzo mancante resta in sospeso. Nella ricerca delle taglie i costi di anteprima si riferiscono ai limiti selezionati. Il preventivo finale usa le taglie del risultato.
 - Imposta il WACC annuo in **Financial assumptions**. Il PBP attualizzato è il primo fine anno con flusso finanziario cumulato attualizzato rispetto al BAU pari o superiore a zero, quando esiste un esborso incrementale iniziale. Il VAN economico comprende anche il valore assegnato all’energia non servita.
 
 ## O&M e sostituzioni per componente
@@ -128,7 +137,7 @@ La griglia di ricerca usa passi di taglia espliciti. L'algoritmo genetico **non 
 
 ## Comporre il CAPEX
 
-In **Project setup** lascia disattivata l’opzione **Prepare a detailed BoQ for CAPEX**. Apri **Costs & funding → Investment costs** e usa **Add cost item** per inserire ogni voce. Il **CAPEX lordo** è la somma dei costi base e delle righe attive. Per comporlo interamente da zero, imposta a zero i prezzi base. Togli la spunta a **Use** per escludere una voce conservandone i dati.
+In **Project setup** scegli **Preliminary component costs**. Apri **Costs & funding → Investment costs** e usa **Add cost item** per inserire ogni voce. Il **CAPEX lordo** è la somma dei costi base e delle righe attive. Per comporlo interamente da zero, imposta a zero i prezzi base. Togli la spunta a **Use** per escludere una voce conservandone i dati.
 
 - **Fixed** moltiplica quantità e prezzo. Per un importo unico lascia la quantità a 1.
 - **Per unit** moltiplica il prezzo per la nuova capacità del componente selezionato. Il calcolo si aggiorna per ogni taglia valutata.

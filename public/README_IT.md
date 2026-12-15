@@ -1,8 +1,17 @@
 # Engreen — istruzioni e metodologia
 
+## Guida iniziale, costi e importazione utenti
+
+Dopo **New project**, la guida presenta le decisioni principali. **Skip guide** e **Continue to project setup** portano entrambi alla configurazione. I progetti salvati o importati si aprono direttamente. La nota **Model assumption** descrive il calcolo applicato alle scelte correnti. Per i progetti con crescita e durata superiore a sei anni, l’opzione in **Operating rules** permette di stimare i bilanci intermedi. Il calcolo dei flussi di cassa resta annuale. La stima tiene conto delle ore in cui il diesel è effettivamente disponibile, escludendo l’attesa e l’avvio durante le interruzioni.
+
+- **Preliminary component costs** usa prezzi installati per componente. **Detailed BoQ** calcola l’investimento dalle singole voci. Il metodo selezionato alimenta il budget e il piano economico.
+- **Optional procurement BoQ Excel** crea un documento di acquisto separato. Per tornare allo stesso punto del progetto usa **Back to…** in alto, **Return to…** accanto al download oppure **Esc**. La bozza resta nel progetto.
+- In **Load growth & users** attiva **Add demand categories** e apri **Paste connected users from Excel**. Copia una riga per categoria con il nome e le colonne annuali. Puoi includere le intestazioni italiane o inglesi e una colonna iniziale **Anno 0** o **Opening**. Con un profilo ripetuto basta un valore, salvo attivare **Set connected users by year**. Controlla l’anteprima e scegli **Apply pasted values**. I conteggi accettano solo interi non negativi. Se il formato è ambiguo, indica il separatore decimale.
+- Quando il limite di simulazioni è uguale o inferiore alla popolazione, la ricerca genetica può fermarsi alla popolazione iniziale. Il conteggio delle generazioni esclude l’inizializzazione. In **Fast search** il motivo di arresto distingue il limite di simulazioni dall’esaurimento della griglia.
+
 ## Definire il sistema prima degli input
 
-In Project setup si sceglie Grid connected oppure Off-grid e si selezionano Solar PV, Battery storage (BESS) e Diesel generator. Nei nuovi progetti le tre tecnologie sono inizialmente non selezionate: la rete dipende dalla scelta Grid connected. Componenti esclusi non richiedono taglie, combustibile, rendimenti o prezzi. Il BESS include la propria potenza/PCS; il C-rate e la potenza indipendente restano disponibili. Il BAU, se abilitato, ha selezioni proprie e può contenere un diesel assente nel progetto.
+In Project setup si sceglie Grid connected oppure Off-grid e si selezionano Solar PV, Battery storage (BESS) e Diesel generator. Nei nuovi progetti le tre tecnologie sono inizialmente non selezionate: la rete dipende dalla scelta Grid connected. Componenti esclusi non richiedono taglie, combustibile, rendimenti o prezzi. La potenza del BESS di progetto deriva dalla capacità e dal C-rate. Il BAU può mantenere la potenza del PCS esistente. Il BAU, se abilitato, ha selezioni proprie e può contenere un diesel assente nel progetto.
 
 I dettagli opzionali sono: Demand categories, Additional annual revenue, Export electricity to the grid, Distribution network and connections, Additional project costs ed Emissions assessment. Senza categorie viene usato il solo carico totale: non si inventano utenti o quote. Senza ricavi aggiuntivi il relativo pagamento annuo è zero. Senza export non si chiedono tariffa di vendita e limite di immissione, e l'energia non esportabile viene accumulata nei limiti disponibili o tagliata. Senza rete di distribuzione il carico è valutato al punto di connessione, senza perdite o costi di distribuzione aggiuntivi. Additional project costs attiva le voci dettagliate ADV; i costi di FV, BESS e diesel selezionati restano sempre richiesti. Le voci di un componente attivo già comprese in un preventivo possono essere poste esplicitamente a zero.
 
@@ -94,7 +103,7 @@ Ogni anno economico seleziona esplicitamente un profilo tramite il suo nome. Rip
 
 La maggiorazione conservativa è fissa: carico corretto = carico fornito × (1 + margine/100), una volta per ogni anno, senza capitalizzazione.
 
-Full year richiede un anno completo, incluse eventuali ore del 29 febbraio. Per campioni più corti l'utente deve scegliere Annualize sample: energia e costi del campione sono moltiplicati per 8760/ore_campione. Questo NON ricostruisce la cronologia di un anno e non dimostra la continuità annuale. La batteria mantiene la sua energia tra i periodi effettivamente simulati e tra gli anni; non viene azzerata o ricaricata automaticamente.
+Full year richiede un anno completo, incluse eventuali ore del 29 febbraio. Per campioni più corti l'utente deve scegliere Annualize sample: energia e costi del campione sono moltiplicati per 8760/ore_campione. Questo NON ricostruisce la cronologia di un anno e non dimostra la continuità annuale. Il SOC della batteria si conserva tra intervalli dello stesso anno. Fra due anni vale la modalità selezionata in Operating rules.
 
 ## Produzione FV e fonti esterne
 
@@ -102,7 +111,7 @@ Con AC factor: produzione_kW = taglia_kWp × fattore. Con irradianza: produzione
 
 PVGIS usa l'API ufficiale JRC v5.3, una taglia di 1 kWp, silicio cristallino, impianto fisso e i parametri esplicitamente inseriti. L'uscita AC P in W viene divisa per 1000. Le perdite PVGIS sono già comprese: il PR non viene riapplicato. Si considera l'ora UTC contenente il campione, si applica l'offset locale scelto e si allinea per mese/giorno/ora, mediando le sovrapposizioni per intervalli di diversa durata. Intervalli sotto l'ora usano la media oraria, non variabilità misurata. Il 29 febbraio mancante richiede una regola esplicita; nessun riempimento nascosto. Parametri, fonte e data vengono salvati.
 
-La conversione valuta riguarda solo la presentazione della BoQ. Tasso = unità della valuta di report per una unità della valuta dei costi. Esempio puramente illustrativo: 1 USD = 0,90 EUR richiede 0,90. Data e fonte identificano la quotazione. Il comando ECB usa i cambi ufficiali rispetto all'euro e ricava il rapporto tra le due valute. Con la stessa valuta il rapporto è 1. Cambiare il nome della valuta dei costi NON converte prezzi e budget già inseriti.
+Il modello converte gli importi nella valuta di calcolo e mostra i risultati nella valuta di report. Il cambio della BoQ per gli acquisti si applica al solo documento. Tasso = unità della valuta di report per una unità della valuta dei costi. Esempio puramente illustrativo: 1 USD = 0,90 EUR richiede 0,90. Data e fonte identificano la quotazione. Il comando ECB usa i cambi ufficiali rispetto all'euro e ricava il rapporto tra le due valute. Con la stessa valuta il rapporto è 1. Cambiare il nome della valuta dei costi NON converte prezzi e budget già inseriti.
 
 ## Dispatch e batteria
 
@@ -112,11 +121,11 @@ Per ogni intervallo:
 2. FV prima al carico. Surplus alla batteria, poi esportazione entro il limite e infine curtailment.
 3. Il residuo segue l'ordine scelto tra batteria, rete e diesel quando la rete è presente. In blackout: batteria e poi diesel disponibile. Non si conosce il blackout futuro.
 4. Il deficit al bus viene riportato al carico finale dividendo per (1 + perdite). Il carico non prioritario viene interrotto per primo; il prioritario è sempre parte del totale.
-5. Energia finale = energia iniziale + carica_kW × ore × rendimento_carica − scarica_kW × ore / rendimento_scarica. Entrambi i rendimenti sono la radice quadrata del rendimento round-trip. Il SOC iniziale vale una sola volta.
+5. Energia finale = energia iniziale + carica_kW × ore × rendimento_carica − scarica_kW × ore / rendimento_scarica. Entrambi i rendimenti sono la radice quadrata del rendimento round-trip. Con Continuous lo stato finale passa all’anno successivo. Con Repeat initial state ciascun anno riparte dalle condizioni iniziali.
 
-Soglia tecnica = capacità × (1 − DoD). Con rete la soglia protetta è il minore tra capacità e soglia tecnica + riserva. In blackout si usa TUTTA l'energia sopra la soglia tecnica, non soltanto la riserva. La riserva è energia stoccata: l'energia AC utilizzabile è ridotta dal rendimento e dalla potenza. È un limite alla scarica, non una garanzia che l'energia sia stata ricaricata. La ricarica avviene solo dal FV.
+Soglia tecnica = capacità × (1 − DoD). Con rete la soglia protetta è il minore tra capacità e soglia tecnica + riserva. Durante l’avvio del diesel è disponibile l’energia sopra la soglia tecnica. Con il controllo della riserva attivo, dopo l’avvio la riserva torna protetta. La riserva è energia stoccata: l'energia AC utilizzabile è ridotta dal rendimento e dalla potenza. È un limite alla scarica, non una garanzia che l'energia sia stata ricaricata. Oltre al FV, anche il diesel può ricaricare il BESS se la relativa opzione è attiva.
 
-Con C-rate: potenza_kW = capacità_kWh × C-rate. Con Independent si sceglie la potenza separatamente. Nei risultati la potenza può essere forzata esplicitamente. Non sono modellati temperatura, degrado ciclico, transitori o compatibilità di catalogo.
+Per il BESS di progetto la potenza in kW è pari alla capacità in kWh moltiplicata per il C-rate. Il BAU può usare la potenza fisica del PCS già installato. Non sono modellati temperatura, degrado ciclico, transitori o compatibilità di catalogo.
 
 ## Rete, blackout e diesel
 
@@ -167,7 +176,7 @@ Altre correzioni ADV: investimento al tempo zero fuori dalla funzione NPV; tasso
 
 ## Algoritmo genetico
 
-Ogni candidato è una combinazione di taglie nei range. Le taglie non ottimizzate restano fisse, la potenza segue C-rate quando collegata. La prima popolazione contiene estremi e combinazioni casuali con seed ripetibile. Per ciascun candidato: BoQ e verifica budget, dispatch cronologico, Business Plan, classificazione. Si memorizzano i candidati già valutati.
+Ogni candidato è una combinazione di taglie nei range. Le taglie non ottimizzate restano fisse, la potenza segue C-rate quando collegata. La prima popolazione contiene estremi e combinazioni casuali con seed ripetibile. Il modello verifica investimento e budget, simula il singolo anno di dimensionamento e ne proietta i flussi per confrontare i candidati. La configurazione scelta viene poi valutata sul calendario di progetto. Si memorizzano i candidati già valutati.
 
 Max NPV confronta prima la violazione dei limiti di continuità, poi il maggiore NPV. Se non trova un candidato fattibile mostra il minore scostamento trovato e segnala il problema. La violazione somma kWh totali e prioritari eccedenti i rispettivi limiti; se il prioritario è tutto il carico le due misure possono sovrapporsi. Max load served minimizza prima i kWh non serviti e, a parità, il costo tecnico attualizzato NPC. Non è un costo nascosto per kWh.
 
@@ -191,12 +200,11 @@ The automatic draft includes inputs, results, selected sizes and the current sec
 
 Total and priority unserved-energy limits have independent enable checkboxes. Disabling a limit retains its entered percentage, removes that feasibility restriction, and keeps shortages and their economic costs in the results. The selected objective still applies. Existing projects retain enabled limits. Choose the cost currency in Project setup before entering any monetary annual assumptions; annual price fields show the currency and unit. Existing currency codes and amounts are retained, without automatic conversion. Grants by component are entered in Prices & funding using the existing component grant percentages. PV, BESS energy, PCS, diesel and distribution have separate gross BoQ bases; the grant on remaining costs applies to the remainder. The distribution grant is linked to distribution costs even off-grid. Grants and community funding reduce net initial investment, not gross CAPEX, O&M bases or budget consumption. The report retains these switches and percentages and includes a native Excel service-target check.
 
-## Preliminary financial analysis or detailed BoQ
+## Analisi preliminare o BoQ dettagliata
 
-Project setup has Prepare a detailed BoQ for CAPEX. New site projects start with this unchecked; existing studies retain their detailed cost method and original inputs. Preliminary component costs always calculate CAPEX, grants, NPV, LCOE, O&M, replacements, residual value and cash flows. Enter all-in installed costs per PV kWp, BESS kWh, separate PCS kW and diesel electrical kW, plus a lump sum for grid connection/distribution and optional other initial costs. Installation, taxes and logistics belong in these estimates; no detailed ADV prices, infrastructure quantities, power-factor conversion or extra item percentages are requested or added. Explicit zero is allowed; active missing costs remain errors. Separate and shared optimization budgets use these cost bases. BAU lifecycle assets use the same rate assumptions and its upfront investment is entered separately.
+In **Project setup** i nuovi progetti partono da **Preliminary component costs**. Inserisci i costi installati per kWp di FV, kWh di batteria, kW di PCS e kW elettrico di diesel. Aggiungi, quando previsti, i costi di rete e gli altri importi iniziali. Includi installazione, imposte e logistica. Inserisci zero per gli importi già compresi in altre voci. Un campo obbligatorio vuoto blocca il calcolo.
 
-Selecting Detailed BoQ restores the item prices, quantities and tax bases. Switching methods keeps both input sets but does not infer or convert one estimate from the other. Cost-method scenario assumptions are retained and inactive when the other method is chosen. The method is selected for the whole project. A preliminary Excel export contains a native Investment summary and the financial KPIs; it does not contain a computed BoQ sheet. Original detailed price inputs are retained in a hidden input sheet for reuse. Selected capacities and unit costs recalculate the native financial formulas. A detailed report retains the ADV BoQ format. Review and rerun after changing investment method or structural inputs.
-
+**Detailed BoQ** ripristina prezzi, quantità e basi imponibili. I valori dei due metodi vengono conservati separatamente. Dopo il cambio verifica i costi ed esegui nuovamente il calcolo. L’export preliminare include la sintesi degli investimenti e gli indicatori finanziari. Il report dettagliato include anche il computo delle voci ADV.
 
 ## BoQ facoltativa in due valute
 
