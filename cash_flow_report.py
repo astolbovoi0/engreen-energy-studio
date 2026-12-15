@@ -809,7 +809,7 @@ def energy_basis(schedule, annual, shares=False):
         schedule.note(method+'Only simulated years have interval data. Prices and financial assumptions apply year by year.')
 
 
-def add_cash_flow(workbook,run,*,links=None,index=1,fix=lambda f:f,category_refs=None,energy=None,investment=None):
+def add_cash_flow(workbook,run,*,links=None,index=1,fix=lambda f:f,category_refs=None,energy=None,investment=None,kpi_schedules=None):
     """Add one scenario, already converted to the display currency if needed."""
     p=run['inputs']
     s=p['settings']
@@ -846,7 +846,160 @@ def add_cash_flow(workbook,run,*,links=None,index=1,fix=lambda f:f,category_refs
             cell.font=_font('087153')
     for sheet in (main,t,d):
         sheet.finish()
+    if kpi_schedules is not None:
+        # Retain row addresses and small presentation flags only. In a long
+        # multi-scenario run, each resolved inputs object can hold a large profile.
+        r=run['result']
+        info=dict(name=run['name'],currency=s['base_currency'],
+                  has_bau=bool(run.get('bau')) and r.get('npv_basis')=='Versus BAU',
+                  has_pv=(r.get('total_sizes') or r['sizes']).get('pv',0)>0 or r['financial'].get('lcoe_net') is not None,
+                  estimated=[a.get('estimated',False) for a in r['annual']])
+        kpi_schedules.append((info,main,d))
     return main.ws
+
+
+# Keep the selector separate from the calculation model. These are presentation
+# keys; all formulas point to the existing, reporting-currency schedules.
+_KPI_LABELS = {
+    'capex': 'Gross CAPEX', 'grants': 'Grants', 'net_capex': 'Net initial investment',
+    'npv': 'Economic NPV vs BAU', 'financial_npv': 'Financial NPV vs BAU',
+    'irr': 'Economic IRR vs BAU', 'financial_irr': 'Financial IRR vs BAU',
+    'payback': 'Discounted payback vs BAU', 'lcoe': 'LCOE · PV + BESS',
+    'revenue': 'Total revenue', 'opex': 'OPEX', 'ebitda': 'EBITDA',
+    'savings': 'OPEX savings vs BAU',
+}
+_ANNUAL_KPIS = {'revenue', 'opex', 'ebitda', 'savings'}
+_BAU_KPIS = {'npv', 'financial_npv', 'irr', 'financial_irr', 'payback', 'savings'}
+
+
+def financial_kpis(run):
+    """Missing means legacy output. An explicit empty selection suppresses KPIs."""
+    keys = run.get('financial_kpis', (run.get('project') or {}).get('financial_kpis'))
+    if not isinstance(keys, list):
+        return None
+    return list(dict.fromkeys(k for k in keys if isinstance(k, str) and k in _KPI_LABELS))
+
+
+def write_financial_kpis(book, keys, schedules, maps=None):
+    """Create one cover sheet, referencing each scenario's own annual ledgers."""
+    if keys is None or not schedules:
+        return
+    sections = []
+    for index, (info, cf, detail) in enumerate(schedules):
+        active = [k for k in keys if (info['has_bau'] or k not in _BAU_KPIS)
+                  and (k != 'lcoe' or info['has_pv'])]
+        # Keep dependencies and input data intact. Only hide standalone headline
+        # metrics, never the annual cash-flow ledger or optimization diagnostics.
+        for key in ('npv', 'financial_npv', 'irr', 'financial_irr', 'payback', 'snapshot', 'difference'):
+            owner = 'npv' if key in ('snapshot', 'difference') else key
+            if key in cf.rows and owner not in active:
+                cf.ws.row_dimensions[cf.rows[key]].hidden = True
+        links = maps[index] if maps else {}
+        for key in ('irr', 'financial_irr'):
+            if links and key not in active:
+                at = links[key+'_vs_bau'].split('!')[1]
+                ws = book['Investment returns']
+                ws.row_dimensions[ws[at].row].hidden = True
+        if active:
+            sections.append((info, cf, detail, links, active))
+    if not sections:
+        return
+
+    ws = book.create_sheet('Financial KPIs', 0)
+    book.active = ws
+    for other in book.worksheets:
+        other.sheet_view.tabSelected = other is ws
+    if book.views:
+        book.views[0].firstSheet = 0
+    life = max((cf.life for _, cf, _, _, active in sections if _ANNUAL_KPIS.intersection(active)), default=0)
+    last = max(6, 3 + life)
+    _configure(ws, life, True)
+    ws.freeze_panes = 'D3'
+    ws.sheet_properties.tabColor = '08786C'
+    if len(sections)==1:
+        ws.page_setup.fitToHeight = 1
+    ws.page_setup.paperSize = ws.PAPERSIZE_A4 if life <= 6 else ws.PAPERSIZE_A3
+    for j in range(1, last+1):
+        ws.column_dimensions[col(j)].width = {1:2, 2:37, 3:15}.get(j, 21)
+
+    def label(row, column, value, *, fill=None, bold=False, fmt=None):
+        c = ws.cell(row, column, value)
+        c.font = _font('FFFFFF' if fill else '162F48', bold)
+        c.alignment = AMOUNT if fmt else (CENTER if column > 2 else LABEL)
+        c.border = ROW_BORDER
+        if fill:
+            c.fill = fill
+        if fmt:
+            c.number_format = fmt.replace('[Red]', '')
+        ws.row_dimensions[row].height = 23
+        return c
+
+    def banner(row, value, fill=BAND):
+        ws.merge_cells(start_row=row, start_column=2, end_row=row, end_column=min(last, 10))
+        c = label(row, 2, value, fill=fill, bold=True)
+        c.data_type = 's'
+        return c
+
+    banner(1, 'ENGREEN   /   Financial KPIs').font = Font(name='Calibri',size=15,bold=True,color='FFFFFF')
+    ws.row_dimensions[1].height = 30
+    banner(2, 'Selected indicators only. Full calculations remain in the supporting sheets.', None)
+    accent = PatternFill('solid', fgColor='08675E')
+    line = 4
+    for info, cf, detail, links, active in sections:
+        money = info['currency']
+        period = '1 operating year' if cf.life==1 else f'{cf.life} operating years'
+        banner(line, f"{info['name']}   ·   {period}   ·   {money}", accent)
+        ws.row_dimensions[line].height = 30
+        line += 1
+        metrics = [k for k in active if k not in _ANNUAL_KPIS]
+        annual = [k for k in active if k in _ANNUAL_KPIS]
+        if metrics:
+            for j, caption in enumerate(['Investment and returns','Unit','Value'], 2):
+                label(line, j, caption, fill=BAND, bold=True)
+            line += 1
+            for key in metrics:
+                unit, fmt = money, MONEY
+                if key == 'lcoe':
+                    ref = detail.link(('result', 'solar_lcoe'))
+                    unit, fmt = money+'/kWh', PRICE
+                elif key in ('irr','financial_irr'):
+                    ref = links.get(key+'_vs_bau') or cf.link(key)
+                    unit, fmt = '%', RATE
+                elif key == 'net_capex':
+                    ref = '-'+cf.link('net')
+                else:
+                    ref = cf.link('grant' if key=='grants' else key)
+                    if key == 'payback':
+                        unit, fmt = 'years', COUNT
+                label(line, 2, _KPI_LABELS[key])
+                label(line, 3, unit)
+                label(line, 4, '='+ref, fmt=fmt, bold=True)
+                line += 1
+        if annual:
+            label(line, 2, 'Annual operations', fill=BAND, bold=True)
+            label(line, 3, 'Unit', fill=BAND, bold=True)
+            for n in range(1, cf.life+1):
+                estimated = info['estimated'][n-1]
+                label(line, n+3, f'Year {n}'+(' · est.' if estimated else ''), fill=BAND, bold=True)
+            line += 1
+            for key in annual:
+                label(line, 2, _KPI_LABELS[key])
+                label(line, 3, money)
+                for n in range(1, cf.life+1):
+                    if key == 'revenue':
+                        ref = cf.link('sales', n)+'+'+cf.link('capacity', n)
+                    elif key == 'savings':
+                        ref = detail.link(('bau','opex'),n)+'-'+cf.link('opex',n)
+                    else:
+                        ref = cf.link(key,n)
+                    label(line,n+3,'='+ref,fmt=MONEY,bold=key=='ebitda')
+                line += 1
+        if 'irr' in active or 'financial_irr' in active:
+            banner(line,'IRR uses the saved simulation. Rerun after edits. An unavailable or ambiguous return is shown as n.a.',None)
+            ws.row_dimensions[line].height=32
+            line += 1
+        line += 1
+    ws.print_area = f'B1:{col(last)}{line-2}'
 
 
 def export_cash_flow(run):

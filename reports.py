@@ -32,6 +32,7 @@ def save_input_metadata(w,p):
     sources=json.dumps(p.get('sources',[]),default=str,ensure_ascii=True)
     w['Methodology']['A42']='Sources saved with run'
     metadata={}
+    if 'financial_kpis' in p:metadata['financial_kpis']=p['financial_kpis']
     if len(sources)<=30000:w['Methodology']['B42']=sources
     else:
         w['Methodology']['B42']=json.dumps([dict(kind='Extended source record',sheet='Import metadata')])
@@ -919,6 +920,9 @@ def export_workbook(template,result):
     if estimate>1048576:raise ValueError('The formula workbook exceeds Excel’s 1,048,576 combined-row limit. Use Download dispatch Excel (.xlsx): that dedicated export splits dispatch by economic year. For the full formula workbook, export fewer scenarios or years; the complete JSON export remains available.')
     result=currency_inputs.report_result(result)
     base=system_config.apply(copy.deepcopy(result['project']));base['settings']={**sizing_search.DEFAULTS,**existing_assets.DEFAULTS,**base['settings']};p=base;w=openpyxl.load_workbook(template);fill_inputs(w,p);R=refs();energy=w['Energy'];bp=w['Business Plan'];bq=w['BoQ'];w.calculation=CalcProperties(calcId=191029,fullCalcOnLoad=True,forceFullCalc=True)
+    selection=cash_flow_report.financial_kpis(result)
+    if selection is not None:base['financial_kpis']=selection
+    kpi_schedules=[]
     category_refs=demand.write_study(w,p,header)
     audit=None;investment_sheet=None;ipos=1
     if any(investment.preliminary({**base,**run.get('inputs',{})}) for run in result['results']):
@@ -1053,7 +1057,7 @@ def export_workbook(template,result):
         # PBP is a financial year-end crossing, not an economic ENS valuation.
         # Link to the editable Cash Flow sheet so changing annual prices or WACC
         # updates the Business Plan summary without a stale simulated snapshot.
-        flow_sheet=cash_flow_report.add_cash_flow(w,{**run,'inputs':p},links=result_maps[-1],index=si+1,fix=fix,category_refs=category_refs)
+        flow_sheet=cash_flow_report.add_cash_flow(w,{**run,'inputs':p},links=result_maps[-1],index=si+1,fix=fix,category_refs=category_refs,kpi_schedules=kpi_schedules)
         pbp_row=project_bp_start+11  # Business Plan output row 12; row 9-11 is an explanatory merged note.
         bp.cell(pbp_row,6,'Discounted PBP versus BAU [years]')
         payback_source=next((cell.row for cell in flow_sheet['B'] if cell.value=='Discounted payback vs BAU'),None)
@@ -1090,4 +1094,5 @@ def export_workbook(template,result):
     write_pareto_frontiers(w,result,result_maps)
     write_currency_assumptions(w,result)
     save_input_metadata(w,base)
+    cash_flow_report.write_financial_kpis(w,selection,kpi_schedules,result_maps)
     out=io.BytesIO();w.save(out);return out.getvalue()
