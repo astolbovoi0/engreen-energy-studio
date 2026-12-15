@@ -7,7 +7,30 @@ After **New project**, choose **Skip guide** or **Continue to project setup**. S
 - **Preliminary component costs** uses installed unit prices. **Detailed BoQ** builds the investment from individual items. The selected method feeds the budget check and economic analysis.
 - **Optional procurement BoQ Excel** creates a separate purchasing document. Use **Back to…**, **Return to…** beside the download, or **Esc** to return to the same point in the project with your draft saved.
 - In **Load growth & users**, choose **Add demand categories**, then **Paste connected users from Excel**. Copy one row per category with the name followed by annual counts. English or Italian headers may include an **Opening** or **Anno 0** column. A repeated profile accepts a single value by default. Choose **Set connected users by year** for more columns. Review the preview before selecting **Apply pasted values**. Counts must be non-negative integers. Select the decimal separator for ambiguous numbers.
-- A genetic search with a simulation cap at or below population size may stop during initialization. Generation counts exclude initialization. **Fast search** distinguishes the simulation cap from an exhausted grid.
+
+## Optimization precision and search coverage
+
+In **Optimization settings**, choose how to evaluate designs independently of the search method and cost detail.
+
+| Precision | How designs are compared |
+| --- | --- |
+| **Quick** | Project the reference year over the economic life. Recalculate the selected design on the project schedule. |
+| **Standard** | After Quick screening, compare up to 8 single-objective candidates or 24 multi-objective candidates on the project schedule. Also include the screened design with the lowest gross investment and check adjacent sizes for up to three rounds. |
+| **Detailed** | Evaluate every candidate considered by the search on the project schedule. |
+
+New projects use **Standard**. Older files without this setting retain **Quick**. Screening uses year 1 for repeated profiles or year 5 for demand growth, capped at the last available year. All levels coincide for a one-year study.
+
+To compare **every admissible size over every simulated year**, choose **Detailed** with **Complete search** and switch off intermediate-year estimates in **Operating rules** if available. Detailed respects any enabled estimates. Standard can screen an entire grid and still verify only a subset over the project life. Its final Pareto frontier uses only designs checked over the project life.
+
+If the grid exceeds the simulation cap, input validation blocks a genetic search when the cap is at or below the population size. Raise the cap or reduce the population. Generation counts exclude initialization. **Fast search** distinguishes reaching the cap from exhausting the grid.
+
+## From review to PDF
+
+- **Basic** groups populated technical inputs. **Advanced** shows them in full. Switching views preserves values. **Review & run** shows assumptions by scenario and an indicative runtime. Timing from previous calculations can refine estimates in the same browser.
+- Under **Results overview → Energy and financial checks**, inspect energy balances, cash flows and recalculated NPV for the project and any configured BAU. These checks cover arithmetic consistency. Estimated years are distinguished from simulated years.
+- **Cost of the next size** shows the extra investment for the next PV or BESS step and any shortfall against the budget. A step costing €1,900 with €1,200 remaining requires another €700.
+- In **Executive Summary**, select a year for energy flows and operating impacts. Financial indicators cover the project life. BAU comparisons and emissions depend on enabled options. Choose **Print / Save PDF** and select PDF in the browser print dialog.
+- The scenario workspace saves a local version before you start editing a scenario, add or remove scenarios, or change study mode. Consecutive edits to the same scenario share one checkpoint. Restore versions from **Open saved project**. Recalculate changed inputs before exporting results. Filenames include the project, date, time and the scenario where applicable.
 
 ## Define the system before entering its inputs
 
@@ -57,7 +80,7 @@ Configure the project on the site. Excel is optional: it records inputs, native 
 
 1. **Project:** choose Grid connected or Off-grid, economic life, interval duration, objective and optional BAU. `Use my sizes` simulates entered capacities; `Optimize sizes` searches only components marked Optimize.
 2. **Load profiles:** enter rows directly, paste a table, or import Excel/CSV. Creating blank intervals creates dates only. A missing load is never invented. A file import replaces the profile dataset; pasting or creating a new profile adds a separately named profile.
-3. **Load input pathway:** in Project setup select **One annual profile, repeated** (year 1 used for optimization, reused for the entire economic lifetime) or **Up to five years of demand growth** (years 1 and 5 supplied, 2–4 optional/interpolated, sizing on year 5). Configure customer numbers in **Load growth & users**. Economic life is independent from how many source annual profiles are supplied.
+3. **Load input pathway:** in Project setup select **One annual profile, repeated** (year 1 demand reused for the entire economic lifetime) or **Up to five years of demand growth** (years 1 and 5 supplied, 2–4 optional/interpolated, Quick and Standard screening on year 5). Configure customer numbers in **Load growth & users**. Economic life is independent from how many source annual profiles are supplied.
 4. **Supply / Components / Scenarios / BoQ:** review physical rules, fixed sizes or ranges, grants, costs, budgets and outages. New-project equipment prices are blank and must be entered explicitly. The calculation currency is the default for entered prices and budgets. Optional source currencies let equipment purchases, local revenues, operating costs and budgets use different currencies. Labels always show the currency of the entered amount; changing a label does not rewrite it.
 5. In **Review & run**, select **Check all inputs**, confirm the assumptions, then calculate. Results are not created from incomplete data.
 6. **Energy:** compare Suggested and Selected sizes. Edit any selected capacity to run a fixed-size resimulation. This updates Energy, Business Plan and BoQ together. It does not perform a new optimization. Budget and continuity failures remain visible. Accept the selected design when satisfied.
@@ -65,7 +88,7 @@ Configure the project on the site. Excel is optional: it records inputs, native 
 
 ## Input conventions
 
-Navigation groups the work into Project & goals, Demand & users, Energy system, Costs & scenarios, Advanced settings and Results. The overview links directly to the task you want to change.
+Use **Review & results** to open optimization settings and review inputs. The project overview links to each active section.
 
 In Annual assumptions, one value applies to all years by default. `Set values by year` opens individual values for that parameter only. Imported annual differences stay intact. Turning customization off explicitly applies the Year 1 value to all years.
 
@@ -161,7 +184,7 @@ Residual value = gross asset base × residual percentage, received in the final 
 
 PV + BESS LCOE = discounted direct gross PV, battery and converter costs including maintenance and replacements less residual value, divided by discounted PV generation after curtailment. Exports and battery charging are counted once at generation. The indicator is unavailable when useful solar generation is zero.
 
-Financial analysis is available without a disabled Advanced-mode placeholder; the nonfunctional Advanced card has been removed. Sizing uses year 1 for the one-profile-repeated pathway, or year 5 (the last available year for a shorter study) for the five-year-growth pathway. It repeats the reference year's operations and prices over the economic horizon. Final simulation keeps the chosen sizes and applies annual inputs. In fast mode, simulated years 5 and 20 anchor intermediate annual estimates on a 20-year study. The extra supply needed after PV losses, storage, exports and curtailment is split by year 5 grid and diesel energy shares, subject to capacity. When both shares are absent, the final year's mix is used if available.
+Final simulation keeps the chosen sizes and applies annual inputs. When intermediate-year estimation is enabled, simulated years 5 and 20 anchor intermediate annual estimates on a 20-year study. The extra supply needed after PV losses, storage, exports and curtailment is split by year 5 grid and diesel energy shares, subject to capacity. When both shares are absent, the final year's mix is used if available.
 
 ADV corrections beyond BoQ: the initial investment occurs at year zero (not inside Excel NPV); one explicit discount path replaces inconsistent fixed rates; the PV + BESS LCOE discounts direct costs and useful PV production separately; diesel fuel comes from dispatch instead of an arbitrary percentage; billing is based on the current year. The dispatch is chronological and applies battery efficiency only to battery flows.
 
@@ -169,7 +192,7 @@ ADV corrections beyond BoQ: the initial investment occurs at year zero (not insi
 
 An individual is a vector of component capacities within the input ranges. Fixed/unselected components remain fixed; linked battery power follows C-rate. A seeded first population includes boundary combinations and random candidates. Every candidate receives the same scenario calendar. Duplicate designs are cached.
 
-For each candidate the model checks the investment and budget, simulates the sizing year and projects its operating flows over the economic horizon to rank the design. It then evaluates the selected capacities using the actual project schedule. `Max NPV` first minimizes continuity-target violation, then maximizes NPV. If no design is feasible it returns the least violation found with a warning. Violation is the sum of total and priority kWh exceeding their allowed limits; these can overlap when priority equals all load. `Max load served` minimizes total unserved kWh first, then discounted technical cost (NPC). This is a lexicographic order, not an undisclosed penalty tariff.
+For each candidate the model checks investment and budget and ranks the design using the selected optimization precision. It then evaluates the selected capacities using the actual project schedule. `Max NPV` first minimizes continuity-target violation, then maximizes NPV. If no design is feasible it returns the least violation found with a warning. Violation is the sum of total and priority kWh exceeding their allowed limits; these can overlap when priority equals all load. `Max load served` minimizes total unserved kWh first, then discounted technical cost (NPC). This is a lexicographic order, not an undisclosed penalty tariff.
 
 Tournament selection chooses parents; arithmetic crossover mixes their capacities; mutation replaces a gene with a new random value; elites survive unchanged. Repeat for the specified generations. The log reports best-so-far NPV and number of unique evaluated designs, so an unchanged NPV does not mean no alternatives were tested. Population/generations trade runtime for search coverage. There is no certificate of global optimality. Use repeated seeds or an independent comparison for design assurance.
 
@@ -266,7 +289,7 @@ control with its formula, units and definitions. Max NPV and Max IRR require an 
 configured and simulated BAU. Min CO2 requires emissions assessment and stated
 emission factors.
 
-Complete search returns the non-dominated feasible frontier on the selected
+Detailed with Complete search returns the non-dominated feasible frontier on the selected
 size grid. Genetic algorithm uses NSGA-II: non-dominated rank, crowding distance,
 and selection from the combined parent and offspring population. Its frontier
 is approximate unless the entire grid has been checked. Fast search is a
@@ -306,3 +329,7 @@ The workbook separates economic years while preserving the original profile
 calendar, uses two-decimal display formats without rounding the stored values,
 and includes filters, frozen headings, blackout highlighting and landscape print
 settings. Raw CSV remains available separately for data processing.
+
+## Publishing the browser client
+
+GitHub Pages serves the `gh-pages` branch. After **Validate Engreen** succeeds on an update to `main`, **Publish Engreen Pages** builds and checks the public release. The calculation engine runs in the browser. The PVGIS and ECB services deploy separately on Sites.

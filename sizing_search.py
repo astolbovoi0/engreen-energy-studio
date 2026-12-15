@@ -3,7 +3,7 @@
 The grid is minimum + n * size_step, never above the technical maximum.
 Cost bounds use the same monotone non-negative investment calculation as results.
 """
-import itertools,json,math,random
+import heapq,itertools,json,math,random
 import pareto,irr
 from pathlib import Path
 from progress import sizes_text
@@ -22,6 +22,8 @@ def validate(p,keys):
     for k,v in DEFAULTS.items():s.setdefault(k,v)
     pareto.validate(p)
     if s['study']!='Optimize':return
+    if s.get('optimization_precision','Quick') not in ('Quick','Standard','Detailed'):
+        raise ValueError('Choose Quick, Standard or Detailed optimization precision.')
     if s['search_method'] not in ['Genetic algorithm','Fast search','Complete search']:raise ValueError('Choose Genetic algorithm, Fast search or Complete search.')
     if s['budget_policy'] not in ['Best objective','Use available budget']:raise ValueError('Choose how the budget is used.')
     if s['search_method']=='Fast search':
@@ -34,6 +36,21 @@ def validate(p,keys):
     for k in active_keys(p,keys):
         v=s[k+'_size_step']
         if isinstance(v,bool) or not isinstance(v,(int,float)) or not math.isfinite(v) or v<=0:raise ValueError(k+' size step must be positive.')
+
+def validate_ga_limit(p,keys):
+    """Call after typed input validation. The unbudgeted run uses the whole grid."""
+    s=p['settings']
+    if s['search_method']!='Genetic algorithm' or 'optimization_precision' not in s:return
+    cap=s['ga_max_evaluations']
+    if cap>s['population']:return
+    count=1
+    for key in active_keys(p,keys):
+        c=p['components'][key]
+        count*=1+math.floor((c['max']-c['min'])/s[key+'_size_step']+1e-10)
+    if count>cap:
+        raise ValueError('The initial genetic population would exhaust the simulation limit. '
+                         'Increase the limit above the population or reduce the population.')
+
 
 def plan(p,case,keys,base,cost,budget_ok):
     s=p['settings'];axes=[]
@@ -80,9 +97,9 @@ def progress_summary(result):
         'irr':result.get('irr'),'irr_status':result.get('irr_status')}
 
 
-def search(p,case,keys,base,cost,budget_ok,evaluate,log=print,seeds=None,progress=None,known=None):
+def search(p,case,keys,base,cost,budget_ok,evaluate,log=print,seeds=None,progress=None,known=None,screening=False):
     s=p['settings']
-    if pareto.enabled(s):return pareto.search(p,case,keys,base,cost,budget_ok,evaluate,log,seeds,progress,plan,COMPLETE_LIMIT,known)
+    if pareto.enabled(s):return pareto.search(p,case,keys,base,cost,budget_ok,evaluate,log,seeds,progress,plan,COMPLETE_LIMIT,known,screening)
     if progress:progress.emit('stage','Building the discrete size grid and checking affordable ranges.',phase='Preparing search')
     axes,design,info=plan(p,case,keys,base,cost,budget_ok);dims=len(axes);last=tuple(a['last'] for a in axes)
     rng=random.Random(int(s['seed'])) if s['search_method']!='Complete search' else None
@@ -255,10 +272,111 @@ def search(p,case,keys,base,cost,budget_ok,evaluate,log=print,seeds=None,progres
         elif not pop:stop_reason='No admissible population found'
     if best is None:raise ValueError('No sampled design has a valid non-negative net investment. Check grants, community contribution and size limits.')
     info.update(method=s['search_method'],evaluations=len(memo),budget_rejections=rejected,complete=complete,evaluation_limit=limit,generations_completed=last_generation,stop_reason=stop_reason,budget_policy=s['budget_policy'] if case['budget_mode']!='None' else 'Best objective',status='Targets met' if best['feasible'] else 'No design meeting every service and reserve target was found')
-    if s['objective']=='Max IRR':
-        eligible_count=sum(result['feasible'] and irr.eligible(result) for _,result in memo.values())
-        info.update(objective='Max IRR',objective_status='OK_UNIQUE' if eligible_count else 'NO_FEASIBLE_UNIQUE_IRR',
-            eligible_designs=eligible_count,undefined_objectives_count=sum(not irr.eligible(result) for _,result in memo.values()))
-        if not eligible_count:info['status']='No feasible design with a unique incremental IRR was found; the displayed design is diagnostic.'
-    if progress:progress.emit('search_complete',f'Search finished: {len(memo):,} designs evaluated. '+(stop_reason+'. ' if s['search_method']=='Genetic algorithm' else '')+('All grid combinations checked.' if complete else 'Best sampled design selected; this is not a proof of a global optimum.')+(' '+info['status'] if s['objective']=='Max IRR' and not info['eligible_designs'] else ''),phase='Search finished',objective=s['objective'],stop_reason=stop_reason,evaluations=len(memo),scanned=info['combinations'] if complete else scanned,rejected=rejected,best=progress_summary(best))
+    if s['objective']=='Max IRR':irr_status(info,[result for _,result in memo.values()])
+    if progress and not screening:progress.emit('search_complete',f'Search finished: {len(memo):,} designs evaluated. '+(stop_reason+'. ' if s['search_method']=='Genetic algorithm' else '')+('All grid combinations checked.' if complete else 'Best sampled design selected; this is not a proof of a global optimum.')+(' '+info['status'] if s['objective']=='Max IRR' and not info['eligible_designs'] else ''),phase='Search finished',objective=s['objective'],stop_reason=stop_reason,evaluations=len(memo),scanned=info['combinations'] if complete else scanned,rejected=rejected,best=progress_summary(best))
     return best['sizes'],history,info
+
+
+def irr_status(info,results):
+    eligible_count=sum(result['feasible'] and irr.eligible(result) for result in results)
+    info.update(objective='Max IRR',objective_status='OK_UNIQUE' if eligible_count else 'NO_FEASIBLE_UNIQUE_IRR',
+        eligible_designs=eligible_count,undefined_objectives_count=sum(not irr.eligible(result) for result in results))
+    if not eligible_count:info['status']='No feasible design with a unique incremental IRR was found; the displayed design is diagnostic.'
+
+
+def verify_horizon(p,case,keys,base,cost,budget_ok,info,screened,evaluate,known,seeds,progress):
+    """Re-rank a bounded shortlist and adjacent grid points with lifetime results.
+
+    The shortlist and the full evaluations have independent caches. A projected
+    objective vector is never mixed into the verified frontier. Coordinates are
+    integer step indices so neighbours cannot drift off-grid through rounding.
+    """
+    s=p['settings']
+    multi=pareto.enabled(s)
+    axes,design,_=plan(p,case,keys,base,cost,budget_ok)
+    def genome(z):
+        return tuple(round((z[axis['key']]-axis['min'])/axis['step']) for axis in axes)
+
+    if multi:
+        goals=pareto.definitions(p)
+        shortlist=pareto.shortlist(info['pareto'],24)
+        # When the screen has a small or empty front, include alternatives.
+        # A dominated / undefined vector can become valid over the project life.
+        if len(shortlist)<24:
+            def priority(result):
+                point=pareto.point(result,goals,keys)
+                return pareto.quality(point),point['_vector'],point['_tie']
+            for row in heapq.nsmallest(24,screened,key=priority):
+                if row['sizes'] not in shortlist:shortlist.append(row['sizes'])
+                if len(shortlist)==24:break
+    else:
+        shortlist=[r['sizes'] for r in heapq.nsmallest(8,screened,key=lambda r:ranking(p,r,case))]
+
+    # A profitable representative year can hide a lifetime loss. Keep the
+    # cheapest admissible screened reference even when it ranks far behind.
+    cheapest=min(screened,key=lambda r:r['boq']['gross'])['sizes']
+    if cheapest not in shortlist:shortlist.append(cheapest)
+    checked={}
+    reused=0
+    def check(g,stage):
+        nonlocal reused
+        if g in checked or any(v<0 or v>axis['last'] for v,axis in zip(g,axes)):return
+        z=design(g)
+        investment=cost(z)
+        if not budget_ok(investment,case) or investment['equity'] < -1e-7:return
+        if known(z):reused+=1
+        if progress:
+            progress.emit('candidate',f'{stage}: checking {sizes_text(z)} over {s["life"]} years.',
+                candidate_number=len(checked)+1,candidate_sizes=z,candidate_cost=investment['gross'],
+                phase='Full-horizon verification',search_stage=stage,year=0,year_total=0)
+        checked[g]=evaluate(z)
+    def leaders():
+        if not multi:
+            return [min(checked.values(),key=lambda r:ranking(p,r,case))['sizes']]
+        candidates=[pareto.point(result,goals,keys) for result in checked.values()]
+        front=pareto.frontier(candidates)
+        data=pareto.front_payload(p,candidates,front,info['complete'])
+        data.update(new_evaluations=len(checked)-reused,reused_evaluations=reused)
+        info.update(pareto=data,status=data['status'])
+        return pareto.anchors(data) or [min(candidates,key=lambda c:(pareto.quality(c),c['_tie']))['sizes']]
+
+    if progress:
+        progress.emit('stage',f'Screened {len(screened):,} designs. Comparing the shortlist and adjacent sizes on the project schedule.',
+                      phase='Full-horizon verification',best=None,pareto_count=0)
+    for z in shortlist:check(genome(z),'Shortlist')
+    # Carry over already verified designs from the paired solution at no cost.
+    # A previously selected budgeted design is still a valid alternative when
+    # removing the ceiling, even if its screening score no longer ranks highly.
+    for z in seeds or []:
+        if known(z):check(genome(z),'Paired designs')
+    initial=len(checked)
+    rounds=0
+    for step in range(1,4):
+        before=len(checked)
+        for z in leaders():
+            origin=genome(z)
+            for i in range(len(axes)):
+                for delta in (-1,1):
+                    neighbour=list(origin)
+                    neighbour[i]+=delta
+                    check(tuple(neighbour),f'Adjacent sizes · round {step}/3')
+        if len(checked)==before:break
+        rounds=step
+    info.update(full_horizon_designs=len(checked),full_horizon_reused=reused,shortlist_designs=initial,
+                neighbour_designs=len(checked)-initial,neighbour_rounds=rounds,
+                complete=len(checked)==info['combinations'] or (info['screening_complete'] and len(checked)==len(screened)))
+    selected=checked[genome(leaders()[0])]
+    info['screening_stop_reason']=info['stop_reason']
+    info['stop_reason']=('All admissible designs checked over the project life.' if info['complete']
+                         else 'Lifetime verification covered a subset of designs. Better alternatives may exist.')
+    if not multi:
+        info['status']='Targets met' if selected['feasible'] else 'No verified design met every service and reserve target'
+        if s['objective']=='Max IRR':irr_status(info,checked.values())
+    if progress:
+        coverage='All admissible grid designs checked.' if info['complete'] else 'Results cover the verified subset of designs.'
+        progress.emit('search_complete',f'{len(checked)} full-horizon designs checked. '+coverage,
+                      phase='Verification finished',search_stage='Verification finished',
+                      stop_reason=info['stop_reason'],evaluations=info['evaluations'],
+                      scanned=info['combinations'] if info['screening_complete'] else len(screened),
+                      pareto_count=len(info['pareto']['points']) if multi else 0,best=progress_summary(selected))
+    return selected

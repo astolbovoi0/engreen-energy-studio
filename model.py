@@ -8,6 +8,7 @@ SERVICE_DEFAULTS=json.loads(Path(__file__).with_name("service_options.json").rea
 DIESEL_DEFAULTS=json.loads(Path(__file__).with_name("diesel_options.json").read_text(encoding="utf-8"))
 import system_config,investment,sizing_search,existing_assets,pareto,irr,currency_inputs
 import service_levels
+import run_audit
 import lcoe
 from progress import Progress,sizes_text
 from datetime import datetime, timedelta
@@ -272,6 +273,7 @@ def validate(p):
             if n!=int(n):raise ValueError(k+' must be an integer.')
         if s['population']<4 or not pareto.enabled(s) and s['elite']>=s['population'] or s['tournament']>s['population']:raise ValueError('GA requires population >=4 and tournament <= population; single-objective search also requires elite < population.')
         numeric(s['mutation'],'Mutation',0,1)
+        sizing_search.validate_ga_limit(p,KEYS)
     return grouped,cases
 
 def validate_outage_quota(rows,s,case,profile=None):
@@ -665,7 +667,7 @@ def sizing_context(p,grouped,calendars,bau):
     year=p['years'][sizing_reference_index(p)]
     n=year['year']
     sizing={**p,'profiles':grouped[year['profile']],'years':[year]}
-    if life==1:
+    if life==1 or p['settings'].get('optimization_precision')=='Detailed':
         return sizing,None,bau
 
     # Keep financing life, CAPEX, scheduled renewals and terminal value. Hold
@@ -707,26 +709,61 @@ def _sizing_score(result):
 
 
 def optimize(p,case,grouped,calendars,bau,log=print,seeds=None,diagnostics=None,cache=None,progress=None,*,context=None):
+    # Cache only compact scores, sharing them across the two budget variants
+    # of this scenario. The two bases must never share objective values.
     cache={} if cache is None else cache
     sizing,projection,reference=context or sizing_context(p,grouped,calendars,bau)
     year=sizing['years'][0]
     n=year['year']
+    precision=p['settings'].get('optimization_precision','Quick')
+    full=precision=='Detailed' or len(p['years'])==1
+    verify=precision=='Standard' and not full
+    screened=[]
+    reused=0
+
+    def key(z,horizon):
+        return (horizon,)+tuple(z[k] for k in KEYS)
+    def score(z,horizon):
+        k=key(z,horizon)
+        if k not in cache:
+            if horizon:
+                r=evaluate(p,z,grouped,calendars,bau)
+            else:
+                if progress:progress.emit('year',f'Sizing with the demand and operating conditions of year {n}.',year=n,year_total=len(p['years']))
+                r=evaluate(sizing,z,grouped,calendars,reference,sizing_projection=projection)
+            cache[k]=_sizing_score(r)
+        return cache[k]
     def calculation(z):
-        key=tuple(z[k] for k in KEYS)
-        if key not in cache:
-            if progress:
-                progress.emit('year',f'Sizing with the demand and operating conditions of year {n}.',year=n,year_total=len(p['years']))
-            result=evaluate(sizing,z,grouped,calendars,reference,sizing_projection=projection)
-            cache[key]=_sizing_score(result)
-        elif progress:progress.emit('cached_design','Reusing the exact simulation of this design from the paired search.',year=0,year_total=0)
-        return cache[key]
-    z,history,info=sizing_search.search(sizing,case,KEYS,sizes(sizing),lambda z:boq(sizing,z),budget_ok,calculation,log,seeds,progress,known=lambda z:tuple(z[k] for k in KEYS) in cache)
-    selected=cache[tuple(z[k] for k in KEYS)]
-    info.update(sizing_method='Representative year',sizing_year=n,sizing_profile=year['profile'],
+        nonlocal reused
+        if key(z,full) in cache:
+            reused+=1
+            if progress:progress.emit('cached_design','Reusing the exact simulation of this design from the paired search.',year=0,year_total=0)
+        r=score(z,full)
+        if verify:screened.append(r)
+        return r
+
+    z,history,info=sizing_search.search(sizing,case,KEYS,sizes(sizing),lambda z:boq(sizing,z),
+        budget_ok,calculation,log,seeds,progress,known=lambda z:key(z,full) in cache,screening=verify)
+    selected=score(z,full)
+    count=info.get('evaluated_designs',info['evaluations'])
+    info.update(optimization_precision=precision,screening_complete=not full and info['complete'],
+        screening_designs=0 if full else count,full_horizon_designs=count if full else 0,
+        full_horizon_reused=reused if full else 0,neighbour_designs=0,
+        history_basis='Full horizon' if full else 'Representative year')
+    if verify:
+        info.update(screening_sizes=selected['sizes'],screening_npv=selected['npv'],
+                    screening_feasible=selected['feasible'])
+        selected=sizing_search.verify_horizon(p,case,KEYS,sizes(p),lambda z:boq(p,z),budget_ok,
+            info,screened,lambda z:score(z,True),lambda z:key(z,True) in cache,seeds,progress)
+        z=selected['sizes']
+        info['verification_changed_sizes']=z!=info['screening_sizes']
+    method='Full horizon' if full or verify else 'Representative year'
+    info.update(sizing_method=method,sizing_year=n,sizing_profile=year['profile'],
                 sizing_feasible=selected['feasible'],sizing_npv=selected['npv'],sizing_irr=selected.get('irr'),
                 sizing_currency=p['settings']['base_currency'])
     if 'pareto' in info:
-        info['pareto'].update(sizing_year=n,sizing_profile=year['profile'])
+        info['pareto'].update(sizing_year=n,sizing_profile=year['profile'],
+                            sizing_method=method,optimization_precision=precision)
     if diagnostics is not None:diagnostics.update(info)
     return z,history
 
@@ -896,7 +933,11 @@ def run(p,overrides=None,log=print,*,dispatch_limit=None):
                     for k in sizing_search.active_keys(p,KEYS):z[k]=p['components'][k]['min']
                     z['power']=z['battery']*s['c_rate']
                     info={'method':s['search_method'],'complete':True,'status':'No design within budget','error':str(error),'evaluations':0}
-                    if pareto.enabled(s):info['pareto']=pareto.payload(p,[],True,'No design within budget.',0)
+                    info.update(optimization_precision=s.get('optimization_precision','Quick'),
+                                full_horizon_designs=0,screening_designs=0,neighbour_designs=0)
+                    if pareto.enabled(s):
+                        info['pareto']=pareto.payload(p,[],True,'No design within budget.',0)
+                        info['pareto']['optimization_precision']=info['optimization_precision']
             else:z=sizes(p)
             if s['system']=='Off-grid':z['grid']=0
             method='dispatch in years 1–5 and the final year, interpolated annual energy' if len(cal)<len(p['years']) else 'the full chronological dispatch'
@@ -906,6 +947,7 @@ def run(p,overrides=None,log=print,*,dispatch_limit=None):
                             **({'dispatch_year':1 if not results else 0} if window else {}))
             result['within_budget']=budget_ok(result['boq'],calculation_case)
             result['within_reference_budget']=budget_ok(result['boq'],case)
+            result['audit']=run_audit.check(p,result,bau,case,boq)
             result['dispatch_warnings']=dispatch_comparisons(p,z,grouped,cal,bau,result,progress)
             benefit='NPV versus BAU '+f'{result["npv"]:,.2f} '+s['base_currency']+'; ' if bau else ''
             if s['objective']=='Max IRR' or pareto.enabled(s) and 'Max IRR' in s.get('pareto_objectives',[]):benefit=('IRR versus BAU '+f'{100*result["irr"]:.4f}%; ' if irr.eligible(result) else 'IRR undefined ('+result['irr_status']+'); ')+benefit

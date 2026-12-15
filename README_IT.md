@@ -7,7 +7,30 @@ Dopo **New project**, la guida presenta le decisioni principali. **Skip guide** 
 - **Preliminary component costs** usa prezzi installati per componente. **Detailed BoQ** calcola l’investimento dalle singole voci. Il metodo selezionato alimenta il budget e il piano economico.
 - **Optional procurement BoQ Excel** crea un documento di acquisto separato. Per tornare allo stesso punto del progetto usa **Back to…** in alto, **Return to…** accanto al download oppure **Esc**. La bozza resta nel progetto.
 - In **Load growth & users** attiva **Add demand categories** e apri **Paste connected users from Excel**. Copia una riga per categoria con il nome e le colonne annuali. Puoi includere le intestazioni italiane o inglesi e una colonna iniziale **Anno 0** o **Opening**. Con un profilo ripetuto basta un valore, salvo attivare **Set connected users by year**. Controlla l’anteprima e scegli **Apply pasted values**. I conteggi accettano solo interi non negativi. Se il formato è ambiguo, indica il separatore decimale.
-- Quando il limite di simulazioni è uguale o inferiore alla popolazione, la ricerca genetica può fermarsi alla popolazione iniziale. Il conteggio delle generazioni esclude l’inizializzazione. In **Fast search** il motivo di arresto distingue il limite di simulazioni dall’esaurimento della griglia.
+
+## Precisione e durata dell’ottimizzazione
+
+In **Optimization settings** scegli come valutare le taglie. La precisione è indipendente dal metodo di ricerca e dal dettaglio dei costi.
+
+| Precisione | Come vengono confrontate le configurazioni |
+| --- | --- |
+| **Quick** | Proietta le condizioni dell’anno di riferimento sulla vita economica e ricalcola la configurazione selezionata sul calendario di progetto. |
+| **Standard** | Dopo una prima selezione come in Quick, rivaluta sul calendario di progetto fino a 8 candidati per un obiettivo o 24 per più obiettivi. Include anche la soluzione esaminata con l’investimento lordo più basso e controlla le taglie adiacenti per un massimo di tre passaggi. |
+| **Detailed** | Valuta sul calendario di progetto ogni candidato esaminato dal metodo di ricerca. |
+
+I nuovi progetti partono da **Standard**. Gli studi precedenti privi di questa impostazione conservano **Quick**. L’anno di riferimento è il primo con profilo ripetuto e il quinto con crescita, o l’ultimo disponibile per studi più brevi. Con un solo anno economico i tre livelli coincidono.
+
+Per confrontare **tutte le taglie ammissibili su tutti gli anni**, scegli **Detailed** e **Complete search** e disattiva la stima degli anni intermedi in **Operating rules** se presente. Con la stima attiva, anche Detailed rispetta gli anni stimati. Con Standard una prima selezione esaustiva può comunque portare a una verifica pluriennale parziale. Il fronte Pareto finale di Standard comprende solo configurazioni rivalutate sulla durata del progetto.
+
+Se la griglia contiene più taglie del limite di simulazioni, il controllo degli input blocca una ricerca genetica con limite uguale o inferiore alla popolazione. Aumenta il limite o riduci la popolazione. Le generazioni escludono l’inizializzazione. In **Fast search** il motivo di arresto distingue il raggiungimento del limite dall’esaurimento della griglia.
+
+## Dalla revisione al PDF
+
+- **Basic** raggruppa i parametri tecnici già compilati. **Advanced** li mostra per esteso. Il passaggio conserva i valori. In **Review & run** controlla le ipotesi per scenario e la durata indicativa. Il browser può affinare la stima in base ai tempi misurati nei calcoli precedenti.
+- In **Results overview → Energy and financial checks** verifica i bilanci energetici e la ricostruzione dei flussi di cassa e del VAN, anche per il BAU se configurato. Questi controlli verificano la coerenza aritmetica. Gli anni stimati restano distinti da quelli simulati.
+- **Cost of the next size** indica quanto costa il passo successivo di FV o BESS e quanto manca per finanziarlo. Per esempio, con 1.200 € residui e un incremento da 1.900 € mancano 700 €.
+- In **Executive Summary** seleziona l’anno da mostrare per flussi energetici e impatti operativi. Gli indicatori economici coprono la vita del progetto. Il confronto con il BAU e le emissioni dipendono dalle opzioni abilitate. Usa **Print / Save PDF** e scegli il PDF nella finestra di stampa del browser.
+- Nello spazio scenari, il sito salva una versione locale prima di modificare, aggiungere o rimuovere uno scenario e prima di cambiare modalità di studio. Puoi riaprirla da **Open saved project**. Le modifiche consecutive allo stesso scenario condividono il salvataggio iniziale. Dopo modifiche agli input, ricalcola prima di esportare i risultati. I nomi dei file includono progetto, data e ora, oltre allo scenario quando applicabile.
 
 ## Definire il sistema prima degli input
 
@@ -67,13 +90,13 @@ In **Open saved project** usa **Delete** accanto a una versione oppure **Select 
 
 ## Quale percorso annuale scegliere?
 
-In **Project setup** sono disponibili due scelte indipendenti dalla vita economica: **One annual profile, repeated** utilizza un solo anno completo di carico per tutti gli anni economici e dimensiona sull'anno 1; **Up to five years of demand growth** richiede i profili degli anni 1 e 5, può interpolare gli anni 2–4 e dimensiona sull'anno 5. La stima facoltativa degli anni 6–19 compare soltanto se pertinente al percorso di crescita e viene abilitata esplicitamente.
+In **Project setup** sono disponibili due scelte indipendenti dalla vita economica: **One annual profile, repeated** utilizza un solo anno completo di carico per tutti gli anni economici e usa l’anno 1 per la prima selezione in Quick e Standard; **Up to five years of demand growth** richiede i profili degli anni 1 e 5, può interpolare gli anni 2–4 e usa l’anno 5 per la prima selezione in Quick e Standard. La stima facoltativa degli anni 6–19 compare soltanto se pertinente al percorso di crescita e viene abilitata esplicitamente.
 
 Lo stato **Repeat initial state** reimposta il SOC e il generatore solo tra anni economici, come per un anno rappresentativo ripetuto in FlexZa. **Continuous** riporta il SOC finale da un anno al successivo. Il default corrente del motore rimane Continuous: non è stato cambiato automaticamente. Nessuna delle due opzioni reinizializza il SOC fra due blackout dello stesso anno.
 
 ## Profili, anni e utenti
 
-La navigazione è divisa in Project & goals, Demand & users, Energy system, Costs & scenarios, Advanced settings e Results. La pagina iniziale collega direttamente alle varie attività.
+Apri **Review & results** per le impostazioni di ottimizzazione e la revisione. La panoramica collega direttamente alle sezioni attive.
 
 Annual assumptions richiede un solo valore per tutto l'orizzonte. Attivando Set values by year per un parametro compaiono i valori dei singoli anni. Eventuali differenze di un progetto importato vengono mantenute. Disattivare l'opzione significa applicare il valore del primo anno a tutti gli anni.
 
@@ -168,7 +191,7 @@ Valore residuo = costo lordo del componente × percentuale inserita, nell'ultimo
 
 LCOE FV + BESS = costi diretti attualizzati di FV, batteria e convertitore divisi per la produzione FV attualizzata al netto dei tagli. Si considerano investimento prima dei contributi, manutenzione e sostituzioni, detraendo il valore residuo. Esportazione e carica sono conteggiate alla produzione. La scarica non aggiunge produzione. Se il denominatore è nullo il risultato è indisponibile.
 
-L'analisi finanziaria è disponibile senza il precedente riquadro inattivo Advanced, che è stato rimosso. Nel percorso con un profilo ripetuto il dimensionamento usa l'anno 1; nel percorso con crescita fino a cinque anni usa l'anno 5, o l'ultimo disponibile per studi più brevi. Le condizioni di quell’anno si ripetono per il confronto economico. La simulazione finale mantiene le taglie fisse e usa le ipotesi di ogni anno. Per un progetto di 20 anni in modalità rapida gli anni 6–19 sono stimati fra il 5 e il 20. Rete e diesel si ripartiscono la variazione del fabbisogno residuo in base alle quote di energia dell’anno 5 e nei limiti di capacità. Se entrambe sono nulle si usa il mix finale, quando disponibile.
+La simulazione finale mantiene le taglie fisse e usa le ipotesi di ogni anno. Per un progetto di 20 anni con stima degli anni intermedi attiva, gli anni 6–19 sono stimati fra il 5 e il 20. Rete e diesel si ripartiscono la variazione del fabbisogno residuo in base alle quote di energia dell’anno 5 e nei limiti di capacità. Se entrambe sono nulle si usa il mix finale, quando disponibile.
 
 La riserva FlexZa e i vincoli ENS sono facoltativi e disattivati nei nuovi progetti. Quando il controllo tecnico della riserva è attivo, la batteria può usare l'energia protetta durante l'avvio del diesel, ma dopo l'avvio non può consumare la riserva prevista per il blackout successivo: il diesel può ripristinarla se la ricarica è abilitata. Per imporre ENS critica nulla abilita separatamente il limite sui soli carichi critici e imposta 0%. Il livello medio di servizio rapporta le ore interamente servite alle ore con domanda. I periodi sotto soglia rimangono fra gli avvisi. La soglia di avvio diesel in percentuale dei kW nominali si applica al solo avvio.
 
@@ -176,7 +199,7 @@ Altre correzioni ADV: investimento al tempo zero fuori dalla funzione NPV; tasso
 
 ## Algoritmo genetico
 
-Ogni candidato è una combinazione di taglie nei range. Le taglie non ottimizzate restano fisse, la potenza segue C-rate quando collegata. La prima popolazione contiene estremi e combinazioni casuali con seed ripetibile. Il modello verifica investimento e budget, simula il singolo anno di dimensionamento e ne proietta i flussi per confrontare i candidati. La configurazione scelta viene poi valutata sul calendario di progetto. Si memorizzano i candidati già valutati.
+Ogni candidato è una combinazione di taglie nei range. Le taglie non ottimizzate restano fisse, la potenza segue C-rate quando collegata. La prima popolazione contiene estremi e combinazioni casuali con seed ripetibile. Il modello verifica investimento e budget, poi confronta i candidati secondo la precisione selezionata. La configurazione scelta viene poi valutata sul calendario di progetto. Si memorizzano i candidati già valutati.
 
 Max NPV confronta prima la violazione dei limiti di continuità, poi il maggiore NPV. Se non trova un candidato fattibile mostra il minore scostamento trovato e segnala il problema. La violazione somma kWh totali e prioritari eccedenti i rispettivi limiti; se il prioritario è tutto il carico le due misure possono sovrapporsi. Max load served minimizza prima i kWh non serviti e, a parità, il costo tecnico attualizzato NPC. Non è un costo nascosto per kWh.
 
@@ -217,7 +240,7 @@ Apri **BoQ workbook** dal menu del progetto. La bozza si salva con il progetto. 
 
 ## Fronte Pareto e valutazione dei budget
 
-Con **Optimize → Multi-objective** scegli due o tre obiettivi. Il punto mostrato inizialmente è un compromesso rappresentativo: **non è automaticamente il massimo VAN**. Le anteprime del fronte sono punteggi della ricerca e, nel percorso di crescita, possono basarsi sull'anno 5; una volta scelta una taglia occorre una simulazione completa di energia e finanza.
+Con **Optimize → Multi-objective** scegli due o tre obiettivi. Il punto mostrato inizialmente è un compromesso rappresentativo: **non è automaticamente il massimo VAN**. Le anteprime del fronte sono punteggi della ricerca e, in Quick con crescita, possono basarsi sull’anno 5; una volta scelta una taglia occorre una simulazione completa di energia e finanza.
 
 I limiti economici non sono obblighi di investimento. **Within budget** rispetta i tetti impostati; **Without budget** mantiene la griglia, il C-rate e i limiti tecnici ma elimina il vincolo di spesa e può superare il budget originario. Nel GA il numero massimo di valutazioni può interrompere le generazioni prima del numero richiesto; non è una dimostrazione di massimo globale.
 
@@ -230,3 +253,7 @@ Fast search samples a reproducible subset, including budget-boundary, demand-sca
 Budgeted optimization calculates two results: within the entered gross-cost budget and without the spending limit. Both use the same inputs, technical bounds, size steps, blackout calendar and BAU. The constrained result is also a seed for the unrestricted search. Best objective prioritizes the selected objective after service and reserve targets; Use available budget prioritizes utilization after those targets and uses the objective to break ties. The unrestricted solution always uses the selected objective. A result that fails a service, reserve or budget constraint is explicitly flagged.
 
 Both results, selected sizes, search resolution and checks are retained in project/run JSON. Excel adds linked Budget comparison and Sizing search sheets and reuses the shared BAU. The existing project is backed up before the model upgrade; entered values including BESS efficiency are retained, and prior results require recalculation. Newly introduced size steps are 1 in the corresponding unit and must be reviewed.
+
+## Pubblicazione su GitHub Pages
+
+GitHub Pages serve il ramo `gh-pages`. Dopo un aggiornamento di `main` verificato da **Validate Engreen**, il flusso **Publish Engreen Pages** compila e controlla la versione pubblica. Il motore gira nel browser. I servizi PVGIS e BCE vengono pubblicati separatamente su Sites.
