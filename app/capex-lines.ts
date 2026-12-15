@@ -1,6 +1,7 @@
 import {newInvestmentSizes,type Bound} from './boq-guide.ts';
 import {inputCurrency,currencyIssues} from './currency-inputs.ts';
 import {distributionCostIncluded,investmentFields,preliminaryRequired} from './investment.ts';
+import {manualItems,workbookCosts} from './boq-costs.ts';
 
 type D=Record<string,any>;
 type Value=number|null;
@@ -29,6 +30,7 @@ export function capexIssues(lines:D[]=[]){
     const add=(field:string,message:string)=>issues.push({path:'capex_lines.'+i+'.'+field,label:'CAPEX item '+(i+1),message});
     if(typeof row?.enabled!=='boolean')return add('enabled','Choose whether to include this item.');
     if(!row.enabled)return;
+    if(row.include_in_budget!==undefined&&typeof row.include_in_budget!=='boolean')add('include_in_budget','Choose whether this item counts towards the budget.');
     if(typeof row.id!=='string'||!row.id.trim()||ids.has(row.id))add('id','Remove this duplicate or invalid row and add it again.');
     ids.add(row.id);
     if(typeof row.label!=='string'||!row.label.trim())add('label','Give this cost a name.');
@@ -43,6 +45,8 @@ export function capexIssues(lines:D[]=[]){
 // Preview of the current sizes. Each optimizer candidate is priced independently
 // in investment.py, with the same two passes so percentages never compound.
 export function capexPreview(p:D,bound:Bound='max'){
+  const {rows:generated,issues:linkIssues}=workbookCosts(p);
+  const full=p.boq_link==='full';
   const currency=p.settings.base_currency||'';
   const fxIssues=currencyIssues(p);
   const sizes:Record<string,Value>={...newInvestmentSizes(p,bound),grid:Number(distributionCostIncluded(p)),other:1};
@@ -52,27 +56,36 @@ export function capexPreview(p:D,bound:Bound='max'){
     const code=inputCurrency(p,'settings.'+key);
     const fx=code===currency?1:fxIssues.some(issue=>issue.path.startsWith('currency_inputs.rates.'+code+'.'))?null:amount(p.currency_inputs?.rates?.[code]?.rate);
     const quantity=sizes[component],rate=amount(p.settings[key]);
-    const cost=multiply(quantity,multiply(rate,fx));
+    const cost=full?0:multiply(quantity,multiply(rate,fx));
     totals[component]=cost;
     return {...field,code,quantity,rate,cost,required:preliminaryRequired(p,key)};
   });
   const baseTotal=sum(Object.values(totals));
-  const rows:D[]=Array.isArray(p.capex_lines)?p.capex_lines:[];
+  const sources={...totals},budgetAssets={...totals};
+  const rows:D[]=[...manualItems(p),...generated];
   const lines=rows.map(row=>{
     const size=sizes[row?.component]??null;
     const quantity=row?.basis==='fixed'&&size!==null&&size>0?amount(row.quantity):size;
     const rate=amount(row?.rate);
     const cost=row?.enabled?multiply(quantity,rate):0;
+    if(row?.boq_row!=null&&row.basis!=='percent')sources[row.boq_row]=cost;
     if(row?.enabled&&row.basis!=='percent')totals[row.component]=sum([totals[row.component],cost]);
     return {quantity,cost,rate,applicable:size!==0};
   });
   const subtotal=sum(Object.values(totals));
-  rows.forEach((row,i)=>{
+  rows.map((row,i)=>({row,i})).sort((a,b)=>(a.row.boq_row||0)-(b.row.boq_row||0)).forEach(({row,i})=>{
     if(row?.basis!=='percent')return;
     const line=lines[i];
-    line.quantity=row.component==='other'?subtotal:totals[row.component];
+    line.quantity=Array.isArray(row.boq_basis)?sum(row.boq_basis.map((id:string|number)=>Object.hasOwn(sources,id)?sources[id]:0)):
+      row.component==='other'?subtotal:totals[row.component];
     line.cost=row.enabled?multiply(line.quantity,line.rate===null?null:line.rate/100):0;
+    if(row.boq_row!=null)sources[row.boq_row]=line.cost;
+  });
+  rows.forEach((row,i)=>{
+    if(row.enabled&&row.include_in_budget!==false)budgetAssets[row.component]=sum([budgetAssets[row.component],lines[i].cost]);
   });
   const additions=sum(lines.map(row=>row.cost));
-  return {currency,base:base.filter(b=>b.required),lines,baseTotal,additions,gross:sum([baseTotal,additions])};
+  const gross=linkIssues.length?null:sum([baseTotal,additions]);
+  const budgetGross=linkIssues.length?null:sum(Object.values(budgetAssets));
+  return {currency,base:full?[]:base.filter(b=>b.required),lines,rows,baseTotal,additions,gross,budgetGross,budgetAssets,linkIssues};
 }

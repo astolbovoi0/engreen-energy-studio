@@ -6,7 +6,8 @@ import {MODEL_REVISION,upgradeProject} from './project-updates.ts';
 // Keep archived reports readable, but rerun before exporting decisions
 // made with earlier optimization rules or without the balance audit.
 const RUN_RULES_REVISION=MODEL_REVISION+'-20261215-optimization-horizon-audit';
-import {preliminary,detailedOnlySetting} from './investment.ts';
+import {preliminary,detailedOnlySetting,linkedBoq} from './investment.ts';
+import {manualItems} from './boq-costs.ts';
 import {withConfiguration} from './system-options.ts';
 
 type D = Record<string, any>;
@@ -42,7 +43,7 @@ function inputSignature(project:D,profileSignature?:string):string {
   // Exclude provenance before per-case preparation, so a large reference
   // snapshot is not cloned repeatedly just to be discarded from the signature.
   const inputs={...project};
-  for(const key of metadataKeys)delete inputs[key];
+  for(const key of metadataKeys)if(key!=='boq_document'||!linkedBoq(project))delete inputs[key];
   // Preparation changes scalar assumptions, never profile rows. Do not copy a
   // full sub-hourly calendar for the reference and again for every scenario.
   // Serialize the original values exactly once, with the same v1 envelope.
@@ -186,6 +187,7 @@ export function promoteSelectedScenario(result:D,scenarioName:string,projectName
   const next=resolveScenario(result.project,scenario);
   if(object(run.inputs)&&!enteredCurrencies)Object.assign(next,copy(run.inputs));
   if(preliminary(next)){
+    if(linkedBoq(next))next.capex_lines=manualItems(next);
     // The engine neutralizes unused detailed prices only in its calculation
     // copy. Retain the saved input set when adopting this preliminary design.
     next.boq_rates=copy(result.project.boq_rates);

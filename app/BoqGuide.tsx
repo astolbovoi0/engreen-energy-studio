@@ -30,7 +30,7 @@ export default function BoqGuide({project:p,items,change,busy,onOpen,focusPath,o
   const [all,setAll]=useState(false);
   const heading=useRef<HTMLDivElement>(null);
   const preview=boqGuide(p,items,bound);
-  const {groups,base,gross,variable,validCurrency,openPrices}=preview;
+  const {groups,base,gross,variable,validCurrency,openPrices,budget}=preview;
   const target=groups.findIndex(g=>g.lines.some(l=>'boq_rates.'+l.row===focusPath));
   const step=target>=0?target:Math.min(selected,groups.length);
   // The parent focuses a validation issue on render and immediately clears focusPath.
@@ -50,6 +50,23 @@ export default function BoqGuide({project:p,items,change,busy,onOpen,focusPath,o
   const currency=validCurrency?base:'';
   const cost=(value:number|null)=>validCurrency?amount(value):'—';
   const subtotalLabel=variable?'CAPEX preview':'Gross CAPEX';
+  const inclusion=(row:number,label:string)=>{
+    if(!budget)return null;
+    const scope=budget.editable.get(row);
+    return <td data-label="Include in budget" className="boq-inclusion">{scope?
+      <label><input type="checkbox" aria-label={'Include in budget · '+label}
+        checked={p.boq_budget?.[row]!==false} disabled={busy} onChange={event=>{
+          const flags={...p.boq_budget};
+          if(event.target.checked)delete flags[row];
+          else flags[row]=false;
+          const next:D={...p,boq_budget:flags};
+          if(!Object.keys(flags).length)delete next.boq_budget;
+          change(next);
+        }}/>
+        {budget.mode!=='Shared'&&<small>{scope}</small>}
+      </label>:<small>Outside limits</small>}
+    </td>;
+  };
   return <section className="card boq-guide" aria-label="Detailed bill of quantities">
     <div className="boq-head">
       <div>
@@ -67,6 +84,19 @@ export default function BoqGuide({project:p,items,change,busy,onOpen,focusPath,o
         <option value="max">Upper bounds</option><option value="min">Lower bounds</option>
       </select></label>
       <span>Only variable sizes use these limits. The optimizer recalculates CAPEX for each candidate.</span>
+    </div>}
+    {budget&&<div className="boq-budget">
+      {budget.activeMode&&<div className="boq-limits" aria-live="polite">
+        {budget.limits.map(({label,counted,maximum,remaining})=><div key={label}>
+          <span>{label} budget · {currency}</span>
+          <strong>{cost(counted)} of {cost(maximum)}</strong>
+          {remaining!==null&&<span className={remaining<0?'boq-over':undefined}>{remaining<0?'Over by ':'Remaining '}{cost(Math.abs(remaining))}</span>}
+        </div>)}
+        <div><span>Outside budget · {currency}</span><strong>{cost(budget.outside)}</strong><span>Included in gross CAPEX</span></div>
+      </div>}
+      {budget.hasScenarioLimits&&<p>{budget.activeMode?'The amounts above refer to the base case.':'The base case has no limit.'} Your item selections apply to all scenarios with a budget.</p>}
+      <p>Clear <b>Include in budget</b> to leave a cost out of the spending limit. It still counts towards gross CAPEX, taxes and financial results.
+        {budget.mode==='Separate'&&' Separate limits cover PV including spare modules, and BESS including the PCS. All other costs fall outside these limits.'}</p>
     </div>}
     {(preview.openQuantities>0||preview.missingFx||preview.openCharges>0)&&<div className="warning" role="status">
       {preview.openQuantities>0&&'Some quantities need a size or infrastructure input. '}
@@ -92,7 +122,7 @@ export default function BoqGuide({project:p,items,change,busy,onOpen,focusPath,o
         {id===29&&keepReference(p)&&<p>Quantities cover additions to retained equipment only.</p>}
         {lines.some(l=>l.quantity===0)&&<p>Zero quantities add no cost here. Another size, the BAU or a scenario may still need the price.</p>}
         <div className="tablewrap"><table aria-label={name+' prices'}>
-          <thead><tr><th>Item</th><th>Quantity</th><th>Unit price</th><th>Cost {currency}</th></tr></thead>
+          <thead><tr><th>Item</th><th>Quantity</th><th>Unit price</th><th>Cost {currency}</th>{budget&&<th className="boq-inclusion">Include in budget</th>}</tr></thead>
           <tbody>{lines.map(line=><tr key={line.row}>
             <td><small>{line.code}</small> {titles[line.row]||line.label}
               {titles[line.row]&&<details><summary>Specification</summary>{line.label} {line.reference}</details>}
@@ -105,15 +135,17 @@ export default function BoqGuide({project:p,items,change,busy,onOpen,focusPath,o
               <small>{line.currency}</small>
             </td>
             <td data-label={'Cost '+currency}>{cost(line.amount)}</td>
+            {inclusion(line.row,line.code+' '+(titles[line.row]||line.label))}
           </tr>)}</tbody>
         </table></div>
         {charges.length>0&&<div className="tablewrap"><table aria-label="Charges on eligible items">
-          <thead><tr><th>Charge</th><th>Eligible cost {currency}</th><th>Rate %</th><th>Cost {currency}</th></tr></thead>
+          <thead><tr><th>Charge</th><th>Eligible cost {currency}</th><th>Rate %</th><th>Cost {currency}</th>{budget&&<th className="boq-inclusion">Include in budget</th>}</tr></thead>
           <tbody>{charges.map(c=><tr key={c.row}>
             <td>{c.label}<small>{c.help}</small></td>
             <td data-label={'Eligible '+currency}>{cost(c.basis)}</td>
             <td data-label="Rate %"><input type="number" min="0" step="any" inputMode="decimal" disabled={busy} aria-label={c.label+' percent'} value={p.settings[c.key]??''} onChange={e=>update('settings',c.key,e.target.value)}/></td>
             <td data-label={'Cost '+currency}>{cost(c.amount)}</td>
+            {inclusion(c.row,c.label)}
           </tr>)}</tbody>
         </table></div>}
         <div className="boq-subtotals">

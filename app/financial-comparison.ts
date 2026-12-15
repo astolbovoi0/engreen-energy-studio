@@ -97,6 +97,8 @@ export type BudgetSummary = {
   mode: 'None' | 'Shared' | 'Separate';
   referenceOnly: boolean;
   grossInvestment: number | null;
+  countedInvestment: number | null;
+  outsideInvestment: number | null;
   limits: BudgetLimit[];
 };
 
@@ -107,21 +109,34 @@ export function budgetSummary(entry?: D): BudgetSummary {
   const source = useReference ? reference : actual;
   const mode: BudgetSummary['mode'] = ['Shared', 'Separate'].includes(source.budget_mode) ? source.budget_mode : 'None';
   const referenceOnly = mode !== 'None' && (entry?.budget_variant === 'without' || actual.budget_mode === 'None');
-  const grossInvestment = finiteNumber(entry?.result?.boq?.gross);
+  const boq = entry?.result?.boq || {};
+  const grossInvestment = finiteNumber(boq.gross);
+  // The engine compares prices in calculation currency. Scale the same
+  // numerical tolerance for an already converted results view.
+  const tolerance = 1e-7 * (finiteNumber(entry?._reporting_factor) ?? 1);
   function limit(label: string, maximum: unknown, spent: unknown): BudgetLimit {
     const cap = finiteNumber(maximum), investment = finiteNumber(spent);
-    const remaining = subtract(cap, investment);
-    return {label, limit: cap, investment, remaining, within: remaining === null ? null : remaining >= -1e-7};
+    const balance = subtract(cap, investment);
+    const remaining = balance !== null && Math.abs(balance) <= tolerance ? 0 : balance;
+    return {label, limit: cap, investment, remaining, within: remaining === null ? null : remaining >= 0};
   }
   let limits: BudgetLimit[] = [];
-  if (mode === 'Shared') limits = [limit('Total investment', source.total_budget, grossInvestment)];
+  // Older saved runs counted every applicable cost. Preserve that meaning
+  // only when the explicit budget amounts are absent, never for a zero.
+  if (mode === 'Shared') limits = [limit('Project budget', source.total_budget,
+    Object.hasOwn(boq,'budget_gross') ? boq.budget_gross : grossInvestment)];
   if (mode === 'Separate') {
-    const assets = entry?.result?.boq?.assets || {}, membership = entry?.inputs?.configuration?.components;
+    const assets = (Object.hasOwn(boq,'budget_assets') ? boq.budget_assets : boq.assets) || {};
+    const membership = entry?.inputs?.configuration?.components;
     const battery = finiteNumber(assets.battery), power = finiteNumber(assets.power);
     if (membership?.pv !== false) limits.push(limit('Solar PV', source.pv_budget, assets.pv));
     if (membership?.battery !== false) limits.push(limit('BESS + PCS', source.bess_budget, battery === null || power === null ? null : battery + power));
   }
-  return {mode, referenceOnly, grossInvestment, limits};
+  const countedInvestment = limits.length && limits.every(l => l.investment !== null)
+    ? limits.reduce((sum,l) => sum + l.investment!,0) : null;
+  const outside = subtract(grossInvestment,countedInvestment);
+  const outsideInvestment = outside !== null && Math.abs(outside) <= tolerance ? 0 : outside;
+  return {mode, referenceOnly, grossInvestment, countedInvestment, outsideInvestment, limits};
 }
 
 

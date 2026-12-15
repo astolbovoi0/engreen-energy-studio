@@ -11,7 +11,7 @@ from openpyxl.workbook.properties import CalcProperties
 from openpyxl.utils import get_column_letter as L
 from openpyxl.worksheet.datavalidation import DataValidation
 from openpyxl.worksheet.pagebreak import Break
-from model import KEYS,YEAR_KEYS,SUBTOTALS
+from model import KEYS,YEAR_KEYS,SUBTOTALS,BOQ_ASSET_ROWS
 from project_io import (schema,PROFILE_FIELDS,COMP_FIELDS,CASE_FIELDS,CAPEX_FIELDS,
                         FACTOR_COLUMNS,FACTOR_TITLE,factor_label,factor_base)
 import system_config,investment,sizing_search,existing_assets,currency_inputs
@@ -33,6 +33,11 @@ def save_input_metadata(w,p):
     w['Methodology']['A42']='Sources saved with run'
     metadata={}
     if 'financial_kpis' in p:metadata['financial_kpis']=p['financial_kpis']
+    if 'boq_budget' in p:metadata['boq_budget']=p['boq_budget']
+    # Reimport the editable lines as a priced snapshot. Relinking an old
+    # procurement draft would overwrite changes made in this workbook.
+    snapshot=p.get('boq_link',p.get('boq_snapshot'))
+    if snapshot in ('full','extras'):metadata['boq_snapshot']=snapshot
     if len(sources)<=30000:w['Methodology']['B42']=sources
     else:
         w['Methodology']['B42']=json.dumps([dict(kind='Extended source record',sheet='Import metadata')])
@@ -59,22 +64,28 @@ def write_capex_inputs(w,p):
     lines=p.get('capex_lines')
     if not lines:return
     ws=w.create_sheet('CAPEX lines')
-    ws['A1']='Engreen CAPEX lines v1'
+    ws['A1']='Engreen CAPEX lines v2'
     ws['A1'].font=Font(bold=True,color='163B58',size=14)
-    ws.merge_cells('A1:G1')
-    ws['A2']=('Green cells update preliminary costs in all scenarios. Fixed charges use the quantity entered here. Unit charges use new capacity. '
-              'Enter 5 for 5%. Percentages apply before any percentage charges, across the project for “other” or within the selected component. '
-              'Change the line structure, order or enabled status in Engreen and rerun. Detailed BoQ and BAU exclude these lines.')
-    ws.merge_cells('A2:G3')
+    ws.merge_cells('A1:J1')
+    ws['A2']=('Green cells update all scenarios. Unit prices follow new capacity. Enter 5 for 5%. '
+              'Choose No under Include in budget to keep the cost in gross CAPEX and cash flows but exclude it from the spending limit. '
+              'Separate limits cover only PV and BESS + PCS. Change the structure or enabled status in Engreen and rerun. '
+              +('BoQ rows reimport as editable prices, independent of the original workbook. Percentage bases use the references in column J.'
+                if any(line.get('boq_row') for line in lines) else 'Manual percentages use the subtotal before percentage charges.'))
+    ws.merge_cells('A2:J3')
     ws['A2'].alignment=Alignment(wrap_text=True,vertical='center')
-    ws.row_dimensions[2].height=40
-    header(ws,4,['Description','Component','Basis','Fixed quantity',f'Rate ({p["settings"]["base_currency"]} or %)','Enabled','Reference'])
-    for col,width in zip('ABCDEFG',[44,17,16,18,21,13,29]):ws.column_dimensions[col].width=width
+    ws.row_dimensions[2].height=48
+    header(ws,4,['Description','Component','Basis','Fixed quantity',f'Rate ({p["settings"]["base_currency"]} or %)','Enabled','Reference','Include in budget','BoQ row','BoQ percentage base'])
+    for col,width in zip('ABCDEFGHIJ',[44,17,16,18,21,13,29,20,13,28]):ws.column_dimensions[col].width=width
     for i,line in enumerate(lines,5):
         for j,field in enumerate(CAPEX_FIELDS,1):
             value=line.get(field)
+            if field=='include_in_budget':
+                value=('Yes' if value else 'No') if value is not None else 'Yes (default)'
+            if field=='boq_basis' and value is not None:value=json.dumps(value,separators=(',',':'))
             cell=ws.cell(i,j,value)
             if isinstance(value,str):cell.data_type='s'
+            if field=='include_in_budget' and line.get('enabled'):cell.fill=PatternFill('solid',fgColor=GREEN)
             if field in ('quantity','rate'):
                 cell.number_format=';;;' if field=='quantity' and line.get('basis')!='fixed' else '#,##0.00####'
                 if line.get('enabled') and (field=='rate' or line.get('basis')=='fixed'):
@@ -86,6 +97,11 @@ def write_capex_inputs(w,p):
     nonnegative.error='Enter a non-negative quantity or rate.'
     ws.add_data_validation(nonnegative)
     nonnegative.add(f'D5:E{ws.max_row}')
+    include=DataValidation(type='list',formula1='"Yes,No,Yes (default)"',allow_blank=False)
+    include.showErrorMessage=True
+    include.error='Choose Yes or No.'
+    ws.add_data_validation(include)
+    include.add(f'H5:H{ws.max_row}')
     ws.freeze_panes='B5'
     ws.sheet_view.showGridLines=False
     ws.sheet_properties.pageSetUpPr.fitToPage=True
@@ -354,7 +370,22 @@ def write_boq(ws,start,p,size_refs,R,*,rates=None):
     for r,k in [(87,'logistics'),(88,'duties'),(89,'vat'),(90,'epc')]:ws.cell(at(r),3,k.title());ws.cell(at(r),5,f'={R[k]}/100');ws.cell(at(r),6,'='+'+'.join(C('G',x) for x in bases[r]));ws.cell(at(r),7,f'={C("E",r)}*{C("F",r)}');ws.cell(at(r),8,f'={C("G",r)}*{R["fx_rate"]}')
     ws.cell(at(93),3,'TOTAL');ws.cell(at(93),7,'='+'+'.join(C('G',x) for x in SUBTOTALS));ws.cell(at(93),8,f'={C("G",93)}*{R["fx_rate"]}')
     format_boq(ws,start,p,R)
-    return dict(gross=cost(93),assets={'pv':'+'.join(cost(x) for x in [21,22,23,75]),'battery':cost(24)+'+'+cost(25),'power':cost(30),'diesel':cost(28),'grid':'+'.join(cost(x) for x in [46,60,70])},cost=cost)
+    assets={'pv':'+'.join(cost(x) for x in [21,22,23,75]),'battery':cost(24)+'+'+cost(25),'power':cost(30),'diesel':cost(28),'grid':'+'.join(cost(x) for x in [46,60,70])}
+    flags=p.get('boq_budget',{})
+    if not flags:return dict(gross=cost(93),assets=assets,cost=cost)
+    # These amounts are derived from priced lines, including taxes on their
+    # original bases. A budget choice must never change the price itself.
+    ws.column_dimensions['I'].width=22
+    ws.cell(at(8),9,'Budget basis ('+p['settings']['base_currency']+')')._style=copy.copy(ws.cell(at(8),7)._style)
+    ws.merge_cells(start_row=at(8),end_row=at(9),start_column=9,end_column=9)
+    for parts in SUBTOTALS.values():
+        for r in parts:
+            included=flags.get(str(r),True)
+            cell=ws.cell(at(r),9,'='+C('G',r) if included else 0)
+            cell.number_format='#,##0.00' if included else '"Excluded"'
+    ws.cell(at(93),9,f'=SUM(I{at(15)}:I{at(90)})')._style=copy.copy(ws.cell(at(93),7)._style)
+    return dict(gross=cost(93),assets=assets,cost=cost,budget_gross=f"'BoQ'!I{at(93)}",
+                budget_assets={k:'+'.join(f"'BoQ'!I{at(x)}" for x in parts) for k,parts in BOQ_ASSET_ROWS.items()})
 
 def write_capex_detail(ws,top,lines,base_cells):
     """Price each enabled line and link the gross component amounts to the summary.
@@ -364,12 +395,18 @@ def write_capex_detail(ws,top,lines,base_cells):
     """
     names={'pv':'PV','battery':'Battery','power':'PCS','diesel':'Diesel','grid':'Grid','other':'Project'}
     total=top+len(base_cells)+1
-    header(ws,top,['','Scope','Base cost','Fixed + unit','Before %','% charges','Gross CAPEX'])
-    header(ws,total+2,['','Scope','Additional cost','Basis','Qty or % base','Rate or %','Amount'])
+    header(ws,top,['','Scope','Base cost','Fixed + unit','Before %','% charges','Gross CAPEX','Budget basis'])
+    header(ws,total+2,['','Scope','Additional cost','Basis','Qty or % base','Rate or %','Amount','Budget basis'])
     detail=total+3
+    # Workbook bases refer to original component prices and named BoQ rows.
+    # Resolve addresses after grouping rows by component, in any display order.
+    sources={}
+    linked_charges=[]
     for row,(key,(quantity,price,gross)) in enumerate(base_cells.items(),top+1):
         ws[f'B{row}']=names[key]
         ws[f'C{row}']=f'={quantity}*{price}'
+        sources[key]=f'C{row}'
+        first_item=detail
         ws[f'E{row}']=f'=C{row}+D{row}'
         ws[f'G{row}']=f'=E{row}+F{row}'
         ws[gross]=f'=G{row}'
@@ -382,8 +419,11 @@ def write_capex_detail(ws,top,lines,base_cells):
                 effective=quantity
                 if basis=='fixed':
                     effective=f"IF({quantity}>0,'CAPEX lines'!D{source},0)"
+                elif 'boq_basis' in line:
+                    linked_charges.append((detail,line['boq_basis']))
                 elif percent:
                     effective=f'E{total if key=="other" else row}'
+                if 'boq_row' in line:sources[line['boq_row']]=f'G{detail}'
                 ws[f'B{detail}']=names[key]
                 ws[f'C{detail}']=f"='CAPEX lines'!A{source}"
                 ws[f'C{detail}'].alignment=Alignment(wrap_text=True,vertical='center')
@@ -391,26 +431,62 @@ def write_capex_detail(ws,top,lines,base_cells):
                 ws[f'E{detail}']='='+effective
                 ws[f'F{detail}']=f"='CAPEX lines'!E{source}"
                 ws[f'G{detail}']=f'=E{detail}*F{detail}'+('/100' if percent else '')
+                ws[f'H{detail}']=f'''=IF('CAPEX lines'!H{source}="No",0,G{detail})'''
                 ws.row_dimensions[detail].height=32
                 detail+=1
             ws[f'{column}{row}']=f'=SUM(G{first}:G{detail-1})' if detail>first else 0
+        ws[f'H{row}']=f'=C{row}'+(f'+SUM(H{first_item}:H{detail-1})' if detail>first_item else '')
+    for row,parts in linked_charges:
+        ws[f'E{row}']='='+('+'.join(sources[k] for k in parts if k in sources) or '0')
     ws[f'B{total}']='Total'
-    for column in 'CDEFG':
+    for column in 'CDEFGH':
         ws[f'{column}{total}']=f'=SUM({column}{top+1}:{column}{total-1})'
-    for cell in ws[total][1:7]:
+    for cell in ws[total][1:8]:
         cell.font=Font(bold=True)
         cell.fill=PatternFill('solid',fgColor=BLUE)
-    for row in ws.iter_rows(min_row=top+1,max_row=detail-1,min_col=3,max_col=7):
+    for row in ws.iter_rows(min_row=top+1,max_row=detail-1,min_col=3,max_col=8):
         for cell in row:
             if cell.data_type=='f' and (cell.column!=3 or cell.row<=total):
                 cell.number_format='#,##0.00####'
     return detail
 
 
+def capex_budget_refs(ws,top,base_cells):
+    def ref(row):return f"'{ws.title}'!H{row}"
+    return dict(budget_gross=ref(top+len(base_cells)+1),
+                budget_assets={key:ref(i) for i,key in enumerate(base_cells,top+1) if key!='other'})
+
+
+def budget_limits(costs,case):
+    """Excel expressions for the same scopes as investment.budget_amount."""
+    assets=costs.get('budget_assets',costs['assets'])
+    if case['budget_mode']=='Shared':
+        return [('Project',costs.get('budget_gross',costs['gross']),case['total_budget'])]
+    if case['budget_mode']=='Separate':
+        return [('PV',assets['pv'],case['pv_budget']),
+                ('BESS + PCS',assets['battery']+'+'+assets['power'],case['bess_budget'])]
+    return []
+
+
+def budget_test(limits):
+    tests=[f'({spent})<={limit}+1E-7' for _,spent,limit in limits]
+    return tests[0] if len(tests)==1 else 'AND('+','.join(tests)+')'
+
+
+def budget_sum(limits):
+    return '+'.join(spent for _,spent,_ in limits)
+
+
+def cost_method_label(p,default):
+    if not investment.preliminary(p):return default
+    mode=p.get('boq_link') or p.get('boq_snapshot')
+    return {'full':'Full BoQ · unit prices','extras':'Component prices + BoQ extras'}.get(mode,default)
+
+
 def write_preliminary_investment(ws,start,p,size_refs,R,baseline=False):
     """Compact native Excel investment base without fabricated BoQ quantities."""
     s=p['settings'];at=lambda n:start+n-1;ref=lambda c,n:f"'Investment'!{c}{at(n)}"
-    ws.cell(at(1),1,'Preliminary installed costs — '+('BAU asset basis' if baseline else 'project'))
+    ws.cell(at(1),1,cost_method_label(p,'Preliminary installed costs')+' — '+('BAU asset basis' if baseline else 'project'))
     ws.cell(at(2),1,'Complete component estimates. No detailed BoQ prepared. Prices include applicable installation and taxes; avoid double counting. BAU upfront CAPEX is entered separately.')
     ws.merge_cells(start_row=at(2),start_column=1,end_row=at(3),end_column=8);ws.cell(at(2),1).alignment=Alignment(wrap_text=True);ws.row_dimensions[at(2)].height=32
     header(ws,at(4),['Component / cost','Unit','Quantity','Installed unit cost',f'Gross cost ({s["base_currency"]})','Grant %',f'Grant ({s["base_currency"]})',f'Gross cost ({s["display_currency"]})'])
@@ -433,13 +509,20 @@ def write_preliminary_investment(ws,start,p,size_refs,R,baseline=False):
         for cell in row:
             if cell.data_type=='f':cell.number_format='#,##0.00;[Red](#,##0.00);0.00'
     height=23
-    if not baseline and any(line['enabled'] for line in p.get('capex_lines',[])):
+    budget={}
+    active={line['id'] for line in investment.applicable_lines(p,baseline) if line['enabled']}
+    if active:
         ws.cell(at(2),1).value=('Gross cost includes additional charges listed below. Edit rates and fixed quantities on CAPEX lines. '
                                 'Only new equipment is priced. Avoid including the same costs in the base rates.')
         ws.cell(at(4),4).value='Base unit cost'
         ws.column_dimensions['C'].width=32
-        height=write_capex_detail(ws,at(20),p['capex_lines'],base_cells)-start+3
-    return dict(gross=ref('E',12),assets=assets,height=height,cost=lambda logical_row:logical.get(logical_row,'0'))
+        if baseline:
+            ws.cell(at(2),1).value='Existing equipment uses linked BoQ prices for lifecycle costs. BAU upfront CAPEX is entered separately.'
+        # Preserve source row positions on CAPEX lines even when valuing BAU.
+        lines=[line if line.get('id') in active else {**line,'enabled':False} for line in p['capex_lines']]
+        height=write_capex_detail(ws,at(20),lines,base_cells)-start+3
+        budget=capex_budget_refs(ws,at(20),base_cells)
+    return dict(gross=ref('E',12),assets=assets,height=height,cost=lambda logical_row:logical.get(logical_row,'0'),**budget)
 
 
 
@@ -709,7 +792,7 @@ def business_plan(ws,start,p,size_refs,R,br,yranges,baseline=False,bau_npv=None,
     chart=LineChart();chart.title='Cumulative cash flow';chart.add_data(Reference(ws,min_col=4,max_col=s['life']+4,min_row=at(68),max_row=at(69)),from_rows=True);chart.set_categories(Reference(ws,min_col=4,max_col=s['life']+4,min_row=at(35),max_row=at(35)));chart.width=23;chart.height=10;ws.add_chart(chart,f'J{at(13)}')
     return f"'Business Plan'!H{at(6)}"
 
-def write_search_comparison(w,result,maps):
+def write_search_comparison(w,result,maps,budgets):
     mapping={m['name']:m for m in maps}
     pairs=[(a,next((b for b in result['results'] if b.get('budget_variant')=='without' and b.get('source_scenario')==a.get('source_scenario')),None)) for a in result['results'] if a.get('budget_variant')=='within']
     if pairs:
@@ -719,7 +802,7 @@ def write_search_comparison(w,result,maps):
         for a,b in pairs:
             if not b:continue
             ws.cell(row,1,'Budget comparison - '+a['source_scenario']);row+=1
-            ws.cell(row,1,'Same objective, data, blackout calendar, grants, technical limits and size steps. Budgets use gross investment.');ws.merge_cells(start_row=row,start_column=1,end_row=row,end_column=4);ws.cell(row,1).alignment=Alignment(wrap_text=True);ws.row_dimensions[row].height=36;row+=1
+            ws.cell(row,1,'Budget checks count selected costs before funding. All active costs remain in gross CAPEX and financial results. Negative balances indicate overspending.');ws.merge_cells(start_row=row,start_column=1,end_row=row,end_column=4);ws.cell(row,1).alignment=Alignment(wrap_text=True);ws.row_dimensions[row].height=36;row+=1
             header(ws,row,['Indicator','Within budget' if a['result']['within_budget'] else 'No solution within budget','Without budget limit','Difference without - within']);row+=1
             am,bm=mapping[a['name']],mapping[b['name']]
             def total(m,col):return f"SUM(Energy!{col}{m['annual_first']}:{col}{m['annual_last']})"
@@ -727,6 +810,12 @@ def write_search_comparison(w,result,maps):
             for key,label in [('pv','PV kWp'),('battery','BESS kWh'),('power','PCS kW'),('diesel','Diesel kW'),('grid','Grid limit kW')]:
                 for refkey,prefix in [('total_size_refs',''),('new_size_refs','New capacity - '),('retained_size_refs','Reference retained - ')]:metrics.append((prefix+label,am[refkey][key],bm[refkey][key]))
             for key,label in [('boq_gross','Gross investment'),('grants','Grants'),('net_investment','Net initial investment'),('objective_npv','NPV - Versus BAU'),('lcoe_gross','LCOE · PV + BESS')]:metrics.append((label,am[key],bm[key]))
+            left,right=budgets[a['name']],budgets[b['name']]
+            for (scope,x,limit),(_,y,_) in zip(left,right):
+                metrics.append((scope+' · counted against budget',x,y))
+                metrics.append((scope+' · budget remaining',f'{limit}-({x})',f'{limit}-({y})'))
+            metrics.append(('Outside the budget',am['boq_gross']+'-('+budget_sum(left)+')',
+                            bm['boq_gross']+'-('+budget_sum(right)+')'))
             metrics += [('Load served %',f'100*{total(am,"C")}/{total(am,"B")}',f'100*{total(bm,"C")}/{total(bm,"B")}'),('Unserved kWh - horizon',total(am,'D'),total(bm,'D')),('Grid purchases kWh - horizon',total(am,'L'),total(bm,'L')),('Diesel generation kWh - horizon',total(am,'M'),total(bm,'M'))]
             for label,x,y in metrics:
                 ws.cell(row,1,label);ws.cell(row,2,'='+x);ws.cell(row,3,'='+y)
@@ -742,9 +831,8 @@ def write_search_comparison(w,result,maps):
                 settings=run['inputs']['settings'];capacity=m.get('total_size_refs',{}).get('battery',f"Energy!C{m['size_row']+1}")
                 ws.cell(row,col,f'=IF({capacity}*{m["dod_ref"]}+1E-6>={m["reserve_ref"]},"Reserve capacity met","RESERVE CAPACITY UNMET")' if settings['system']!='Off-grid' and system_config.selected(run['inputs'],'battery') else 'Not applied')
             row+=1;ws.cell(row,1,'Original budget check')
-            case=a['budget_reference']
-            for col,m in [(2,am),(3,bm)]:
-                test=f'{m["boq_gross"]}<={case["total_budget"]}+1E-7' if case['budget_mode']=='Shared' else f'AND(({m["assets"]["pv"]})<={case["pv_budget"]}+1E-7,({m["assets"]["battery"]})+({m["assets"]["power"]})<={case["bess_budget"]}+1E-7)'
+            for col,limits in [(2,left),(3,right)]:
+                test=budget_test(limits)
                 ws.cell(row,col,f'=IF({test},"Within original budget","Exceeds original budget")')
             row+=1
             for label,key in [('Search method','method'),('Search status','status'),('Designs simulated','evaluations'),('All grid combinations checked','complete')]:
@@ -944,7 +1032,7 @@ def export_workbook(template,result):
     bq.oddFooter.left.text='Engreen';bq.oddFooter.right.text='Page &P of &N'
     energy['A1']='Engreen | Energy results';energy.merge_cells('A2:M3');energy['A2']='Optional Excel report. Edit green Selected size cells to recalculate energy, finances and the selected investment estimate. PCS power follows battery capacity and the fixed C-rate. Suggested sizes remain unchanged. Structural changes and a new optimization must be run on the site.';energy['A2'].alignment=Alignment(wrap_text=True)
     overview_height=max(100,len(p['years'])+80)
-    epos=overview_height*len(result['results'])+20;bpos=1;fpos=1;result_maps=[];bau_refs={};bau_assets={}
+    epos=overview_height*len(result['results'])+20;bpos=1;fpos=1;result_maps=[];bau_refs={};bau_assets={};budgets={}
     for si,run in enumerate(result['results']):
         p={**copy.deepcopy(base),**copy.deepcopy(run.get('inputs',{}))};R=refs();fix=lambda f:f
         if audit is not None:R,fix=scenario_input_refs(audit,p,run['name'])
@@ -986,9 +1074,24 @@ def export_workbook(template,result):
             ipos+=br['height']
         else:
             bq.cell(bpos,2,'Engreen | BoQ — '+run['name']);bq.cell(bpos+1,3,'Reference: ADV item and tax bases; approved container and spare-meter corrections. Rates require project validation.');br=write_boq(bq,bpos,p,new_refs,R);bpos+=100
-        case=run['case'];mode=case['budget_mode'];energy.cell(top+10,1,'Budget check')
-        check='TRUE' if mode=='None' else f'AND(({br["assets"]["pv"]})<={case["pv_budget"]},({br["assets"]["battery"]})+({br["assets"]["power"]})<={case["bess_budget"]})' if mode=='Separate' else f'{br["gross"]}<={case["total_budget"]}'
-        energy.cell(top+10,2,f'=IF({check},"Within budget","EXCEEDS BUDGET")')
+        limits=budget_limits(br,run.get('budget_reference') or run['case'])
+        budgets[run['name']]=limits
+        energy.cell(top+10,1,'Budget check')
+        if run['case']['budget_mode']=='None':
+            energy.cell(top+10,2,'No budget applied')
+        else:
+            energy.cell(top+10,2,f'=IF({budget_test(limits)},"Within budget","EXCEEDS BUDGET")')
+        if limits:
+            for i,(scope,spent,limit) in enumerate(limits):
+                n=top+10+i
+                energy.cell(n,4,scope+' budget')
+                energy.cell(n,5,limit)
+                energy.cell(n,6,'Counted')
+                energy.cell(n,7,'='+spent)
+                energy.cell(n,8,'Remaining')
+                energy.cell(n,9,f'=E{n}-G{n}')
+            energy.cell(top+10,10,'Outside budget')
+            energy.cell(top+10,11,'='+br['gross']+'-('+budget_sum(limits)+')')
         ranges=dispatch_formulas(energy,epos,run['result']['dispatch'],p,total_refs,R,retained_refs=kept_refs);first=epos;epos+=len(run['result']['dispatch'])+4
         # Service limits remain editable and independently optional in native Excel.
         sums=lambda col:'+'.join(f'SUM({col}{a}:{col}{b})*{R["step"]}*I{a}' for a,b in ranges.values())
@@ -1077,7 +1180,7 @@ def export_workbook(template,result):
                     if not c.font.bold:c.font=Font(name='Calibri',size=11,color='000000')
                     if ws!=bq and (c.data_type=='f' or isinstance(c.value,(int,float))):c.number_format='#,##0.00;[Red](#,##0.00);0.00'
         ws.sheet_properties.pageSetUpPr.fitToPage=True
-    if bpos>1:bq.print_area=f'B1:H{bpos-8}'
+    if bpos>1:bq.print_area=f'B1:{"I" if bq.max_column>=9 else "H"}{bpos-8}'
     else:
         del w['BoQ']
         w['BoQ rates'].sheet_state='hidden'
@@ -1087,10 +1190,10 @@ def export_workbook(template,result):
     write_investment_returns(w,result,result_maps)
     w['Methodology']['A40']='Output map (for rerun and verification)';w['Methodology']['B40']=json.dumps(result_maps)
     w['Methodology']['A45']='Calculation model revision';w['Methodology']['B45']='2026-12-10-PV-BESS'
-    w['Methodology']['A47']='Investment method';w['Methodology']['B47']=base['settings'].get('investment_mode','Detailed BoQ')
+    w['Methodology']['A47']='Investment method';w['Methodology']['B47']=cost_method_label(base,base['settings'].get('investment_mode','Detailed BoQ'))
     w['Methodology']['A44']='Diesel startup and BESS controls'
     w['Methodology']['B44']='Exact sequential startup and service phases within each input row. Powers are interval averages. Total diesel includes BESS recharge; PV balance uses PV charge only. Startup and recharge details and both phase SOC balances are in Energy columns AS:CS. Power is constant inside each input interval. Priority-only startup disconnects non-priority demand; this remains unserved energy.'
-    write_search_comparison(w,result,result_maps)
+    write_search_comparison(w,result,result_maps,budgets)
     write_pareto_frontiers(w,result,result_maps)
     write_currency_assumptions(w,result)
     save_input_metadata(w,base)

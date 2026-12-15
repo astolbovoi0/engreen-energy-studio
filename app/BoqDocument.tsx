@@ -15,6 +15,8 @@ type Props={
   busy:boolean;
   sourceLabel:string;
   onFillSizes?:()=>void;
+  mode?:'extras'|'full';
+  onLink?:(mode:'extras'|'full')=>void;
 };
 type Amount=number|null;
 const currencies=['EUR','USD','ZAR','GBP','XOF','XAF','KES','TZS','UGX','NGN','GHS','MZN','RWF','MAD','CHF'];
@@ -62,7 +64,7 @@ function Decimal({label,value,onValue,disabled,invalid}:{
     }}/>;
 }
 
-export default function BoqDocument({draft:d,change,onDownload,busy,sourceLabel,onFillSizes,returnLabel,onReturn}:Props){
+export default function BoqDocument({draft:d,change,onDownload,busy,sourceLabel,onFillSizes,returnLabel,onReturn,mode,onLink}:Props){
   const listId=useId();
   const top=useRef<HTMLElement>(null);
   const [page,setPage]=useState(-1);
@@ -124,7 +126,9 @@ export default function BoqDocument({draft:d,change,onDownload,busy,sourceLabel,
             <span><small>{code}</small> {name}</span><PencilLine aria-hidden="true" size={15}/>
           </button>
           {basis[row]&&<small>{basis[row]}</small>}
-          {!charge&&computed.qty===0&&computed.rate>0&&<small className="bd-flag">Quantity is 0, so this item adds no cost.</small>}
+          {mode==='full'&&[21,22,23,25,28,85].includes(row)?<small>Study quantity follows new capacity. The quantity here is for Excel.</small>:
+            mode==='extras'&&([21,22,23,24,25,28].includes(row)||row>=53&&row<=79)?<small>Covered by component prices in the study.</small>:
+            !charge&&computed.qty===0&&computed.rate>0&&<small className="bd-flag">Quantity is 0, so this item adds no cost.</small>}
         </th>
         <td data-field={charge?'Percentage':'Quantity'}>
           <div className="bd-quantity">
@@ -164,7 +168,8 @@ export default function BoqDocument({draft:d,change,onDownload,busy,sourceLabel,
     </label>
     {page===-1&&<>
       <h2>Which project is this for?</h2>
-      <p>This optional bill of quantities has its own prices and quantities. Editing it leaves the project CAPEX and simulation unchanged.</p>
+      {mode?<p><b>{mode==='full'?'Full BoQ':'Import additional costs'}</b> · {mode==='full'?'For each design we multiply equipment unit prices by the new capacity.':'The study keeps component prices and links extra costs only.'} Changes update the CAPEX breakdown automatically. Only the Excel download requires a location and two currencies.</p>:
+        <p>This standalone purchasing list stays separate from the study. You can link its prices at Review.</p>}
       <div className="bd-project">
         <label>Project title<input value={d.title} maxLength={200} required disabled={busy} aria-invalid={reviewed&&!d.title.trim()}
           onChange={e=>update({title:e.target.value})}/></label>
@@ -207,6 +212,7 @@ export default function BoqDocument({draft:d,change,onDownload,busy,sourceLabel,
       </div>}
       <h2>{questions[section.id]}</h2>
       <p><b>If you don’t have a cost, enter 0.</b> The item will still appear in Excel. Select an item to edit its description or unit.</p>
+      {section.id==='A.2'&&mode==='full'&&<p className="model-assumption">Use prices per kWp for modules, structures and inverters, per kWh for batteries and per kVA for the generator. Enter each price once. A fixed battery management cost applies only when new batteries are installed.</p>}
       {section.id==='A.2'&&fill}
       {section.id==='C.1'&&<label className="bd-spares">Spare PV modules (% of A.2.1)
         <Decimal value={d.spares} label="Spare PV modules percentage" disabled={busy} onValue={spares=>update({spares})}/>
@@ -245,7 +251,18 @@ export default function BoqDocument({draft:d,change,onDownload,busy,sourceLabel,
           <tfoot><tr><th scope="row">Total</th>{amounts(105)}</tr></tfoot>
         </table>
       </div>
-      <p>Choose any included section to revise it. Excel keeps all template rows; excluded sections have zero totals. Changing an active quantity, unit price or exchange rate in Excel updates the totals.</p>
+      <p>These totals use the quantities entered for purchasing. The study recalculates linked costs for each design. Changes made in the downloaded Excel file stay in that file.</p>
+      {onLink&&<div className="model-assumption">
+        <strong>{mode?'Linked to CAPEX':'Use these prices in your study?'}</strong>
+        <p>{mode?'Your edits are already linked. Check Use and Include in budget in the CAPEX breakdown.':
+          'Return to keep this workbook separate, import extras alongside your component prices, or use workbook unit prices for the full investment. Check manual additions for overlap.'}</p>
+        <div className="actions">
+          {mode?<button type="button" disabled={busy} onClick={()=>onLink(mode)}>Review CAPEX breakdown</button>:<>
+            <button type="button" disabled={busy||!selectedIndices.length} onClick={()=>onLink('extras')}>Import additional costs</button>
+            <button type="button" disabled={busy||!selectedIndices.length} onClick={()=>onLink('full')}>Use full BoQ</button>
+          </>}
+        </div>
+      </div>}
     </>}
     <div className="bd-actions">
       {page>=0&&<button type="button" onClick={()=>go(previousPage)}>Previous BoQ step</button>}

@@ -99,10 +99,26 @@ export default function ResultsDashboard({entry, currency, stale, onEnergy, onFi
         <div className="rd-card-heading"><h3>Investment budget</h3><button onClick={onBudget}>{budget.mode === 'None' ? 'Set budget' : 'Edit budget'}</button></div>
         {budget.mode === 'None' ? <><strong className="rd-no-budget">No investment limit set</strong><p>This result was calculated without a spending limit. Set a budget to constrain optimization or check a fixed design.</p></> : <>
           {budget.referenceOnly && <p className="rd-budget-reference"><b>Solution calculated without the budget limit.</b> The values below compare it with the original budget.</p>}
-          <div className="rd-budget-limits">{budget.limits.map(limit => <div key={limit.label} className="rd-budget-limit"><h4>{limit.label}</h4><dl><div><dt>Budget</dt><dd>{fmt(limit.limit)} {currency}</dd></div><div><dt>Gross investment</dt><dd>{fmt(limit.investment)} {currency}</dd></div><div className={limit.within === false ? 'rd-over-budget' : undefined}><dt>{limit.remaining !== null && limit.remaining < -1e-7 ? 'Over budget' : 'Remaining budget'}</dt><dd>{fmt(limit.remaining === null ? null : Math.abs(limit.remaining))} {currency}</dd></div></dl>{limit.within === null && <p>The limit or investment amount is unavailable.</p>}</div>)}</div>
+          <dl>
+            <div><dt>Gross CAPEX</dt><dd>{fmt(budget.grossInvestment,2)} {currency}</dd></div>
+            <div><dt>Outside the budget</dt><dd>{fmt(budget.outsideInvestment,2)} {currency}</dd></div>
+            {budget.limits.length>1 && <div><dt>Counted across both limits</dt><dd>{fmt(budget.countedInvestment,2)} {currency}</dd></div>}
+          </dl>
+          <div className="rd-budget-limits">{budget.limits.map(limit => <div key={limit.label} className="rd-budget-limit">
+            {budget.mode === 'Separate' && <h4>{limit.label}</h4>}
+            <dl>
+              <div><dt>Counted against budget</dt><dd>{fmt(limit.investment,2)} {currency}</dd></div>
+              <div><dt>Budget limit</dt><dd>{fmt(limit.limit,2)} {currency}</dd></div>
+              <div className={limit.within === false ? 'rd-over-budget' : 'rd-budget-balance'}>
+                <dt>{limit.within === false ? 'Over budget' : 'Remaining budget'}</dt>
+                <dd>{fmt(limit.remaining === null ? null : Math.abs(limit.remaining),2)} {currency}</dd>
+              </div>
+            </dl>
+            {limit.within === null && <p>The limit or investment amount is unavailable.</p>}
+          </div>)}</div>
+          <p className="rd-small">{budget.mode === 'Separate' && 'Only selected PV and BESS + PCS costs count against their respective limits. '}Costs outside the budget still enter the financial results. Grants and contributions do not reduce the amount checked.</p>
         </>}
-        {assets.filter(asset=>asset.key==='pv'&&asset.retained>0&&asset.added!==null&&asset.total!==null).map(asset=><p key={asset.key} className="rd-small"><b>PV installed: {fmt(asset.retained,2)} kWp retained from BAU + {fmt(asset.added,2)} kWp new = {fmt(asset.total,2)} kWp total.</b> Only the new capacity is priced against the PV investment limit. {budget.referenceOnly?'This displayed alternative was calculated without that limit.':''}</p>)}
-        <p className="rd-small">{budget.mode === 'Separate' ? 'Separate limits cover new PV and new BESS + PCS investment. Other investment is outside these two limits.' : 'The total limit covers the gross initial investment.'} Grants and contributions do not reduce the amount checked against the budget.</p>
+        {assets.filter(asset=>asset.key==='pv'&&asset.retained>0&&asset.added!==null&&asset.total!==null).map(asset=><p key={asset.key} className="rd-small"><b>PV installed: {fmt(asset.retained,2)} kWp retained from BAU + {fmt(asset.added,2)} kWp new = {fmt(asset.total,2)} kWp total.</b> {budget.mode === 'Separate' ? 'Only the new capacity is priced against the PV investment limit.' : 'Only new capacity incurs an initial PV purchase cost.'}</p>)}
       </section>
     </div>
     {!legacy && reconciliation}

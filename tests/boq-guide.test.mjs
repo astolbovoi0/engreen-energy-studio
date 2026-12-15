@@ -63,6 +63,16 @@ print(json.dumps(model.boq(p,z)))
   equal(actual.groups.at(-1).running,expected.gross,'Last running total');
   equal(actual.gross,expected.gross,'Gross CAPEX');
   equal(actual.priced,actual.gross,'Priced amount');
+  if(actual.budget?.activeMode){
+    const b=actual.budget;
+    const parts=b.mode==='Shared'?[expected.budget_gross]:[
+      ...(p.configuration.components.pv?[expected.budget_assets.pv]:[]),
+      ...(p.configuration.components.battery?[expected.budget_assets.battery+expected.budget_assets.power]:[])
+    ];
+    assert.equal(b.limits.length,parts.length);
+    parts.forEach((value,i)=>equal(b.limits[i].counted,value,b.limits[i].label+' counted'));
+    equal(b.counted+b.outside,expected.gross,'Reconciled investment');
+  }
   return actual;
 }
 
@@ -207,4 +217,62 @@ test('next, back, all rows and review preserve edits in the original calculation
   update('A.2.1 unit price','');
   assert.equal(preview(props.project).gross,null);
   assert.equal(props.project.boq_rates[21],null);
+});
+
+test('a shared ceiling can exclude equipment and VAT independently without changing tax bases',()=>{
+  const p=example();
+  p.currency_inputs.groups.budget='EUR';
+  Object.assign(p.scenarios[0],{budget_mode:'Shared',total_budget:200000});
+  const before=compareEngine(p);
+  assert.equal(before.budget.limits[0].maximum,240000);
+  assert.equal(before.budget.outside,0);
+  p.boq_budget={'21':false,'89':false};
+  const after=compareEngine(p);
+  assert.deepEqual(after.groups,before.groups);
+  const vat=after.groups.at(-1).charges.find(c=>c.row===89).amount;
+  assert.equal(after.budget.outside,find(after,21).amount+vat);
+  assert.equal(after.budget.limits[0].remaining,240000-after.budget.counted);
+  assert.match(render(p,'boq_rates.86'),/Include in budget · VAT/);
+  p.currency_inputs.rates.EUR.base='GBP';
+  assert.equal(preview(p).budget.limits[0].maximum,null);
+});
+
+test('separate ceilings count the selected new PV, modules for spares, BMS, storage and PCS',()=>{
+  const p=example();
+  Object.assign(p.scenarios[0],{budget_mode:'Separate',pv_budget:2500,bess_budget:4000});
+  p.settings.study='Optimize';
+  p.boq_budget={'22':false,'24':false};
+  for(const bound of ['min','max']){
+    const calc=compareEngine(p,bound);
+    const [solar,storage]=calc.budget.limits;
+    assert.equal(solar.counted,[21,23,75].reduce((s,r)=>s+find(calc,r).amount,0));
+    assert.equal(storage.counted,find(calc,25).amount+find(calc,30).amount);
+    assert.equal(solar.remaining,2500-solar.counted);
+    assert.equal(storage.remaining,4000-storage.counted);
+  }
+  assert.match(render(p,'boq_rates.21'),/Include in budget · A.2.1 PV modules/);
+  assert.doesNotMatch(render(p,'boq_rates.86'),/Include in budget · VAT/);
+  assert.match(render(p,'boq_rates.86'),/Outside limits/);
+});
+
+test('the native checkbox updates only its budget flag, including in an analysis with a free reference',()=>{
+  const p=example();
+  assert.equal(preview(p).budget,null);
+  p.scenarios.push({enabled:true,budget_mode:'Shared',total_budget:300000});
+  assert.match(render(p),/The base case has no limit/);
+  assert.deepEqual(preview(p).budget.limits,[]);
+  const hooks={useState:initial=>[initial,()=>{}],useEffect(){},useRef:()=>({current:null})};
+  const components={};
+  vm.runInNewContext(compiled,{exports:components,require:name=>name==='react'?hooks:dependencies[name]});
+  const props={project:p,items,focusPath:'boq_rates.21',busy:false,change:next=>{props.project=next;}};
+  const walk=n=>Array.isArray(n)?n.flatMap(walk):n?.props?[n,...walk(n.props.children)]:[];
+  const toggle=()=>walk(components.default(props)).find(n=>n.props['aria-label']==='Include in budget · A.2.1 PV modules').props;
+  assert.equal(toggle().checked,true);
+  toggle().onChange({target:{checked:false}});
+  assert.equal(toggle().checked,false);
+  assert.equal(props.project.boq_budget[21],false);
+  assert.equal(props.project.boq_rates,p.boq_rates);
+  assert.equal(p.boq_budget,undefined);
+  toggle().onChange({target:{checked:true}});
+  assert.equal(props.project.boq_budget,undefined);
 });

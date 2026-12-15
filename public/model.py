@@ -18,6 +18,8 @@ KEYS=['pv','battery','power','diesel','grid']
 COMPONENT_FACTOR_KEYS=[field+'_'+key for field in ('om_factor','replacement_factor') for key in KEYS]
 YEAR_KEYS=['year','profile','households','businesses','anchors','hh_share','business_share','anchor_share','discount','grid_factor','export_factor','diesel_price','diesel_yield','hh_tariff','business_tariff','anchor_tariff','hh_fee','business_fee','anchor_fee','capacity_revenue','om_factor','replacement_factor','unserved_factor']
 SUBTOTALS={17:[15,16],29:list(range(21,29))+[30],38:list(range(33,38)),46:[43,44],60:list(range(50,60)),70:list(range(64,70)),78:[75,76,77],83:[81,82],91:list(range(86,91))}
+BOQ_COST_ROWS={str(n) for group in SUBTOTALS.values() for n in group}
+BOQ_ASSET_ROWS={'pv':(21,22,23,75),'battery':(24,25),'power':(30,),'diesel':(28,),'grid':(*SUBTOTALS[46],*SUBTOTALS[60],*SUBTOTALS[70])}
 OPERATING_DEFAULTS={'initial_soc_mode':'Fixed percentage','annual_state_mode':'Continuous','reserve_design_enforced':False,'reserve_extra_power_kW':0,'reserve_coverage_pct':100}
 
 def numeric(v,label,lo=0,hi=float('inf')):
@@ -52,7 +54,18 @@ def boq(p,z,baseline=False):
     assets={'pv':sum(total[x] for x in [21,22,23,75]),'battery':total[24]+total[25],'power':total[30],'diesel':total[28],'grid':sum(total[x] for x in [46,60,70])}
     grants=sum(assets[k]*p['components'][k]['grant']/100 for k in KEYS)+(total[93]-sum(assets.values()))*s['grant_other']/100
     equity=total[93]-grants-s['community_contribution']
-    return {'quantities':q,'rates':r,'totals':total,'assets':assets,'gross':total[93],'grants':grants,'equity':equity,'converted_total':total[93]*s['fx_rate']}
+    result={'quantities':q,'rates':r,'totals':total,'assets':assets,'gross':total[93],'grants':grants,'equity':equity,'converted_total':total[93]*s['fx_rate']}
+    if not baseline:
+        # Select already priced lines. Skipping a budget item must not alter
+        # any tax base, grant, asset cost or cash flow.
+        flags=p.get('boq_budget',{})
+        if flags:
+            eligible={n:total[n] for rows in SUBTOTALS.values() for n in rows if flags.get(str(n),True)}
+            result.update(budget_gross=math.fsum(eligible.values()),
+                          budget_assets={k:math.fsum(eligible.get(n,0.) for n in rows) for k,rows in BOQ_ASSET_ROWS.items()})
+        else:
+            result.update(budget_gross=total[93],budget_assets=assets.copy())
+    return result
 
 import demand as customer_plan
 
@@ -112,6 +125,10 @@ def validate(p):
     # These retained input cells are inactive. New kW are derived from kWh.
     p['components']['power'].update(fixed=0,min=0,max=0,optimize=False)
     investment.prepare(p)
+    if not investment.preliminary(p):
+        flags=p.get('boq_budget',{})
+        if not isinstance(flags,dict) or any(row not in BOQ_COST_ROWS or not isinstance(flag,bool) for row,flag in flags.items()):
+            raise ValueError('BoQ budget choices must be true or false for individual cost rows.')
     currency_inputs.normalize(p)
     sizing_search.validate(p,KEYS)
     s=p['settings']
@@ -652,8 +669,8 @@ def evaluate(p,z,grouped,calendars,bau=None,detail=False,progress=None,*,dispatc
 
 def budget_ok(b,case):
     if case['budget_mode']=='None':return True
-    if case['budget_mode']=='Shared':return b['gross']<=case['total_budget']+1e-7
-    return b['assets']['pv']<=case['pv_budget']+1e-7 and b['assets']['battery']+b['assets']['power']<=case['bess_budget']+1e-7
+    if case['budget_mode']=='Shared':return investment.budget_amount(b)<=case['total_budget']+1e-7
+    return investment.budget_amount(b,'pv')<=case['pv_budget']+1e-7 and investment.budget_amount(b,'battery')<=case['bess_budget']+1e-7
 
 def sizing_context(p,grouped,calendars,bau):
     """Separate the design-year dispatch from both finance and final simulation.
@@ -704,7 +721,7 @@ def _sizing_score(result):
     if 'pareto_metrics' in result:
         return pareto.compact_result(result)
     return {**sizing_search.progress_summary(result),'violation':result['violation'],
-            'boq':{k:result['boq'][k] for k in ('gross','equity','assets')},
+            'boq':{k:result['boq'][k] for k in ('gross','equity','assets','budget_gross','budget_assets') if k in result['boq']},
             'financial':{'npc':result['financial']['npc']}}
 
 
@@ -920,6 +937,7 @@ def run(p,overrides=None,log=print,*,dispatch_limit=None):
                 z['power']=z['battery']*s['c_rate']
                 if any(z[k]>0 and not system_config.selected(p,k) for k in KEYS):raise ValueError('A selected size belongs to an excluded component. Include it in Project setup and run again.')
                 priced=existing_assets.resolve(p,z)['new']
+                investment.check_selected_prices(p,priced)
                 selected_project={**p,'settings':{**s,'study':'Simulate','retain_bau_sizes':False,'use_bau':False},'components':{k:{**p['components'][k],'fixed':priced[k],'optimize':False} for k in KEYS}}
                 for k,value in supplied_rates.items():
                     if k not in ['75','76'] and system_config.rate_required(selected_project,k,new_quantities=priced):numeric(value,'Selected design requires BoQ unit rate row '+str(k))

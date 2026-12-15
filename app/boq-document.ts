@@ -141,6 +141,13 @@ const percentBases: Record<number, number[]> = {
   102: [...logisticsBase, 98, 100, 101],
 };
 
+// Use the very same eligible rows in the sizing model and the Excel document.
+// Expand subtotals to item IDs, retaining references to earlier charges.
+export function eligibleWorkbookRows(row:number):number[] {
+  return (percentBases[row]??[]).flatMap(id=>
+    boqSections.find(s=>s.subtotal===id)?.items.map(item=>item.row)??[id]);
+}
+
 /** Screen percentages use percentage points. In Excel, E6 and E99:E102
  * hold fractions. Formulas have no leading '=' and amounts retain precision.
  * Invalid fields contribute zero to the preview and must block the download. */

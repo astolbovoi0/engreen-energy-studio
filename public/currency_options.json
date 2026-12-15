@@ -13,6 +13,6 @@
     {"key":"existing_assets","label":"BAU and existing-asset costs","help":"BAU initial investment and explicit annual O&M, replacement and residual amounts. The same amounts apply consistently to retained assets.","settings":["bau_om_pv","bau_om_battery","bau_om_power","bau_om_diesel","bau_om_grid","bau_replacement_pv","bau_replacement_battery","bau_replacement_power","bau_replacement_diesel","bau_replacement_grid","bau_residual_pv","bau_residual_battery","bau_residual_power","bau_residual_diesel","bau_residual_grid"],"root":["bau_initial_capex"]},
     {"key":"funding","label":"Community contribution","help":"Initial community contribution. Grants entered as percentages do not have a currency.","settings":["community_contribution"]},
     {"key":"unserved","label":"Value of unserved energy","help":"Economic valuation per kWh, shared by project and BAU.","settings":["unserved_cost"]},
-    {"key":"budget","label":"Investment budgets","help":"Total, PV and BESS + PCS budget limits, compared with gross costs after conversion.","scenarios":["pv_budget","bess_budget","total_budget"]}
+    {"key":"budget","label":"Investment budgets","help":"Total, PV and BESS + PCS limits are checked against the selected costs after conversion and before funding.","scenarios":["pv_budget","bess_budget","total_budget"]}
   ]
 }

@@ -4,7 +4,10 @@
 
 After **New project**, choose **Skip guide** or **Continue to project setup**. Saved and imported projects open directly. **Model assumption** describes the calculation implied by the current inputs. Growth studies lasting more than six years can optionally estimate intermediate energy balances in **Operating rules**. Cash flows are calculated annually. Estimates limit generator output to available operating hours, excluding waiting and startup during outages.
 
-- **Preliminary component costs** uses installed unit prices. **Detailed BoQ** builds the investment from individual items. The selected method feeds the budget check and economic analysis.
+- **Standalone BoQ** uses installed component prices and manual extras. Your optional purchasing list stays independent.
+- **Import additional costs** keeps installed prices for PV, battery, PCS, generator and network. Check the linked extras under **Investment costs** for charges already included in your quotes.
+- **Full BoQ** uses unit prices from **BoQ workbook** or the **Detailed BoQ** screen. At 500 per kWp, 100 kWp costs 50,000 and 150 kWp costs 75,000. A fixed engineering fee stays the same.
+- **Include in budget** controls which active costs count towards a limit. Clear **Use** to leave an additional item out of both investment and budget.
 - **Optional procurement BoQ Excel** creates a separate purchasing document. Use **Back to…**, **Return to…** beside the download, or **Esc** to return to the same point in the project with your draft saved.
 - In **Load growth & users**, choose **Add demand categories**, then **Paste connected users from Excel**. Copy one row per category with the name followed by annual counts. English or Italian headers may include an **Opening** or **Anno 0** column. A repeated profile accepts a single value by default. Choose **Set connected users by year** for more columns. Review the preview before selecting **Apply pasted values**. Counts must be non-negative integers. Select the decimal separator for ambiguous numbers.
 
@@ -158,7 +161,7 @@ An optional PCS line is added separately. Set its rate to zero only if the batte
 
 Gross asset cost bases: PV = items 21+22+23+75; battery = 24+25; PCS = 30; diesel = 28; distribution = subtotals 46+60+70. Other cost = total minus these bases. Component grants apply to those gross bases; the other-items grant applies to the remainder. Net initial investment = gross BoQ − grants − community contribution. Funding cannot exceed investment. Grants do not reduce physical quantities, O&M bases or budget consumption.
 
-Separate budgets constrain direct PV and battery+PCS costs. Shared budget constrains the entire gross BoQ, including infrastructure/taxes. Budgets are maxima, not compulsory spending. Over-budget GA candidates are excluded. Manual designs may exceed the budget, but are clearly flagged.
+Separate limits apply to selected PV and battery plus PCS costs. A shared limit covers selected initial costs before grants. Excluded spending stays in the financial results. Optimization rejects over-budget candidates. Fixed designs report any excess.
 
 Currencies have three explicit roles. **Input currency** is the currency of each entered equipment quote, tariff, fuel price, operating amount, BAU amount, contribution or investment budget. **Calculation currency** is the common currency used for project and BAU cash flows, budget checks, NPV and LCOE. **Reporting currency** is used by the dashboards, financial and scenario comparisons, Pareto monetary axes and Excel outputs. Projects without source-currency assignments retain their earlier single-currency input behavior.
 
@@ -238,7 +241,7 @@ Average service is fully served hours divided by hours with demand. Missed perio
 
 ## Preliminary financial analysis or detailed BoQ
 
-In Project setup, choose **Preliminary component costs** to use **Costs & funding → Investment costs**. New projects start in this mode. Existing projects keep their original settings and prices.
+In Project setup, choose **Standalone BoQ** to use **Costs & funding → Investment costs**. New projects start in this mode. Existing projects keep their original settings and prices.
 
 Gross CAPEX equals base costs plus active items. To enter your entire estimate from scratch, set the relevant base prices to zero. A blank required price is incomplete. Select **Add cost item** and enter a description and rate in the calculation currency. Clear **Use** to exclude an item while keeping its inputs.
 
@@ -255,7 +258,9 @@ Selecting Detailed BoQ restores the item prices, quantities and tax bases. Switc
 
 ## Optional BoQ workbook in two currencies
 
-Open **BoQ workbook** from the project menu. The draft is saved with the project. Its prices and quantities are independent of CAPEX and leave the simulation unchanged.
+Open **BoQ workbook** from the project menu. The draft is saved with the project. In **Review**, link only extra costs or use the full workbook. Linked changes update the CAPEX breakdown and require a new calculation. The downloaded Excel file is an independent copy.
+
+Workbook equipment quantities are for purchasing. In **Full BoQ** the optimizer prices new PV modules, structures and inverters per kWp, batteries per kWh and generators per kVA using the power factor. Include PCS in the battery quote or add a manual PCS price per kW. Fixed items use entered quantities. Linked percentages follow their eligible workbook items and exclude manual additions.
 
 1. In **Details**, check the project title and location. Choose two different three-letter currency codes. Enter a positive exchange rate as the number of units of the second currency per unit of the reference currency, for example ZAR per EUR.
 2. Enter quantities or use **Copy equipment sizes** when available. It copies new capacity from the selected result or available fixed inputs, excluding retained equipment. Check PV (kW), battery storage (kWh) and generator capacity (kVA). You can edit the quantities for modules, mounting structures and inverters separately.

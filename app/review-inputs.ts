@@ -1,6 +1,6 @@
 import {componentSelected, featureEnabled, gateEnabled, resolveScenarioInputs, yearEnabled} from './system-options.ts';
 import {inputCurrency} from './currency-inputs.ts';
-import {preliminary} from './investment.ts';
+import {investmentLabel} from './investment.ts';
 import {operatingValue} from './operating-assumptions.ts';
 
 type D=Record<string,any>;
@@ -33,7 +33,7 @@ export function reviewRows(base:D,c:D):ReviewRow[]{
   const rows:ReviewRow[]=[];
   const add=(name:string,value:string,page:string)=>rows.push([name,value,page]);
   const has=(k:string)=>componentSelected(p,k);
-  add('Cost basis',preliminary(p)?'Preliminary component costs':'Detailed bill of quantities','Project');
+  add('Cost basis',investmentLabel(p),'Project');
   add('Calculation / reporting',[s.base_currency||'Not set',s.display_currency||s.base_currency||'Not set'].join(' / '),'Energy prices');
   add('Discount rate',annual(y,'discount','%'),'Annual adjustments');
   add('Reference system',s.use_bau?'Compare with BAU':'No BAU comparison',s.use_bau?'BAU':'Project');

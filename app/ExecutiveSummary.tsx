@@ -75,7 +75,10 @@ export default function ExecutiveSummary({entry,currency,stale,kpis}:Props) {
       <FinancialHighlights report={x}/>
       <div className="exec-basis">
         <h3>Why these sizes</h3>
-        <p>{x.basis}{x.budget.referenceOnly?' This scenario removes the investment limit.':x.budget.mode!=='None'?' Investment limits apply before funding.':''}{x.estimatedCount>0&&<> The study uses estimated energy for {x.estimatedCount} intermediate {x.estimatedCount===1?'year':'years'}.</>}</p>
+        <p>{x.basis}{x.budget.referenceOnly?' This scenario removes the investment limit.':x.budget.mode!=='None'?' The budget applies to selected costs before funding.':''}
+          {x.budget.outsideInvestment!==null&&x.budget.outsideInvestment>0&&x.budget.countedInvestment!==null&&
+            <> {fmt(x.budget.countedInvestment,2)} {x.currency} {x.budget.referenceOnly?'would count against the original budget':'counts against the budget'}. A further {fmt(x.budget.outsideInvestment,2)} {x.currency} remains in project costs.</>}
+          {x.estimatedCount>0&&<> The study uses estimated energy for {x.estimatedCount} intermediate {x.estimatedCount===1?'year':'years'}.</>}</p>
       </div>
       <div className="exec-comparison">
         <section>

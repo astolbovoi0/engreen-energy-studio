@@ -4,7 +4,10 @@
 
 Dopo **New project**, la guida presenta le decisioni principali. **Skip guide** e **Continue to project setup** portano entrambi alla configurazione. I progetti salvati o importati si aprono direttamente. La nota **Model assumption** descrive il calcolo applicato alle scelte correnti. Per i progetti con crescita e durata superiore a sei anni, l’opzione in **Operating rules** permette di stimare i bilanci intermedi. Il calcolo dei flussi di cassa resta annuale. La stima tiene conto delle ore in cui il diesel è effettivamente disponibile, escludendo l’attesa e l’avvio durante le interruzioni.
 
-- **Preliminary component costs** usa prezzi installati per componente. **Detailed BoQ** calcola l’investimento dalle singole voci. Il metodo selezionato alimenta il budget e il piano economico.
+- **Standalone BoQ** usa prezzi installati per componente e costi manuali. La BoQ acquisti rimane facoltativa e indipendente.
+- **Import additional costs** mantiene i prezzi installati di FV, BESS, PCS, generatore e rete. Il tool mostra automaticamente gli extra della BoQ in **Investment costs**. Controlla se progettazione, opere, trasporto e imposte sono già compresi nei preventivi.
+- **Full BoQ** usa i prezzi unitari di **BoQ workbook** oppure le tariffe della schermata **Detailed BoQ**. Per ogni taglia il modello ricalcola i costi della nuova capacità. Per esempio, a 500 €/kWp, 100 kWp costano 50.000 € e 150 kWp costano 75.000 €. Un onorario fisso resta invariato.
+- **Include in budget** stabilisce quali spese concorrono al limite. Una voce attiva resta nel CAPEX e nei flussi anche quando la escludi dal budget. Con tetti separati contano solo le voci attribuite a FV e BESS con PCS. Togli **Use** per escludere del tutto una voce aggiuntiva.
 - **Optional procurement BoQ Excel** crea un documento di acquisto separato. Per tornare allo stesso punto del progetto usa **Back to…** in alto, **Return to…** accanto al download oppure **Esc**. La bozza resta nel progetto.
 - In **Load growth & users** attiva **Add demand categories** e apri **Paste connected users from Excel**. Copia una riga per categoria con il nome e le colonne annuali. Puoi includere le intestazioni italiane o inglesi e una colonna iniziale **Anno 0** o **Opening**. Con un profilo ripetuto basta un valore, salvo attivare **Set connected users by year**. Controlla l’anteprima e scegli **Apply pasted values**. I conteggi accettano solo interi non negativi. Se il formato è ambiguo, indica il separatore decimale.
 
@@ -171,7 +174,7 @@ Sono ripresi voci, quantità e basi selettive di imposte/logistica. Due correzio
 
 Basi dei costi: FV = righe 21+22+23+75; batteria = 24+25; PCS = 30; diesel = 28; distribuzione = subtotali 46+60+70. Gli altri costi sono il residuo della BoQ. I grant si applicano alle rispettive basi. Investimento netto = BoQ lorda − grant − contributo iniziale. Non sono ammessi finanziamenti superiori all'investimento.
 
-Budget separati: costi diretti FV e batteria+PCS. Budget comune: intera BoQ lorda, comprese infrastrutture e imposte. Sono tetti, non spese obbligatorie. Il grant riduce l'investimento netto, non il consumo del budget. Un override può superare il budget ma viene segnalato.
+I budget separati coprono i costi selezionati per FV e batteria con PCS. Il budget comune comprende le voci iniziali selezionate prima dei contributi. Sono tetti, non spese obbligatorie. Il grant riduce l'investimento netto, non il consumo del budget. Un override può superare il budget ma viene segnalato.
 
 ## Business Plan
 
@@ -227,13 +230,15 @@ Total and priority unserved-energy limits have independent enable checkboxes. Di
 
 ## Analisi preliminare o BoQ dettagliata
 
-In **Project setup** i nuovi progetti partono da **Preliminary component costs**. Inserisci i costi installati per kWp di FV, kWh di batteria, kW di PCS e kW elettrico di diesel. Aggiungi, quando previsti, i costi di rete e gli altri importi iniziali. Includi installazione, imposte e logistica. Inserisci zero per gli importi già compresi in altre voci. Un campo obbligatorio vuoto blocca il calcolo.
+In **Project setup** i nuovi progetti partono da **Standalone BoQ** con prezzi preliminari. Inserisci i costi installati per kWp di FV, kWh di batteria, kW di PCS e kW elettrico di diesel. Aggiungi, quando previsti, i costi di rete e gli altri importi iniziali. Includi installazione, imposte e logistica. Inserisci zero per gli importi già compresi in altre voci. Un campo obbligatorio vuoto blocca il calcolo.
 
 **Detailed BoQ** ripristina prezzi, quantità e basi imponibili. I valori dei due metodi vengono conservati separatamente. Dopo il cambio verifica i costi ed esegui nuovamente il calcolo. L’export preliminare include la sintesi degli investimenti e gli indicatori finanziari. Il report dettagliato include anche il computo delle voci ADV.
 
 ## BoQ facoltativa in due valute
 
-Apri **BoQ workbook** dal menu del progetto. La bozza si salva con il progetto. Prezzi e quantità sono indipendenti dal CAPEX e non modificano la simulazione.
+Apri **BoQ workbook** dal menu del progetto. La bozza si salva con il progetto. In **Review** puoi collegare solo gli extra o usare l’intera BoQ. Le modifiche nella BoQ collegata aggiornano le righe nel CAPEX e richiedono un nuovo calcolo. L’Excel scaricato resta una copia indipendente.
+
+Nel foglio acquisti le quantità servono al preventivo. In **Full BoQ** con prezzi del workbook, la simulazione usa le taglie nuove per moduli, strutture e inverter (kWp), batterie (kWh) e generatore (kW divisi per il fattore di potenza). Inserisci il PCS nel prezzo della batteria oppure come voce manuale per kW. I costi fissi seguono le quantità indicate e le percentuali si ricalcolano sulle rispettive basi. Le voci manuali restano fuori dalle basi delle percentuali del workbook.
 
 1. In **Details** verifica titolo e località. Scegli due valute diverse con codici di tre lettere. Inserisci un cambio positivo indicando quante unità della seconda valuta corrispondono a una della prima, ad esempio quanti ZAR per 1 EUR.
 2. Inserisci le quantità oppure usa **Copy equipment sizes** quando disponibile. Il pulsante copia le nuove taglie dal risultato selezionato o dai valori fissi disponibili, escludendo gli impianti esistenti mantenuti. Verifica FV (kW), batterie (kWh) e generatore (kVA). Puoi modificare separatamente le quantità di moduli, strutture e inverter.

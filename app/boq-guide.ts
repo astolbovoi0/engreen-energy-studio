@@ -40,6 +40,55 @@ function divide(value:Value,divisor:Value):Value {
   return value===0?0:value===null||!divisor?null:value/divisor;
 }
 
+// Native Detailed BoQ row IDs, matching BOQ_ASSET_ROWS in public/model.py.
+const pvRows=[21,22,23,75],bessRows=[24,25,30];
+
+// Only the selected row's priced amount is excluded. Its price and any
+// percentage bases that depend on it remain part of the full investment.
+function budgetPreview(project:D,entries:{row:number;amount:Value}[],validCurrency:boolean,invalidFx:D[]){
+  const scenario=project.scenarios?.[0],mode=scenario?.budget_mode;
+  const activeMode=mode==='Shared'||mode==='Separate';
+  const otherModes=(project.scenarios??[]).slice(1).filter((c:D)=>[true,1,'True','TRUE','Yes'].includes(c.enabled))
+    .map((c:D)=>c.budget_mode).filter((m:string)=>m==='Shared'||m==='Separate');
+  if(!activeMode&&!otherModes.length)return null;
+  const scopes=new Map<number,string>();
+  const base=project.settings.base_currency;
+  const code=inputCurrency(project,'scenarios.0.total_budget');
+  const fx=code===base?1:invalidFx.some(x=>x.path.startsWith('currency_inputs.rates.'+code+'.'))?null:numeric(project.currency_inputs?.rates?.[code]?.rate);
+  const cost=(rows:typeof entries)=>validCurrency?sum(rows.map(r=>r.amount)):null;
+  const selected=(row:number)=>project.boq_budget?.[row]!==false;
+  const limit=(label:string,key:string,rows?:number[])=>{
+    const applicable=rows?entries.filter(e=>rows.includes(e.row)):entries;
+    for(const entry of applicable)scopes.set(entry.row,label);
+    const value=numeric(scenario[key]);
+    const maximum=validCurrency&&fx&&value!==null?numeric(value*fx):null;
+    const counted=cost(applicable.filter(e=>selected(e.row)));
+    const balance=maximum!==null&&counted!==null?maximum-counted:null;
+    return {label,maximum,counted,remaining:balance!==null&&Math.abs(balance)<=1e-7?0:balance};
+  };
+  // Match the native BoQ allocation in model.py, including spare PV modules.
+  const limits=mode==='Shared'?[limit('Project','total_budget')]:mode==='Separate'?[
+    ...(componentSelected(project,'pv')?[limit('PV','pv_budget',pvRows)]:[]),
+    ...(componentSelected(project,'battery')?[limit('BESS + PCS','bess_budget',bessRows)]:[]),
+  ]:[];
+  // Flags are project-wide. Allow editing them even when only a scenario
+  // has a budget, without comparing reference sizes to a scenario's limit.
+  const editable=new Map(scopes);
+  if(!activeMode&&otherModes.includes('Separate')){
+    for(const entry of entries){
+      if(pvRows.includes(entry.row)&&componentSelected(project,'pv'))editable.set(entry.row,'PV');
+      if(bessRows.includes(entry.row)&&componentSelected(project,'battery'))editable.set(entry.row,'BESS + PCS');
+    }
+  }
+  if(otherModes.includes('Shared')){
+    for(const entry of entries)if(!editable.has(entry.row))editable.set(entry.row,'Total budget only');
+  }
+  const counted=(row:number)=>scopes.has(row)&&selected(row);
+  return {mode,scopes,editable,activeMode,hasScenarioLimits:otherModes.length>0,limits,
+    counted:activeMode?cost(entries.filter(e=>counted(e.row))):null,
+    outside:activeMode?cost(entries.filter(e=>!counted(e.row))):null};
+}
+
 export function newInvestmentSizes(project:D,bound:Bound) {
   const s=project.settings;
   const read=(k:string)=>numeric(s[k]);
@@ -132,7 +181,8 @@ export function boqGuide(project:D,items:D[],bound:Bound='max'){
       openCharges:charges.filter(entry=>entry.percent===null).length,
       missingFx:lines.some(entry=>entry.missingFx)};
   }).filter(g=>g.lines.length||g.charges.length);
-  return {groups,base,validCurrency,priced,gross:validCurrency?running:null,
+  const budget=budgetPreview(project,groups.flatMap(g=>[...g.lines,...g.charges]),validCurrency,invalidFx);
+  return {groups,base,validCurrency,priced,gross:validCurrency?running:null,budget,
     variable:independentSearchKeys(project).length>0,
     openPrices:groups.reduce((n,g)=>n+g.openPrices,0),
     openQuantities:groups.reduce((n,g)=>n+g.openQuantities,0),

@@ -44,8 +44,10 @@ function resultValues(result:D|undefined,factor:number):any {
   if(!result)return result;
   const financial=fields(result.financial,financialKeys,factor);
   if(financial)financial.years=result.financial?.years?.map((row:D)=>({...fields(row,cashMoney,factor),...(row.categories?{categories:row.categories.map((c:D)=>fields(c,['tariff','effective_tariff','fee','retail','connection_fees'],factor))}:{})}));
-  const boq=fields(result.boq,['gross','base_gross','grants','equity'],factor);
-  if(boq)for(const key of ['assets','rates','totals'])boq[key]=moneyObject(result.boq[key],factor);
+  const boq=fields(result.boq,['gross','base_gross','budget_gross','grants','equity'],factor);
+  if(boq)for(const key of ['assets','budget_assets','rates','totals']){
+    if(Object.hasOwn(result.boq,key))boq[key]=moneyObject(result.boq[key],factor);
+  }
   if(boq&&Array.isArray(result.boq.items))boq.items=result.boq.items.map((row:D)=>fields(row,['rate','cost'],factor));
   if(boq&&Array.isArray(result.boq.capex_lines))boq.capex_lines=result.boq.capex_lines.map((row:D)=>fields(row,[row.basis==='percent'?'quantity':'rate','cost'],factor));
   return {...result,...fields(result,['npv'],factor),financial,boq,annual:result.annual?.map((row:D)=>fields(row,annualMoney,factor)),

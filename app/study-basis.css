@@ -11,4 +11,12 @@
 .model-assumption strong{color:#146253;font-size:.925rem}
 .model-assumption p{margin:.25rem 0 0;color:#354e5c}
 .annual-path-choice .studychoices span,.investment-method .studychoices span{font-size:1rem;line-height:1.55}
+.investment-method .studychoices{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,235px),1fr));gap:12px;margin:16px 0}
+.investment-method .studychoices button{display:flex;flex-direction:column;align-items:flex-start;justify-content:flex-start;gap:8px;padding:17px;text-align:left;white-space:normal;height:auto}
+.investment-method .studychoices button[aria-pressed=true]{border-color:#12756c;box-shadow:inset 0 0 0 1px #12756c;background:#eef9f5;color:#08544b}
+.investment-method .studychoices span{font-weight:400;color:#3f5667}
+.cost-source{border:1px solid var(--line);border-radius:10px;padding:12px 16px;display:grid;gap:10px}
+.cost-source legend{font-weight:650;padding:0 6px}
+.cost-source label{display:flex;gap:10px;align-items:baseline;line-height:1.5}
+.cost-source input{width:auto;accent-color:var(--teal)}
 @media(max-width:720px){.annual-path-choice .studychoices,.investment-method .studychoices{grid-template-columns:1fr}}

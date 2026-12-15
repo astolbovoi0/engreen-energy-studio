@@ -1,5 +1,6 @@
 """Reconcile final outputs independently from search scores and dispatch windows."""
 import math
+from investment import budget_amount
 
 
 def _side(p, result, baseline):
@@ -106,11 +107,10 @@ def _steps(p, result, case, boq):
             continue
         if case['budget_mode'] == 'Shared':
             limit = case['total_budget']
-            before, after = current['gross'], other['gross']
+            before, after = budget_amount(current), budget_amount(other)
         else:
             limit = case['pv_budget' if key == 'pv' else 'bess_budget']
-            assets = ['pv'] if key == 'pv' else ['battery', 'power']
-            before, after = (sum(b['assets'][k] for k in assets) for b in (current, other))
+            before, after = budget_amount(current, key), budget_amount(other, key)
         row.update(limit=limit, remaining=limit - before, delta_limit=after - before,
                    shortfall=max(0., after - limit),
                    status='over' if after > limit + 1e-7 else 'fits')

@@ -10,9 +10,10 @@ type Data=Record<string,any>;
 type Props={
   project:Data;entry?:Data;busy:boolean;change:(draft:BoqDraft)=>void;
   returnLabel:string;onReturn:()=>void;saveState:string;
+  onLink?:(mode:'extras'|'full')=>void;
 };
 
-export default function BoqWorkspace({project,entry,busy,change,returnLabel,onReturn,saveState}:Props){
+export default function BoqWorkspace({project,entry,busy,change,returnLabel,onReturn,saveState,onLink}:Props){
   const dialog=useRef<HTMLDialogElement>(null);
   // Keep the originating view mounted, including local form state and scroll
   // position. Close before unmount so the browser restores the opener's focus.
@@ -66,7 +67,7 @@ export default function BoqWorkspace({project,entry,busy,change,returnLabel,onRe
       <button type="button" onClick={onReturn}>Back to {returnLabel}</button>
     </div>
     <div className="bw-scroll">
-      <BoqDocument draft={draft} change={edit} busy={busy||saving} onDownload={download}
+      <BoqDocument draft={draft} change={edit} busy={busy||saving} onDownload={download} mode={project.boq_link} onLink={onLink}
         returnLabel={returnLabel} onReturn={onReturn}
         sourceLabel={(copied?'Sizes copied · ':entry?'Selected result · ':'Project inputs · ')+label}
         onFillSizes={label?()=>{edit(withBoqSizes(draft,sizes));setCopied(true)}:undefined}/>

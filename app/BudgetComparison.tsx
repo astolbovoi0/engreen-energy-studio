@@ -3,7 +3,7 @@ import {reportingResult} from './currency-inputs';
 import InfoPopover, {HelpNote} from './InfoPopover';
 import {BudgetPolicyHelp} from './help-content';
 import {pairedRuns, checks} from './sizing-search';
-import {finiteNumber, incrementalNpv} from './financial-comparison';
+import {budgetSummary, finiteNumber, incrementalNpv} from './financial-comparison';
 
 type D = Record<string, any>;
 const fmt = (value: unknown, digits = 2) => {
@@ -23,6 +23,8 @@ export default function BudgetComparison({result, stale, onInspect, onBau}: {
   const currency = result!.project.settings.base_currency;
   return <>{pairs.map(({source, within, without}) => {
     const a = within.result, b = without.result, caseInfo = within.budget_reference || within.case;
+    const budgetA = budgetSummary(within);
+    const budgetB = budgetSummary({...without,budget_reference:caseInfo});
     const hasPareto = !!(within.search?.pareto || without.search?.pareto);
     const aNpv = incrementalNpv(within), bNpv = incrementalNpv(without);
     const npvChange = aNpv === null || bNpv === null ? null : bNpv - aNpv;
@@ -37,6 +39,16 @@ export default function BudgetComparison({result, stale, onInspect, onBau}: {
     const rows: any[] = [
       ...capacityRows,
       ['Gross investment · ' + currency, a.boq.gross, b.boq.gross],
+      ['Outside the budget · ' + currency, budgetA.outsideInvestment, budgetB.outsideInvestment],
+      ['Counted against budget · ' + currency, budgetA.countedInvestment, budgetB.countedInvestment],
+      ...budgetA.limits.flatMap(limit => {
+        const other = budgetB.limits.find(x => x.label === limit.label);
+        const separate = budgetA.mode === 'Separate';
+        return [
+          ...(separate ? [[limit.label + ' counted · ' + currency, limit.investment, other?.investment]] : []),
+          [(separate ? limit.label + ' balance' : 'Budget balance') + ' · ' + currency, limit.remaining, other?.remaining],
+        ];
+      }),
       ['Grants · ' + currency, a.boq.grants, b.boq.grants],
       ['Net initial investment · ' + currency, a.boq.equity, b.boq.equity],
       ['NPV versus BAU · ' + currency, aNpv, bNpv],
@@ -48,7 +60,7 @@ export default function BudgetComparison({result, stale, onInspect, onBau}: {
     ];
     return <section className="card" key={source}>
       <h2>Budget comparison · {source}</h2>
-      <p>{caseInfo.budget_mode === 'Separate' ? `Separate limits: PV ${fmt(caseInfo.pv_budget, 0)} ${currency}; BESS + PCS ${fmt(caseInfo.bess_budget, 0)} ${currency}.` : `Total investment limit: ${fmt(caseInfo.total_budget, 0)} ${currency}.`} Limits apply to gross investment before grants and contributions.</p>
+      <p>{budgetA.limits.map(limit => <b key={limit.label}>{limit.label} limit · {fmt(limit.limit)} {currency}. </b>)}Both columns show the selected costs before funding against the original limits. A negative balance shows how much the design exceeds a limit. Costs outside the budget remain in gross CAPEX.</p>
       <div className="help-note"><span>Budget policy: <b>{within.search?.budget_policy || within.inputs.settings.budget_policy}</b></span><InfoPopover title="How budget policies change the objective"><BudgetPolicyHelp/></InfoPopover></div>
       <HelpNote title="Comparing the two solutions" label="What changes between the two searches">Both searches use the same objective, time series, blackout calendar, grants, technical limits and size steps. The second solution removes the spending limit. Both solutions are evaluated against the original budget for comparison. The displayed differences are without-budget minus within-budget. NPV is always project minus simulated BAU, including the assigned economic value of unserved energy. A solution that fails a service or reserve requirement remains explicitly flagged.</HelpNote>
       {hasPareto && <p className="notice"><b>This is a comparison between the displayed points.</b> Open each Pareto frontier to compare all trade-offs with and without the budget. These designs are not unique optima; choosing another point can change the differences below.</p>}

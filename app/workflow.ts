@@ -1,5 +1,6 @@
 import {factorNames} from './component-factors.ts';
 import {capexIssues} from './capex-lines.ts';
+import {manualItems,prepareWorkbookCosts,workbookCosts} from './boq-costs.ts';
 import {estimateBlockers,badStart} from './dispatch-policy.ts';
 import {capacityPowerMode,capacityCRate,inactiveProjectPowerTarget,usesProjectCRate} from './bau-configuration.ts';
 import {currencyIssues} from './currency-inputs.ts';
@@ -87,7 +88,7 @@ export function relevantSetting(p:D,k:string):boolean {
   if(['search_method','budget_policy'].includes(k))return s.study==='Optimize';
   if(['fast_evaluations','ga_max_evaluations','ga_stall_generations','population','generations','elite','tournament','mutation','seed'].includes(k))return s.study==='Optimize'&&s.search_method!=='Complete search'&&(k!=='elite'||s.objective!=='Multi-objective')&&(k!=='fast_evaluations'||s.search_method==='Fast search')&&(!k.startsWith('ga_')||s.search_method==='Genetic algorithm');
   if(preliminary(p)&&detailedOnlySetting(k))return false;
-  if(k.startsWith('capex_'))return preliminaryRequired(p,k);
+  if(k.startsWith('capex_'))return p.boq_link!=='full'&&preliminaryRequired(p,k);
   if(k==='max_unserved_pct')return s.limit_unserved!==false;
   if(k==='limit_priority_unserved')return s.priority_mode!=='None';
   if(k==='priority_unserved_pct')return s.priority_mode!=='None'&&s.limit_priority_unserved!==false;
@@ -147,7 +148,9 @@ export function issuesFor(p:D,page:string,spec:D,sections:D):Issue[] {
     else if(type!=='bool'&&!opts)num(path,label,v,['step','c_rate','rte','pv_pr','diesel_pf','streetlight_spacing','shipping_capacity','fx_rate'].includes(k)?Number.EPSILON:0,['dod','rte','pv_pr','diesel_pf','mutation'].includes(k)?1:type==='%'?100:Infinity);
   }
   if(page==='Investment costs'&&preliminary(p)){
-    for(const item of capexIssues(p.capex_lines))add(item.path,item.label,item.message);
+    for(const item of capexIssues(Array.isArray(p.capex_lines)?manualItems(p):p.capex_lines))add(item.path,item.label,item.message);
+    const linked=workbookCosts(p);
+    linked.issues.forEach((msg,i)=>add('boq_document.'+i,'BoQ workbook',msg));
   }
   if(page==='Project'){
     // An enabled case can explicitly supply its own reference before it is validated.
@@ -403,7 +406,8 @@ export function allIssues(p:D,spec:D,sections:D):Issue[]{
 export function prepareInputs(p:D):D {
   const prepareCase=(project:D):D=>{
   const n=applyConfiguration(structuredClone(project)),s=n.settings;
-  delete n.boq_document;delete n.boq_requested;delete n.financial_kpis;
+  prepareWorkbookCosts(n);
+  delete n.boq_requested;delete n.financial_kpis;
   for(const [key,value] of Object.entries({...searchDefaults,...existingDefaults}))if(s[key]===undefined)s[key]=value;
   // Only the calculation copy is normalized: saved user inputs remain untouched.
   if(!canEstimateYears(n))s.estimate_energy=false;

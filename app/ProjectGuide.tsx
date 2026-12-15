@@ -40,15 +40,16 @@ export default function ProjectGuide({busy,onContinue,onHome,notice,error}:Props
       <section>
         <Calculator aria-hidden size={24}/>
         <div><h2>Choose your cost detail</h2>
-          <p><strong>Preliminary costs</strong> use installed unit prices, such as cost per kWp of PV or per kWh of battery capacity.</p>
-          <p><strong>Detailed BoQ</strong> builds the investment from quantities, unit rates and applicable taxes. Your chosen estimate feeds the budget check and financial results.</p>
+          <p><strong>Standalone BoQ</strong> uses installed component prices. Preliminary costs can also include manual items.</p>
+          <p><strong>Import additional costs</strong> keeps those prices and links extras such as engineering and transport from your procurement workbook.</p>
+          <p><strong>Full BoQ</strong> uses unit prices from the workbook or the Detailed BoQ screen. The optimizer recalculates equipment costs for each size.</p>
         </div>
       </section>
       <section>
         <ClipboardList aria-hidden size={24}/>
-        <div><h2>Prepare a purchasing list if needed</h2>
-          <p>The optional procurement workbook is a separate Excel bill of quantities (BoQ). Its prices stay separate from the model.</p>
-          <p className="guide-detail">You can return to the same project screen after editing or downloading the workbook.</p>
+        <div><h2>Choose what counts towards your budget</h2>
+          <p>Clear <strong>Include in budget</strong> for an expense covered separately. It still counts in CAPEX and financial returns.</p>
+          <p className="guide-detail">Clear <strong>Use</strong> if an extra is already included in a quote. That removes it from both the investment and the budget.</p>
         </div>
       </section>
     </div>

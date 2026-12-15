@@ -5,6 +5,19 @@ type D=Record<string,any>;
 export const investmentFields=options.fields;
 export const investmentDefaults={investment_mode:options.default_mode,...Object.fromEntries(options.fields.map(f=>[f.key,f.default]))};
 export const preliminary=(p:D)=>p.settings.investment_mode===options.preliminary_mode;
+export const linkedBoq=(p:D)=>preliminary(p)&&(p.boq_link==='extras'||p.boq_link==='full');
+export const investmentLabel=(p:D)=>!preliminary(p)?'Full BoQ · detailed project rates':
+ p.boq_link==='full'?'Full BoQ · workbook unit prices':p.boq_link==='extras'?'Component prices + BoQ extras':'Preliminary component costs';
+export type CostSource='standalone'|'extras'|'full'|'detailed';
+export function selectCostSource(project:D,source:CostSource):D {
+  const next:D={...project,settings:{...project.settings,inputs_reviewed:false,
+    investment_mode:source==='detailed'?options.default_mode:options.preliminary_mode}};
+  if(source==='extras'||source==='full')next.boq_link=source;
+  else delete next.boq_link;
+  // Generated rows in saved runs can always be rebuilt from the workbook.
+  if(Array.isArray(next.capex_lines))next.capex_lines=next.capex_lines.filter((line:D)=>!line.boq_generated);
+  return next;
+}
 export const distributionCostIncluded=(p:D)=>p.settings.system!=='Off-grid'||!p.configuration||p.configuration.distribution===true;
 export function preliminaryRequired(p:D,key:string,resolved=false):boolean {
  if(!resolved){
@@ -39,6 +52,7 @@ export function prepareInvestment(p:D):D {
 }
 export const detailedOnlySetting=(key:string)=>key in options.detail_neutral;
 export function inactiveInvestmentTarget(p:D,target:string):boolean {
+ if(linkedBoq(p)&&p.boq_link==='full'&&target.startsWith('settings.capex_'))return true;
  const parts=target.split('.');return preliminary(p)?parts[0]==='boq_rates'||parts[0]==='settings'&&detailedOnlySetting(parts[1]):parts[0]==='settings'&&parts[1]?.startsWith('capex_');
 }
 
@@ -47,4 +61,4 @@ export function inactiveInvestmentTarget(p:D,target:string):boolean {
  * the user explicitly deselects the option.
  */
 export const boqWorkbookEnabled=(p:D):boolean=>
- p.boq_requested===true||(p.boq_requested===undefined&&!!p.boq_document);
+ linkedBoq(p)||p.boq_requested===true||(p.boq_requested===undefined&&!!p.boq_document);

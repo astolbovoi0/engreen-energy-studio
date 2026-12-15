@@ -16,7 +16,7 @@ export default function ReportMenu({result,entry,busy,boqEnabled=false,onAnnual,
     <button disabled={busy} onClick={()=>onAnnual('boq')}>{quick?'CAPEX only':'BoQ only'}</button>
     {boqEnabled&&<button disabled={busy} onClick={onBoq}>BoQ workbook in two currencies</button>}
    </div>
-   <p>All {years.length} project years. The combined workbook links energy, investment and cash flows.{boqEnabled?' The optional separate BoQ can itemise the selected design without changing the optimization CAPEX.':''}</p>
+   <p>All {years.length} project years. The combined workbook links energy, investment and cash flows.{boqEnabled&&((entry.inputs||result.project).boq_link?' Linked BoQ rates feed the study. Editing the downloaded Excel file leaves the saved study unchanged.':' The optional separate BoQ can itemise the selected design without changing the optimization CAPEX.')}</p>
    {result.dispatch_window&&<><button disabled={busy} onClick={onArchive}>Annual report and all simulated dispatch years (.zip)</button>
    <p>One dispatch workbook per simulated year for this scenario. This can take several minutes. For just one year, open Energy.</p></>}
    {!needsDetailedYears(result)&&<button disabled={busy} onClick={onDetails}>Detailed Excel with interval formulas · all scenarios</button>}
