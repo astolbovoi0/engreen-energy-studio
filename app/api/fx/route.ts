@@ -1,4 +1,10 @@
-export async function GET(request:Request){
+import {lookupResponse} from '../pages-origin.ts';
+
+export async function GET(request: Request) {
+  return lookupResponse(request, await lookup(request));
+}
+
+async function lookup(request:Request){
  const q=new URL(request.url).searchParams;const base=(q.get('base')||'').toUpperCase(),target=(q.get('target')||'').toUpperCase();
  if(!/^[A-Z]{3}$/.test(base)||!/^[A-Z]{3}$/.test(target))return Response.json({error:'Use three-letter currency codes.'},{status:400});
  const source='https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml';
