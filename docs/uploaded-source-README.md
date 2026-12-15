@@ -4,7 +4,7 @@ Strumento web per configurare, simulare e ottimizzare un sistema energetico con 
 
 ## Apri il sito
 
-**[Apri Engreen Energy Studio](https://engreen-energy-studio.miniebony16.chatgpt.site)**
+**[Apri Engreen Energy Studio](https://astolbovoi0.github.io/engreen-energy-studio/)**
 
 Il sito è già ospitato online. Questo repository raccoglie i materiali per svilupparlo, verificarlo e conservarne la storia. Un push del codice su GitHub, da solo, non aggiorna il sito ospitato.
 
