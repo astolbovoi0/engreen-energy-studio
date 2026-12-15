@@ -6,7 +6,7 @@ Engreen Energy Studio accompagna l'utente dal profilo di consumo ai risultati en
 
 ## Apri l'applicazione
 
-### [Apri Engreen Energy Studio](https://engreen-energy-studio.miniebony16.chatgpt.site)
+### [Apri Engreen Energy Studio](https://astolbovoi0.github.io/engreen-energy-studio/)
 
 Per usare il sito basta aprire questo collegamento. Il repository GitHub raccoglie il codice, il motore di calcolo, i test e la documentazione: non è necessario scaricarlo per eseguire uno studio online.
 
