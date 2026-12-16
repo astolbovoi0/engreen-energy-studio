@@ -45,6 +45,7 @@ export function reviewRows(base:D,c:D):ReviewRow[]{
   const budget=(n:any)=>number(n,' '+currency);
   add('Budget before funding',c.budget_mode==='Shared'?budget(c.total_budget):c.budget_mode==='Separate'?
     [has('pv')?'PV '+budget(c.pv_budget):'',has('battery')?'BESS + PCS '+budget(c.bess_budget):''].filter(Boolean).join(' · ')||'No applicable limit':'No limit','Project');
+  if(opt&&c.budget_mode!=='None')add('Budget searches',c.run_without_budget===true?'Within budget and without budget':'Within budget only','Project');
   for(const [key,label,unit] of [['pv','PV',' kWp'],['battery','Battery',' kWh'],['diesel','Diesel',' kW'],['grid','Grid import',' kW']]){
     if(!has(key))continue;
     const d=p.components[key];

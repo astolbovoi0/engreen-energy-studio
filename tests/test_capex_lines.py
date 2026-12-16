@@ -131,6 +131,7 @@ class CapexLinesTests(unittest.TestCase):
 
     def test_search_reprices_candidates_including_zero_capacity(self):
         p = priority_project()
+        p['scenarios'][0]['run_without_budget'] = True
         p['settings'].update(investment_mode='Preliminary component costs', capex_pv=100,
                              capex_diesel=400, capex_other=0, pv_size_step=1, diesel_size_step=1)
         p['capex_lines'] = [line('PV foundation', 'pv', 'fixed', 120),

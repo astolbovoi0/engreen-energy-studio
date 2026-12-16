@@ -16,7 +16,7 @@ def project():
     p['components']['pv'].update(optimize=True,min=0,max=5)
     p['components']['battery'].update(optimize=True,min=0,max=5)
     for i,r in enumerate(p['profiles']):r.update(grid_available=int(i%2==0),pv_capacity_factor=.8 if i in [1,2] else 0)
-    p['scenarios'][0].update(budget_mode='Separate',pv_budget=250,bess_budget=70)
+    p['scenarios'][0].update(budget_mode='Separate',pv_budget=250,bess_budget=70,run_without_budget=True)
     return p
 
 def run(p,overrides=None):return model.run(p,overrides,log=lambda _:None)
@@ -137,6 +137,40 @@ class SizingSearchTests(unittest.TestCase):
         p=project();r=run(p);overrides={a['name']:a['result']['sizes'] for a in r['results']};q=run(p,overrides)
         self.assertTrue(all(a['manual_override'] for a in q['results']));self.assertEqual([a['budget_variant'] for a in q['results']],['within','without']);self.assertEqual([a['result']['financial'] for a in r['results']],[a['result']['financial'] for a in q['results']])
 
+    def test_optional_budget_comparison_does_no_extra_work_by_default(self):
+        for mode in ('Shared','Separate'):
+            p=project()
+            c=p['scenarios'][0]
+            c.update(budget_mode=mode,total_budget=300)
+            c.pop('run_without_budget')
+            single=model.run(p,log=lambda _:None,dispatch_limit=1)
+            self.assertEqual(len(single['results']),1)
+            entry=single['results'][0]
+            self.assertEqual(entry['budget_variant'],'within')
+            self.assertTrue(entry['result']['within_budget'])
+            self.assertEqual(single['dispatch_window']['total_rows'],2*len(p['profiles']))
+            c['run_without_budget']=True
+            both=model.run(p,log=lambda _:None,dispatch_limit=1)
+            self.assertEqual([x['budget_variant'] for x in both['results']],['within','without'])
+            self.assertEqual(entry['result']['npv'],both['results'][0]['result']['npv'])
+            self.assertEqual(entry['result']['sizes'],both['results'][0]['result']['sizes'])
+            c['budget_mode']='None'
+            self.assertEqual(len(run(p)['results']),1)
+
+    def test_mixed_scenarios_only_repeat_requested_case(self):
+        p=project()
+        p['scenarios'].append({**p['scenarios'][0],'name':'Other','run_without_budget':False})
+        entries=run(p)['results']
+        self.assertEqual([e['source_scenario'] for e in entries],['Base','Base','Other'])
+
+    def test_single_excel_keeps_budget_and_omits_comparison(self):
+        p=project()
+        p['scenarios'][0]['run_without_budget']=False
+        raw=reports.export_workbook(ROOT/'public/Engreen_Master.xlsx',run(p))
+        self.assertNotIn('Budget comparison',openpyxl.load_workbook(io.BytesIO(raw)).sheetnames)
+        restored=project_io.read_workbook(io.BytesIO(raw))
+        self.assertEqual(len(run(restored)['results']),1)
+
     def test_paired_excel_has_linked_comparison_and_single_bau_dispatch(self):
         p=project();r=run(p);raw=reports.export_workbook(ROOT/'public/Engreen_Master.xlsx',r);w=openpyxl.load_workbook(io.BytesIO(raw));calc=ExcelValues(w)
         self.assertIn('Budget comparison',w.sheetnames);self.assertIn('Sizing search',w.sheetnames)
@@ -149,6 +183,7 @@ class SizingSearchTests(unittest.TestCase):
                 self.assertAlmostEqual(calc.value('Budget comparison',col+str(rows[label])),value,places=6,msg=label)
         maps=json.loads(w['Methodology']['B40'].value);self.assertEqual(len(maps),2);self.assertEqual(sum(len(m['dispatch_ranges']) for m in maps),2)
         restored=project_io.read_workbook(io.BytesIO(raw));self.assertEqual(restored['settings']['pv_size_step'],2);self.assertEqual(restored['settings']['search_method'],'Complete search');self.assertEqual(len(restored['scenarios']),1)
-        run(restored)
+        self.assertTrue(restored['scenarios'][0]['run_without_budget'])
+        self.assertEqual(len(run(restored)['results']),2)
 
 if __name__=='__main__':unittest.main()

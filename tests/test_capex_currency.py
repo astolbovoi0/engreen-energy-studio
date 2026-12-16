@@ -56,6 +56,7 @@ class CapexCurrencyTests(unittest.TestCase):
 
     def test_shared_budget_variants_convert_base_and_additional_rates_once(self):
         p=quoted_project()
+        p['scenarios'][0]['run_without_budget']=True
         p['settings']['study']='Optimize'
         p['components']['pv'].update(optimize=True,min=0,max=6)
         original=model.run(p,log=lambda _:None)

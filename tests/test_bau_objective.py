@@ -66,7 +66,7 @@ class BauObjectiveTests(unittest.TestCase):
     def test_bau_finishes_before_candidates_and_is_reused_for_budget_comparison(self):
         p=reference_project();p['settings']['study']='Optimize'
         p['components']['pv'].update(optimize=True,min=0,max=6)
-        p['scenarios'][0].update(budget_mode='Shared',total_budget=1000)
+        p['scenarios'][0].update(run_without_budget=True,budget_mode='Shared',total_budget=1000)
         calls=[];calendars=[]
         original_operate=model.operate;original_finance=model.finance;original_evaluate=model.evaluate
         def operating(inputs,sizes,grouped,calendar,*args,**kwargs):

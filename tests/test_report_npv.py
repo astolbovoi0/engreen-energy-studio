@@ -59,7 +59,7 @@ class FinancialReportNpvTests(unittest.TestCase):
     def test_paired_report_uses_valid_incremental_values_and_preserves_a_zero_benefit(self):
         p=reference_project();p['settings'].update(study='Optimize',objective='Max load served')
         p['components']['pv'].update(optimize=True,min=0,max=6)
-        p['scenarios'][0].update(budget_mode='Shared',total_budget=0)
+        p['scenarios'][0].update(run_without_budget=True,budget_mode='Shared',total_budget=0)
         result,book,calc,maps=workbook(p)
         self.assertEqual(len(result['results']),2)
         self.assertAlmostEqual(result['results'][0]['result']['npv'],0,places=7)
@@ -72,7 +72,7 @@ class FinancialReportNpvTests(unittest.TestCase):
     def test_paired_report_without_bau_does_not_convert_missing_benefits_to_zero(self):
         p=reference_project();p['settings'].update(use_bau=False,study='Optimize',objective='Max load served')
         p['components']['pv'].update(optimize=True,min=0,max=6)
-        p['scenarios'][0].update(budget_mode='Shared',total_budget=1000)
+        p['scenarios'][0].update(run_without_budget=True,budget_mode='Shared',total_budget=1000)
         result,book,calc,maps=workbook(p)
         self.assertEqual(len(result['results']),2)
         ws=book['Budget comparison'];row=next(cell.row for cell in ws['A'] if cell.value=='NPV - Versus BAU')

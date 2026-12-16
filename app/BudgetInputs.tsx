@@ -23,6 +23,19 @@ export function budgetLabel(item: D | undefined, currency = ''): string {
   return item.budget_mode === 'Shared' ? 'Total limit: ' + amount(item.total_budget) : 'Separate PV and BESS + PCS limits';
 }
 
+export function BudgetRunOption({item, index, study, disabled, onChange}: Pick<Props, 'item'|'index'|'study'|'disabled'|'onChange'>) {
+  if (study !== 'Optimize' || !['Shared','Separate'].includes(item.budget_mode)) return null;
+  const id = fieldId('scenarios.'+index+'.run_without_budget');
+  return <div className="budget-input-heading">
+    <label className="toggle" htmlFor={id}>
+      <input id={id} type="checkbox" checked={item.run_without_budget===true} disabled={disabled}
+        onChange={event=>onChange('run_without_budget',event.target.checked)}/>
+      Also run without budget
+    </label>
+    <InfoPopover title="Optional budget comparison"><p>Run a second optimization with the same loads, blackout calendar and technical limits. Only the spending cap is removed. Leave this off to run just the budgeted design.</p></InfoPopover>
+  </div>;
+}
+
 export default function BudgetInputs({item, index, currency, study, hasPV, hasBESS, disabled, problems = [], onChange, onCurrency}: Props) {
   const enabled = ['Shared', 'Separate'].includes(item.budget_mode);
   const prefix = `scenarios.${index}.`;
@@ -46,8 +59,9 @@ export default function BudgetInputs({item, index, currency, study, hasPV, hasBE
       </fieldset>
       {!validCurrency && <p className="budget-input-status">Choose the cost currency before entering an amount. <button type="button" onClick={onCurrency}>Choose cost currency</button></p>}
       <div className="formgrid">{item.budget_mode === 'Shared' ? amount('total_budget', 'Total investment budget') : <>{hasPV && amount('pv_budget', 'PV investment budget')}{hasBESS && amount('bess_budget', 'BESS + PCS investment budget')}</>}</div>
+      <BudgetRunOption item={item} index={index} study={study} disabled={disabled} onChange={onChange}/>
       {item.budget_mode === 'Separate' && !hasPV && !hasBESS && <p className="warning">This system has no PV or BESS to constrain. Choose Total project budget to limit its initial investment.</p>}
-      <p className="budget-input-status"><b>Limits apply before grants and contributions.</b> {item.budget_mode === 'Separate' && 'Project-wide items stay outside both limits. '}Clearing “Include in budget” keeps the cost in CAPEX and the financial results. {study === 'Optimize' ? 'The optimizer checks the budget at each size and also shows an alternative without the limit.' : 'Simulation keeps your chosen capacities and reports whether they exceed the budget.'}</p>
+      <p className="budget-input-status"><b>Limits apply before grants and contributions.</b> {item.budget_mode === 'Separate' && 'Project-wide items stay outside both limits. '}Clearing “Include in budget” keeps the cost in CAPEX and the financial results. {study === 'Optimize' ? 'The optimizer checks the budget at each size.' : 'Simulation keeps your chosen capacities and reports whether they exceed the budget.'}</p>
     </>}
   </div>;
 }
