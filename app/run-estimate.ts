@@ -29,7 +29,7 @@ export function plannedWork(project:D){
  for(const scenario of project.scenarios||[]){
   if(!scenario.enabled)continue;
   const p=scenario.changes?.length?resolveScenarioInputs(project,scenario):project;
-  const s=p.settings, optimize=s.study==='Optimize',copies=optimize&&scenario.budget_mode!=='None'?2:1;
+  const s=p.settings, optimize=s.study==='Optimize',copies=optimize&&scenario.budget_mode!=='None'&&scenario.run_without_budget===true?2:1;
   const load=rowCounts(p,counts);
   if(!load)return null;
   solutions+=copies;

@@ -23,6 +23,8 @@ test('planning accounts for optimization mode, caps, paired solutions, enabled s
  assert.deepEqual(plannedWork(p),{screening:0,horizon:60,solutions:1,baseline:1,rows:8760*62*20});
  s.optimization_precision='Quick';
  p.scenarios[0].budget_mode='Shared';
+ assert.deepEqual(plannedWork(p),{screening:60,horizon:0,solutions:1,baseline:1,rows:8760*(60+2*20)});
+ p.scenarios[0].run_without_budget=true;
  assert.deepEqual(plannedWork(p),{screening:120,horizon:0,solutions:2,baseline:1,rows:8760*(120+3*20)});
  p.scenarios.push({enabled:false,budget_mode:'Separate'});
  assert.equal(plannedWork(p).solutions,2);

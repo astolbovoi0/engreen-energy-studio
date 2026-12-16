@@ -146,7 +146,15 @@ def read_workbook(path):
     p['years']=read_years(w['Years'])
     import demand
     demand.read_study(w,p)
-    p['scenarios']=[dict(zip(CASE_FIELDS,[c.value for c in row])) for row in w['Scenarios'].iter_rows(min_row=7,max_col=len(CASE_FIELDS)) if row[0].value is not None]
+    cases=w['Scenarios']
+    has_comparison=cases['H6'].value=='Run without budget'
+    p['scenarios']=[]
+    for row in cases.iter_rows(min_row=7,max_col=8,values_only=True):
+        if row[0] is None:continue
+        case=dict(zip(CASE_FIELDS,row))
+        if has_comparison and row[7] not in (None,'') and truth(row[7]):
+            case['run_without_budget']=True
+        p['scenarios'].append(case)
     if 'Scenario changes' in w.sheetnames:
         for row in w['Scenario changes'].iter_rows(min_row=2,max_col=3,values_only=True):
             if row[0] is None:continue

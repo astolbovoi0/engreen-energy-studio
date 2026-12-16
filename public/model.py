@@ -845,6 +845,12 @@ def dispatch_comparisons(p,z,grouped,calendars,bau,result,progress):
     return sorted(warnings,key=lambda item:-item['delta_npv'])
 
 
+def compare_without_budget(settings,case):
+    """The extra search is independent of the BAU calculation."""
+    return (settings['study']=='Optimize' and case['budget_mode'] in ('Shared','Separate')
+            and case.get('run_without_budget') is True)
+
+
 def dispatch_count(base,cases):
     """Count intervals without copying the profile table for each scenario."""
     counts=Counter(str(r.get('profile','Base')) for r in base['profiles'])
@@ -857,7 +863,7 @@ def dispatch_count(base,cases):
         if truth(s.get('growth_enabled',False)) and len(profiles)>5:
             profiles[5:]=[profiles[4]]*(len(profiles)-5)
         # Paired budget variants share one BAU.
-        copies=1+int(truth(s['use_bau']))+int(s['study']=='Optimize' and case['budget_mode']!='None')
+        copies=1+int(truth(s['use_bau']))+int(compare_without_budget(s,case))
         total+=copies*sum(counts[name] for name in simulated_years(s,profiles))
     return total
 
@@ -911,7 +917,7 @@ def run(p,overrides=None,log=print,*,dispatch_limit=None):
         count=dispatch_count(base,cases)
         if count>dispatch_limit:
             window=dict(total_rows=count,scenario=cases[0]['name'],year=1)
-    progress=Progress(log);solutions_total=sum(1+int(base['settings']['study']=='Optimize' and c['budget_mode']!='None') for c in cases);solution_index=0
+    progress=Progress(log);solutions_total=sum(1+int(compare_without_budget(base['settings'],c)) for c in cases);solution_index=0
     progress.emit('run_start','Preparing the project and enabled scenarios.',phase='Preparing project',scenarios_total=len(cases),solutions_total=solutions_total,currency=base['settings']['base_currency'])
     results=[];names={c['name'] for c in cases}
     for case_index,case in enumerate(cases,1):
@@ -930,12 +936,13 @@ def run(p,overrides=None,log=print,*,dispatch_limit=None):
                         **({'dispatch_year':0} if window else {}))
             b=existing_assets.zero_basis(p) if existing_assets.independent(p) else boq(p,bz,True);b['gross']=numeric(p.get('bau_initial_capex',0),'BAU initial CAPEX');b['equity']=b['gross'];b['grants']=0
             bau=dict(sizes=bz,annual=a,dispatch=d,financial=finance(p,bz,a,b,True),boq=b)
-        paired=s['study']=='Optimize' and case['budget_mode']!='None'
-        variants=[('within' if paired else 'none',case)]
+        limited=s['study']=='Optimize' and case['budget_mode']!='None'
+        paired=compare_without_budget(s,case)
+        variants=[('within' if limited else 'none',case)]
         if paired:
             stem=case['name']+' · Without budget';name=stem;i=2
             while name in names:name=stem+' ('+str(i)+')';i+=1
-            names.add(name);variants.append(('without',{**case,'name':name,'budget_mode':'None'}))
+            names.add(name);variants.append(('without',{**case,'name':name,'budget_mode':'None','run_without_budget':False}))
         seeds=[];cache={};context=None
         for variant,calculation_case in variants:
             name=calculation_case['name'];history=[];info={};manual=bool(overrides and name in overrides)
@@ -982,7 +989,7 @@ def run(p,overrides=None,log=print,*,dispatch_limit=None):
             if variant=='within':seeds=[point['sizes'] for point in info['pareto']['points']] if pareto.enabled(s) and info.get('pareto',{}).get('points') else [z]
             # Store the large shared BAU dispatch once for both budget variants.
             saved_bau={k:v for k,v in bau.items() if k!='dispatch'} if bau and variant=='without' else bau
-            results.append(dict(name=name,source_scenario=case['name'],budget_variant=variant,budget_reference=copy.deepcopy(case) if paired else None,case=copy.deepcopy(calculation_case),inputs={k:v for k,v in p.items() if k not in ['profiles','scenarios']},result=result,bau=saved_bau,**({'bau_ref':case['name']} if bau and variant=='without' else {}),history=history,search=info,manual_override=manual))
+            results.append(dict(name=name,source_scenario=case['name'],budget_variant=variant,budget_reference=copy.deepcopy(case) if limited else None,case=copy.deepcopy(calculation_case),inputs={k:v for k,v in p.items() if k not in ['profiles','scenarios']},result=result,bau=saved_bau,**({'bau_ref':case['name']} if bau and variant=='without' else {}),history=history,search=info,manual_override=manual))
     progress.emit('run_complete','Both calculation and checks are finished. Preparing the results for display.',phase='Preparing result tables')
     output=dict(version=2,project=base,results=results)
     if window:output['dispatch_window']=window

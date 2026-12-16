@@ -96,6 +96,7 @@ class DispatchWindow(unittest.TestCase):
     def test_budget_variants_share_bau_and_replay_selected_sizes(self):
         p=budget_project()
         p['settings']['study']='Optimize'
+        p['scenarios'][0]['run_without_budget']=True
         p['components']['pv'].update(optimize=True,min=0,max=5)
         full=call('run',dict(project=p))
         run=call('run',dict(project=p,dispatch_limit=1))

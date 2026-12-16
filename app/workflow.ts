@@ -67,7 +67,7 @@ export function freshProject(seed:D):D {
   p.bau_initial_capex=null;
   for(const y of p.years)for(const k of ['diesel_price','diesel_yield','hh_tariff','business_tariff','anchor_tariff','hh_fee','business_fee','anchor_fee','capacity_revenue','discount'])y[k]=null;
   for(const k of Object.keys(p.boq_rates))p.boq_rates[k]=[75,76].includes(Number(k))?0:null;
-  p.scenarios=p.scenarios.map((c:D)=>({...c,budget_mode:'None',pv_budget:null,bess_budget:null,total_budget:null,changes:[]}));
+  p.scenarios=p.scenarios.map((c:D)=>({...c,budget_mode:'None',run_without_budget:false,pv_budget:null,bess_budget:null,total_budget:null,changes:[]}));
   p.accepted_defaults=[];
   p.configuration={...newConfiguration(),distribution_losses:false};
   p.settings.distribution_loss=0;
@@ -198,7 +198,7 @@ export function issuesFor(p:D,page:string,spec:D,sections:D):Issue[] {
     }
     if((s.search_method||'Fast search')==='Fast search'&&(!Number.isInteger(s.fast_evaluations??100)||Number(s.fast_evaluations??100)<4))add('settings.fast_evaluations','Maximum simulated designs','Enter a whole number of at least 4.');
     if(s.search_method==='Genetic algorithm')for(const [key,minimum] of [['ga_max_evaluations',4],['ga_stall_generations',0]] as const)if(!Number.isInteger(s[key])||s[key]<minimum)add('settings.'+key,key,'Enter a whole number of at least '+minimum+'.');
-    const grid=gridSummary(p);if(s.search_method==='Complete search'&&grid.count!==null&&grid.count>COMPLETE_LIMIT)add('settings.search_method','Complete search size',`The technical grid has ${grid.count.toLocaleString('en-GB')} combinations. A comparison without budget uses that full grid. Increase the size steps, reduce technical maxima or select ${s.objective==='Multi-objective'?'Genetic algorithm':'Fast search'} (complete-search limit ${COMPLETE_LIMIT.toLocaleString('en-GB')}).`);
+    const grid=gridSummary(p);if(s.search_method==='Complete search'&&grid.count!==null&&grid.count>COMPLETE_LIMIT&&p.scenarios.some((c:D)=>c.enabled&&(c.budget_mode==='None'||c.run_without_budget===true)))add('settings.search_method','Complete search size',`The technical grid has ${grid.count.toLocaleString('en-GB')} combinations. A search without a spending limit uses the full grid. Increase the size steps, reduce technical maxima or select ${s.objective==='Multi-objective'?'Genetic algorithm':'Fast search'} (complete-search limit ${COMPLETE_LIMIT.toLocaleString('en-GB')}).`);
   }
   if(page==='Operating costs'&&s.use_bau&&s.bau_cost_mode==='Independent amounts')for(const k of keys)if(componentSelected(p,k,'bau_components'))for(const prefix of ['om','replacement','residual'])num('settings.bau_'+prefix+'_'+k,'Existing '+names[k]+' '+prefix,s['bau_'+prefix+'_'+k]);
   if(page==='Operating costs')for(const scope of ['components',...(s.use_bau?['bau_components']:[])])for(const k of keys){
@@ -469,6 +469,9 @@ export function prepareInputs(p:D):D {
     for(const key of Object.keys(prepared.boq_rates))if(!['75','76'].includes(key))delta('boq_rates.'+key,prepared.boq_rates[key],effective.boq_rates[key]);
     for(let i=0;i<prepared.years.length;i++)for(const key of Object.keys(prepared.years[i]))if(key!=='year')delta(`years.${prepared.years[i].year}.${key}`,prepared.years[i][key],effective.years[i][key]);
     delta('bau_initial_capex',prepared.bau_initial_capex,effective.bau_initial_capex);
+    // Only the explicit opt-in changes the calculation signature of a saved project.
+    if(prepared.settings.study!=='Optimize'||c.budget_mode==='None'||c.run_without_budget!==true)delete prepared.scenarios[0].run_without_budget;
+    else prepared.scenarios[0].run_without_budget=true;
     return {...prepared.scenarios[0],entered_changes:structuredClone(c.entered_changes??c.changes??[]),changes};
   });
   n.sources=[...(n.sources||[]).filter((x:D)=>x.kind!=='Input choices'),{kind:'Input choices',accepted_defaults:n.accepted_defaults||[],policy:'Each enabled case is resolved before inactive blanks receive neutral placeholders. Required values remain explicit; no active price, budget, size, location or load is inferred.'}];
