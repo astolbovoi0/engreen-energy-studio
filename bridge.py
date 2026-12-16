@@ -68,6 +68,12 @@ def handle(action,request):
         if a.get('dispatch_window'):
             raise ValueError('This large run stores one dispatch year at a time. Download the combined annual workbook, cash flow or a separate dispatch year.')
         data=reports.export_workbook('Engreen_Master.xlsx',a);return json.dumps({'xlsx':base64.b64encode(data).decode()})
+    if action=='global_report':
+        import flex_report
+        # The worker transfers the XLSX buffer directly, without a second base64 copy.
+        data=flex_report.export(a['project'],a['entry'])
+        Path('global-results.xlsx').write_bytes(data)
+        return '{}'
     if action=='annual_report':
         import annual_reports
         data=annual_reports.export(a['run'],a['kind'])

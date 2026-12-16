@@ -736,6 +736,8 @@ def optimize(p,case,grouped,calendars,bau,log=print,seeds=None,diagnostics=None,
     full=precision=='Detailed' or len(p['years'])==1
     verify=precision=='Standard' and not full
     screened=[]
+    # Keep one compact row per evaluated design and phase for the global workbook.
+    candidates={}
     reused=0
 
     def key(z,horizon):
@@ -749,6 +751,12 @@ def optimize(p,case,grouped,calendars,bau,log=print,seeds=None,diagnostics=None,
                 if progress:progress.emit('year',f'Sizing with the demand and operating conditions of year {n}.',year=n,year_total=len(p['years']))
                 r=evaluate(sizing,z,grouped,calendars,reference,sizing_projection=projection)
             cache[k]=_sizing_score(r)
+        if k not in candidates:
+            record=cache[k]; metrics=record.get('pareto_metrics') or {}
+            candidates[k]=[int(horizon),*k[1:],record['boq']['gross'],record['boq']['equity'],
+                           record['feasible'],record['violation'],record['npv'],record.get('irr'),
+                           metrics.get('lcoe_net'),record['unserved'],metrics.get('emissions_kg'),
+                           metrics.get('served_pct'),record.get('irr_status')]
         return cache[k]
     def calculation(z):
         nonlocal reused
@@ -781,6 +789,7 @@ def optimize(p,case,grouped,calendars,bau,log=print,seeds=None,diagnostics=None,
     if 'pareto' in info:
         info['pareto'].update(sizing_year=n,sizing_profile=year['profile'],
                             sizing_method=method,optimization_precision=precision)
+    info['candidate_rows_v1']=list(candidates.values())
     if diagnostics is not None:diagnostics.update(info)
     return z,history
 
@@ -978,3 +987,4 @@ def run(p,overrides=None,log=print,*,dispatch_limit=None):
     output=dict(version=2,project=base,results=results)
     if window:output['dispatch_window']=window
     return output
+

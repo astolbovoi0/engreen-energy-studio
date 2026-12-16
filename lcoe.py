@@ -18,7 +18,7 @@ def factored(year, field, amounts, retained=()):
     return total * common
 
 
-def calculate(p, z, annual, boq, rows, baseline, old_basis):
+def calculate(p, z, annual, boq, rows, baseline, old_basis, *, breakdown=None):
     """Discount useful solar generation at the PV bus exactly once.
 
     Count direct demand, exports and energy sent to the battery when generated.
@@ -29,7 +29,7 @@ def calculate(p, z, annual, boq, rows, baseline, old_basis):
     """
     energy = sum((year['pv'] - year['curtail']) * flow['factor']
                  for year, flow in zip(annual, rows))
-    if energy <= 1e-9:
+    if energy <= 1e-9 and breakdown is None:
         return None
     s = p['settings']
     assets = boq['assets']
@@ -78,5 +78,8 @@ def calculate(p, z, annual, boq, rows, baseline, old_basis):
             residual += credit * fraction
         om = factored(y, 'om_factor', maintenance, old_om)
         renewal = factored(y, 'replacement_factor', renewals, old_renewals)
+        if breakdown is not None:
+            breakdown.append((om, renewal, residual))
         cost += (om + renewal - residual) * flow['factor']
-    return cost / energy
+    return cost / energy if energy > 1e-9 else None
+
