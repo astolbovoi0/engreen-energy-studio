@@ -1,5 +1,5 @@
 import {boqSections,calculateBoq,eligibleWorkbookRows,type BoqDraft} from './boq-document.ts';
-import {investmentFields,linkedBoq,preliminaryRequired,distributionCostIncluded} from './investment.ts';
+import {selectCostSource,investmentFields,linkedBoq,preliminaryRequired,distributionCostIncluded} from './investment.ts';
 
 type D=Record<string,any>;
 const equipment:Record<number,string>={21:'pv',22:'pv',23:'pv',24:'battery',25:'battery',28:'diesel'};
@@ -97,4 +97,28 @@ export function prepareWorkbookCosts(p:D) {
   const {rows}=workbookCosts(p);
   p.capex_lines=[...manualItems(p),...rows];
   if(p.boq_link==='full')for(const field of investmentFields)p.settings[field.key]=0;
+}
+
+// Copy editable lines, including percentage bases, without a live workbook link.
+export function copyWorkbookPrices(p:D):{project?:D;error?:string}{
+  const source=selectCostSource(p,'full');
+  const {rows,issues}=workbookCosts(source);
+  if(issues.length)return {error:issues.join(' ')};
+  if(!rows.length)return {error:'Enter prices in the BoQ workbook first.'};
+  const next=selectCostSource(p,'standalone');
+  const manual=manualItems(next).filter(line=>line.boq_row==null);
+  const copies=rows.map(row=>{
+    const copy={...row};
+    delete copy.boq_generated;
+    return copy;
+  });
+  for(const field of investmentFields){
+    if(p.boq_link==='full'||(field.component!=='other'&&copies.some(row=>row.component===field.component&&row.enabled&&row.boq_row!==85))||next.settings[field.key]==null)
+      next.settings[field.key]=0;
+  }
+  next.capex_lines=[...manual,...copies];
+  next.boq_snapshot='full';
+  next.boq_requested=true;
+  delete next.boq_link;
+  return {project:next};
 }

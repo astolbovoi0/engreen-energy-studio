@@ -15,6 +15,7 @@ import {currencyCodeHint,inputCurrency,reportingEntry,reportingDispatchValue,rep
 import {SizingBasis} from './StudyBasis';
 import BoqGuide from './BoqGuide';
 import ComponentFactors from './ComponentFactors';
+import InvestmentMode from './InvestmentMode';
 import BoqWorkspace from './BoqWorkspace';
 import type {BoqDraft} from './boq-document';
 import DependencyReview from './DependencyReview';
@@ -24,7 +25,7 @@ import {exportName,runScope} from './export-name';
 import {scenarioCheckpoint} from './scenario-history';
 import DispatchSetup,{OperatingAlerts} from './DispatchSetup';
 import {applyAlternative,needsDetailedYears} from './dispatch-policy';
-import InvestmentMode from './InvestmentMode';
+
 import CapexEditor,{CapexBreakdown} from './CapexEditor';
 import ExistingAssets from './ExistingAssets';
 import BauConfiguration from './BauConfiguration';
@@ -62,7 +63,7 @@ import {selectedKpis} from './financial-kpis';
 import {incrementalNpv} from './financial-comparison';
 import {runForDownload} from './project-state';
 import {gridSummary,COMPLETE_LIMIT} from './sizing-search';
-import {preliminary,distributionCostIncluded,inactiveInvestmentTarget,boqWorkbookEnabled,linkedBoq,selectCostSource,investmentLabel} from './investment';
+import {preliminary,distributionCostIncluded,inactiveInvestmentTarget,boqWorkbookEnabled,investmentLabel} from './investment';
 import ProfileRepeat from './ProfileRepeat';
 import ProfileSummary from './ProfileSummary';
 import ConstantLoad from './ConstantLoad';
@@ -838,10 +839,7 @@ export default function Home() {
  {err && <div className="error" role="alert">{err}<button onClick={() => Err('')}>Dismiss</button></div>}{notice && <div className="notice" role="status">{notice}</div>}{showProject && dirty && result && <div className="warning">{freshness.message}</div>}
  {projectActive&&boqOpen&&boqWorkbookEnabled(p)&&<BoqWorkspace project={p} change={editBoq} busy={busy||pendingSize} entry={freshness.fresh&&!pendingSize?rawChosen:undefined}
    returnLabel={pageNames[tab]||tab} onReturn={()=>setBoqOpen(false)} saveState={saveState}
-   onLink={source=>{
-      change(selectCostSource(latestProject.current!,source));setBoqOpen(false);navigate('Investment costs');
-      Notice('Workbook linked. Review the cost items and check what counts towards your budget.');
-   }}/>}
+   />}
  {tab==='Financial KPIs'&&<FinancialKpis project={p} change={editKpis} disabled={!!(busy||pendingSize)} open={navigate} returnTo={kpiReturn==='Review'||result?kpiReturn:undefined}/>}
  {tab === 'Review' && <section className="card reviewcard"><span className="eyebrow">BEFORE YOU RUN</span><h2>Review your study</h2><p>Check the study scope and assumptions below. Run the input checks before confirming this study.</p><div className="reviewgrid">{[['Study', p.settings.study], ['Energy calculation',estimatesActive(p)?'Simulated years 1–5 and '+p.settings.life+(p.settings.life===7?' · estimated year 6':' · estimated years 6–'+(p.settings.life-1)):'Every year simulated'], ['Included components', keys.filter(k => k !== 'power' && componentSelected(p, k)).map(k => labels[k]).join(', ')], ['System', p.settings.system], ['Objective', p.settings.study==='Simulate'?'Simulate known capacities':p.settings.objective + (['Max NPV','Max IRR'].includes(p.settings.objective)?(p.settings.use_bau?' versus BAU':' · BAU required'):'')], ['Investment budget', isAnalysis(p)?'Set per scenario':budgetLabel(p.scenarios[0],inputCurrency(p,'scenarios.*.total_budget'))], ['Economic horizon', p.settings.life + ' years'], ['Time step', blank(p.settings.step)?'Not set':Number(p.settings.step)*60+' min'], ['Demand', p.profiles.length + ' profile intervals'], ['Profile treatment', p.settings.period_mode], ['State between years', operatingValue(p.settings,'annual_state_mode')], ['Blackout calendar', p.settings.system==='Off-grid'?'Off-grid · no grid supply':p.settings.grid_mode==='Profile'?'Supplied calendar, shared by BAU and candidates':p.settings.grid_mode==='Random'?'Generated once per scenario and year, shared by BAU and candidates':'No blackouts'], ['Scenarios', p.scenarios.filter((c: D) => c.enabled).length]].map(([k, v]) => <div key={String(k)}><span>{k}</span><b>{v}</b></div>)}</div><div className="actions"><button onClick={openBudget}>Review investment budget</button></div><KpiReview project={p} onEdit={openKpis} disabled={!!(busy||pendingSize)}/><ReviewInputs project={p} onOpen={navigate}/><h3>Defaults you explicitly accepted</h3>{!(p.accepted_defaults || []).length ? <p>None. No suggested technical default has been accepted.</p> : <ul>{p.accepted_defaults.map((d: D) => <li key={d.path}>{approvedDefaults[d.path]?.name || d.path.split('.')[1]}: {approvedDefaults[d.path]?.label || String(d.value)}{p.settings[d.path.split('.')[1]] !== d.value ? ' · subsequently edited' : ''}</li>)}</ul>}<p>Other visible operating settings must also be reviewed. Prices, capacities, budgets, demand and location are never inferred. A complete annual profile is reused according to Annual assumptions; Annualize sample scales annual totals explicitly.</p><RunEstimate project={p}/><div className="actions"><button className="primary" disabled={busy} onClick={validateReview}>Check all inputs</button><span className={validated ? 'success' : ''}>{validated ? 'Input checks passed' : 'Final check required'}</span></div><label className="toggle"><input type="checkbox" checked={p.settings.inputs_reviewed} disabled={!validated} onChange={e => setting('inputs_reviewed', e.target.checked)}/>I have reviewed all inputs, operating rules and costs.</label><button className="primary runfinal" onClick={run} disabled={busy || !validated || !p.settings.inputs_reviewed}>{p.settings.study === 'Optimize' ? 'Optimize sizes' : 'Simulate my sizes'}</button><p>After the run you can change any selected capacity and resimulate the energy and financial results.</p></section>}
  {tab==='Overview'&&!projectActive&&<Welcome busy={busy} onNew={newProject} onOpen={()=>openSavedProjects()} onImport={()=>openProjectFile()}/>}
@@ -858,28 +856,20 @@ export default function Home() {
 
  {tab === 'Project' && <section className="card">{group('Project','Calculation currency')}<HelpNote title="Calculation, input and results currencies">Choose one common currency for comparing project and BAU cash flows. In Prices & funding you can assign different input currencies to purchases and revenues, enter their exchange rates, and select the currency of the results. Changing the currency keeps your existing amounts. Review them and the exchange rates after a change.</HelpNote></section>}
  {tab==='Project'&&<AnnualDemandPathway project={p} change={change} busy={busy} onProfiles={()=>navigate('Load profiles')} onYears={()=>{YearGroup('Demand and users');navigate('Years')}}/>}
- {tab === 'Project' && <InvestmentMode project={p} change={change} busy={busy}/>}
+
  {tab==='Project'&&<section className="card">
-   {linkedBoq(p)?<>
-   <h2>Linked BoQ workbook</h2>
-   <p>Enter unit prices in your calculation currency, or use the second currency and exchange rate to convert them. Edits here update CAPEX automatically. Excel downloads are independent copies.</p>
-   <div className="actions"><button type="button" className="primary" aria-haspopup="dialog" disabled={busy||pendingSize} onClick={openBoq}>{p.boq_document?'Continue BoQ workbook':'Open BoQ workbook'}</button>
-   <button type="button" onClick={()=>navigate('Investment costs')}>Review CAPEX breakdown</button></div>
-   </>:<>
+   <InvestmentMode project={p} change={change} busy={busy}/>
    <h2>Optional procurement BoQ Excel</h2>
    <label className="toggle"><input type="checkbox" aria-label="Create a separate BoQ Excel" checked={boqWorkbookEnabled(p)} disabled={busy||pendingSize} onChange={event=>editBoq(event.target.checked)}/>I want to prepare a separate BoQ Excel workbook</label>
-   {boqWorkbookEnabled(p)&&<><p>Prepare quantities and prices in two currencies. You can return here at any step and reopen the workbook with your entries. The workbook leaves optimization costs and simulation results unchanged.</p>
+   {boqWorkbookEnabled(p)&&<><p>Enter quantities and prices here. In Investment costs, enter prices manually or use Retrieve from BoQ to copy them once.</p>
    <button type="button" aria-haspopup="dialog" disabled={busy||pendingSize} onClick={openBoq}>{p.boq_document?'Continue BoQ workbook':'Open BoQ workbook'}</button></>}
-   </>}
+
  </section>}
  {tab === 'Project' && <SystemSetup project={p} change={change} busy={busy}/>}
  {tab === 'Project' && <section className="card"><h2>How would you like to size the system?</h2><p>Enter the project inputs here. Excel is an optional report after calculation.</p><div className="studychoices"><button aria-pressed={p.settings.study === 'Simulate'} onClick={() => setting('study', 'Simulate')}><b>Use my sizes</b><span>Enter capacities in Components and simulate their operation.</span></button><button aria-pressed={p.settings.study === 'Optimize'} onClick={() => setting('study', 'Optimize')}><b>Optimize sizes</b><span>Choose component ranges and budgets. Review or change the proposed capacities afterwards.</span></button></div><button onClick={() => navigate('Components')}>Set component sizes</button></section>}
  {tab==='Project'&&!isAnalysis(p)&&<section className="card"><h2>Investment budget</h2>{budgetFields(0)}<p>This is the case you will calculate first. Alternative budgets and assumptions can be explored afterwards in Scenarios & sensitivity.</p></section>}
  {tab==='Investment costs'&&<CapexEditor project={p} change={change} busy={busy||pendingSize} invalidPaths={invalidPaths}
-   onOpenBoq={()=>{
-     if(!boqWorkbookEnabled(p))editBoq(true);
-     openBoq();
-   }}/>}
+   onOpenBoq={boqWorkbookEnabled(p)?openBoq:undefined}/>}
  {['Investment costs','BoQ rates','Energy prices'].includes(tab)&&!isAnalysis(p)&&<section className="card"><h2>Investment budget</h2>{budgetFields(0)}</section>}
 
  {tab==='GA'&&<SearchGuide project={p} change={change} busy={busy}/>}
