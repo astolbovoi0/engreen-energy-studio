@@ -228,8 +228,12 @@ def fill_inputs(w,p):
         for j,k in enumerate(PROFILE_FIELDS,1):w['Profiles'].cell(i,j,row.get(k))
     for i,item in enumerate(schema()['boq_items'],7):
         if item['row'] not in [75,76]:w['BoQ rates'].cell(i,5,p['boq_rates'][str(item['row'])])
+    w['Scenarios']['H6']='Run without budget'
+    w['Scenarios']['H6']._style=copy.copy(w['Scenarios']['G6']._style)
+    w['Scenarios'].column_dimensions['H'].width=26
     for i,c in enumerate(p['scenarios'],7):
         for j,k in enumerate(CASE_FIELDS,1):w['Scenarios'].cell(i,j,c[k])
+        w['Scenarios'].cell(i,8,c.get('run_without_budget') is True)
     if 'Scenario changes' in w.sheetnames:del w['Scenario changes']
     changes=[(c['name'],x['target'],x['value']) for c in p['scenarios'] for x in c.get('changes',[])]
     if changes:
@@ -795,6 +799,7 @@ def business_plan(ws,start,p,size_refs,R,br,yranges,baseline=False,bau_npv=None,
 def write_search_comparison(w,result,maps,budgets):
     mapping={m['name']:m for m in maps}
     pairs=[(a,next((b for b in result['results'] if b.get('budget_variant')=='without' and b.get('source_scenario')==a.get('source_scenario')),None)) for a in result['results'] if a.get('budget_variant')=='within']
+    pairs=[(a,b) for a,b in pairs if b is not None]
     if pairs:
         ws=w.create_sheet('Budget comparison');ws.freeze_panes='B5'
         for c,width in [('A',46),('B',30),('C',30),('D',30)]:ws.column_dimensions[c].width=width
