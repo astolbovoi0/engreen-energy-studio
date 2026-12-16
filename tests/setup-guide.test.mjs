@@ -41,35 +41,26 @@ test('the guide has two exits to setup and an independent route home',()=>{
   assert(buttons(render({busy:true})).every(x=>x.props.disabled));
 });
 
-test('switching among three modes retains quoted prices and independent drafts',()=>{
+test('setup defaults to manual pricing and saved links can be detached without losing quotes',()=>{
   const render=load('InvestmentMode');
   let project=freshProject(seed);
-  project.configuration.components.pv=true;
-  project.components.pv.fixed=10;
   project.settings.capex_pv=1200;
   project.boq_rates['21']=510;
-  project.boq_requested=false;
-  project.settings.inputs_reviewed=true;
-  const select=i=>buttons(render({project,change:next=>{project=next;}}))[i].props.onClick();
-  select(2);
-  assert.equal(project.settings.inputs_reviewed,false);
-  assert(pages(project).includes('BoQ rates'));
-  assert(!pages(project).includes('Investment costs'));
+  const view=()=>render({project,change:next=>{project=next;}});
+  assert.equal(view(),null);
   assert.equal(investment.boqWorkbookEnabled(project),false);
-  project.boq_requested=true;
-  select(0);
-  assert(pages(project).includes('Investment costs'));
-  assert(!pages(project).includes('BoQ rates'));
-  assert.equal(investment.boqWorkbookEnabled(project),true);
-  assert.equal(project.settings.capex_pv,1200);
-  assert.equal(project.boq_rates['21'],510);
-  select(1);
-  assert.equal(project.boq_link,'extras');
-  select(2);
-  assert.equal(project.boq_link,'full');
-  assert.equal(project.settings.capex_pv,1200);
-  select(0);
-  assert.equal(project.boq_link,undefined);
+  for(const mode of ['extras','full','detailed']){
+    project=investment.selectCostSource(project,mode);
+    project.boq_requested=true;
+    buttons(view())[0].props.onClick();
+    assert.equal(view(),null);
+    assert.equal(project.boq_link,undefined);
+    assert(pages(project).includes('Investment costs'));
+    assert(!pages(project).includes('BoQ rates'));
+    assert.equal(investment.boqWorkbookEnabled(project),true);
+    assert.equal(project.settings.capex_pv,1200);
+    assert.equal(project.boq_rates['21'],510);
+  }
 });
 
 test('a low simulation cap warns about an incomplete initial generation and shows the right sizing year',()=>{

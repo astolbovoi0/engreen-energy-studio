@@ -20,7 +20,7 @@ const code=ts.transpileModule(source,{compilerOptions:{
 }}).outputText;
 
 // Exercise the actual editor buttons and price calculations without a DOM.
-function editor(project,onOpenBoq){
+function editor(project,onOpenBoq,confirm=()=>true){
   const slots=[],exports={};
   let index=0;
   const hooks={useId:()=>'picker',useRef:current=>({current}),
@@ -29,7 +29,7 @@ function editor(project,onOpenBoq){
     './boq-costs':workbook,'./currency-inputs':currency,'./financial-comparison':comparison,
     './existing-assets':assets,'./workflow':workflow,'./InfoPopover':{default:'aside'},
     'lucide-react':{FileSpreadsheet:'svg',Plus:'svg',Trash2:'svg'},'./capex-editor.css':{}};
-  vm.runInNewContext(code,{exports,require:id=>deps[id]});
+  vm.runInNewContext(code,{exports,window:{confirm},require:id=>deps[id]});
   function walk(node){
     if(Array.isArray(node))return node.flatMap(walk);
     if(!node?.props||node.props.hidden)return [];
@@ -49,21 +49,20 @@ function editor(project,onOpenBoq){
   return {button,click,project:()=>project};
 }
 
-test('Retrieve is available before creating a workbook and never links costs on open or cancel',()=>{
+test('Retrieve is hidden without a workbook option and an empty workbook leaves prices intact',()=>{
   const p=workflow.freshProject(seed);
+  assert.equal(editor(p).button('Retrieve from BoQ'),undefined);
   let opened=false;
+  p.boq_requested=true;
   const h=editor(p,()=>{opened=true});
   h.click('Retrieve from BoQ');
-  assert.ok(h.button('Import additional costs').disabled);
-  assert.ok(h.button('Use full BoQ').disabled);
-  h.click('Create BoQ workbook');
+  assert.equal(h.button('Import additional costs'),undefined);
+  h.click('Open BoQ workbook');
   assert.ok(opened);
-  h.click('Cancel');
-  assert.equal(h.button('Retrieve from BoQ')['aria-expanded'],false);
   assert.equal(h.project(),p);
 });
 
-test('switching links preserves manual costs and budget exclusions without duplicating BoQ rows',()=>{
+test('one-time import preserves manual items and budget exclusions across refreshes',()=>{
   const p=workflow.freshProject(seed);
   Object.assign(p.settings,{base_currency:'EUR',display_currency:'EUR',capex_pv:100,capex_grid:0,capex_other:0});
   p.configuration.components.pv=true;
@@ -73,19 +72,19 @@ test('switching links preserves manual costs and budget exclusions without dupli
   draft.enabledSections=['A.1','A.2'];
   draft.lines[21].rate=50; // PV per kWp
   p.boq_choices={15:{include_in_budget:false}};
+  draft.lines[15].rate=200;
+  const cancel=editor(p,()=>{},()=>false);
+  cancel.click('Retrieve from BoQ');
+  assert.equal(cancel.project(),p);
   const h=editor(p,()=>{});
-  h.click('Retrieve from BoQ');
-  assert.ok(h.button('Import additional costs').disabled);
-  draft.lines[15].rate=200; // Design
-  for(const [label,mode,total] of [['Import additional costs','extras',1210],['Use full BoQ','full',710],['Import additional costs','extras',1210]]){
-    h.click(label);
-    assert.equal(h.button('Retrieve from BoQ')['aria-expanded'],false);
-    assert.equal(h.project().boq_link,mode);
-    const preview=costs.capexPreview(h.project());
-    assert.equal(preview.gross,total);
-    assert.equal(preview.budgetGross,total-200);
-    assert.deepEqual(preview.rows.map(row=>row.boq_row??row.label),mode==='full'?['Survey',15,21]:['Survey',15]);
+  for(const price of [50,60]){
+    draft.lines[21].rate=price;
     h.click('Retrieve from BoQ');
-    assert.ok(h.button(label).disabled);
+    assert.equal(h.project().boq_link,undefined);
+    draft.lines[21].rate=900;
+    const preview=costs.capexPreview(h.project());
+    assert.equal(preview.gross,price*10+210);
+    assert.equal(preview.budgetGross,price*10+10);
+    assert.deepEqual(preview.rows.map(row=>row.boq_row??row.label),['Survey',15,21]);
   }
 });
