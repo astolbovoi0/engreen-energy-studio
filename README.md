@@ -209,6 +209,7 @@ Per conservare una copia trasferibile o continuare su un altro dispositivo, usa 
 | **Download project** | Progetto JSON con input, eventuali risultati e stato del lavoro. |
 | **Download run JSON** | Dati della simulazione o ottimizzazione salvata. |
 | **Export cash flows to Excel** | Flussi di cassa, ipotesi e dettagli annuali dello scenario. Solo operazioni aritmetiche, riferimenti, SUM, MAX e IF. Per variazioni che cambiano il dispatch occorre ripetere la simulazione. |
+| **Global results · FlexZA (.xlsx)** | Scenario selezionato con dashboard, confronto Pareto, candidati, cronologia e ipotesi. Ogni soluzione ha il dispatch del primo anno e i flussi economici sull’intero calendario. Il foglio CANDIDATES distingue preselezione e verifica pluriennale. Per un progetto salvato prima di questa funzione sono disponibili solo le soluzioni conservate nel file. Ripeti il calcolo per registrare i candidati. |
 | **Combined annual report** | Report annuale dello scenario selezionato con energia, investimento e flussi di cassa collegati. Le stime sono contrassegnate e usano formule lineari. |
 | **Energy only** | Flussi energetici e servizio di progetto e BAU, se presente. |
 | **Financial only** | Flussi di cassa e ipotesi finanziarie. Gli IRR riportano i risultati del motore e richiedono un nuovo calcolo dopo modifiche. |
