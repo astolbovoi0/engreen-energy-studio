@@ -36,7 +36,7 @@ class PrecisionTests(unittest.TestCase):
         p=study()
         p['components']['pv']['max']=22
         p['settings'].update(optimization_precision='Standard',capex_pv=1500,pv_size_step=1)
-        p['scenarios'][0].update(budget_mode='Separate',pv_budget=19500,bess_budget=0)
+        p['scenarios'][0].update(run_without_budget=True,budget_mode='Separate',pv_budget=19500,bess_budget=0)
         original=model.evaluate
         full=[]
         def trace(project,z,*args,**kwargs):

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {plannedWork,runEstimate,recordRunTiming,durationRange} from '../app/run-estimate.ts';
-import {freshProject} from '../app/workflow.ts';
+import {freshProject,prepareInputs} from '../app/workflow.ts';
 const seed=JSON.parse(readFileSync(new URL('../public/defaults.json',import.meta.url),'utf8'));
 
 function example(){
@@ -24,7 +24,9 @@ test('planning accounts for optimization mode, caps, paired solutions, enabled s
  s.optimization_precision='Quick';
  p.scenarios[0].budget_mode='Shared';
  assert.deepEqual(plannedWork(p),{screening:60,horizon:0,solutions:1,baseline:1,rows:8760*(60+2*20)});
+ assert.equal(prepareInputs(p).scenarios[0].run_without_budget,undefined);
  p.scenarios[0].run_without_budget=true;
+ assert.equal(prepareInputs(p).scenarios[0].run_without_budget,true);
  assert.deepEqual(plannedWork(p),{screening:120,horizon:0,solutions:2,baseline:1,rows:8760*(120+3*20)});
  p.scenarios.push({enabled:false,budget_mode:'Separate'});
  assert.equal(plannedWork(p).solutions,2);

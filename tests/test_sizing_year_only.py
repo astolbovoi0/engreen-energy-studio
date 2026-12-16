@@ -142,7 +142,7 @@ class SizingYearTests(unittest.TestCase):
         p['settings'].update(annual_state_mode='Continuous',initial_soc=100)
         p['configuration']['bau_components']['battery']=True
         p['bau_components']['battery'].update(fixed=10)
-        p['scenarios'][0].update(budget_mode='Separate',pv_budget=600,bess_budget=100)
+        p['scenarios'][0].update(run_without_budget=True,budget_mode='Separate',pv_budget=600,bess_budget=100)
         entries=model.run(p,log=lambda _:None)['results']
         self.assertEqual([r['budget_variant'] for r in entries],['within','without'])
         p['settings']['annual_state_mode']='Repeat initial state'

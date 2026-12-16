@@ -75,7 +75,7 @@ class CurrencyAdoptionTests(unittest.TestCase):
         p['components']['pv'].update(fixed=0, min=0, max=3, optimize=True)
         for component in p['components'].values():
             component.update(om=0, grant=0, replacement_pct=0, residual=0)
-        p['scenarios'][0].update(name='Higher supplier quote', budget_mode='Shared', total_budget=250,
+        p['scenarios'][0].update(name='Higher supplier quote', run_without_budget=True, budget_mode='Shared', total_budget=250,
             changes=[{'target': 'settings.capex_pv', 'value': 150}, {'target': 'years.*.capacity_revenue', 'value': 7500}])
         run = model.run(p, log=lambda _: None)
         self.assertEqual(len(run['results']), 2)
