@@ -875,7 +875,11 @@ export default function Home() {
  {tab === 'Project' && <SystemSetup project={p} change={change} busy={busy}/>}
  {tab === 'Project' && <section className="card"><h2>How would you like to size the system?</h2><p>Enter the project inputs here. Excel is an optional report after calculation.</p><div className="studychoices"><button aria-pressed={p.settings.study === 'Simulate'} onClick={() => setting('study', 'Simulate')}><b>Use my sizes</b><span>Enter capacities in Components and simulate their operation.</span></button><button aria-pressed={p.settings.study === 'Optimize'} onClick={() => setting('study', 'Optimize')}><b>Optimize sizes</b><span>Choose component ranges and budgets. Review or change the proposed capacities afterwards.</span></button></div><button onClick={() => navigate('Components')}>Set component sizes</button></section>}
  {tab==='Project'&&!isAnalysis(p)&&<section className="card"><h2>Investment budget</h2>{budgetFields(0)}<p>This is the case you will calculate first. Alternative budgets and assumptions can be explored afterwards in Scenarios & sensitivity.</p></section>}
- {tab==='Investment costs'&&<CapexEditor project={p} change={change} busy={busy} invalidPaths={invalidPaths} onOpenBoq={openBoq}/>}
+ {tab==='Investment costs'&&<CapexEditor project={p} change={change} busy={busy||pendingSize} invalidPaths={invalidPaths}
+   onOpenBoq={()=>{
+     if(!boqWorkbookEnabled(p))editBoq(true);
+     openBoq();
+   }}/>}
  {['Investment costs','BoQ rates','Energy prices'].includes(tab)&&!isAnalysis(p)&&<section className="card"><h2>Investment budget</h2>{budgetFields(0)}</section>}
 
  {tab==='GA'&&<SearchGuide project={p} change={change} busy={busy}/>}

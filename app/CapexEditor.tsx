@@ -1,7 +1,9 @@
 'use client';
-import {useState} from 'react';
-import {Plus,Trash2} from 'lucide-react';
+import {useId,useRef,useState} from 'react';
+import {FileSpreadsheet,Plus,Trash2} from 'lucide-react';
 import {blankCostLine,capexPreview,scopes,units} from './capex-lines';
+import {selectCostSource} from './investment';
+import {workbookCosts} from './boq-costs';
 import {currencyIssues,inputCurrency} from './currency-inputs';
 import {budgetSummary,finiteNumber,type BudgetSummary} from './financial-comparison';
 import {optimizedAddition} from './existing-assets';
@@ -48,9 +50,49 @@ function BudgetTotals({budget,currency}:{budget:BudgetSummary;currency:string}){
 }
 const inScope=(component:string,mode:string)=>mode==='Shared'||mode==='Separate'&&['pv','battery','power'].includes(component);
 
+type WorkbookSource='extras'|'full';
+function WorkbookPicker({project:p,busy,choose,open,close}:{
+  project:D;busy:boolean;choose:(mode:WorkbookSource)=>void;open:()=>void;close:()=>void;
+}){
+  const draft=p.boq_document;
+  const options=([
+    ['extras','Import additional costs','Keep base prices and link extras such as design, site works and taxes.'],
+    ['full','Use full BoQ','Replace base prices with BoQ unit rates for each size. Include the PCS in the battery rate or price it separately.'],
+  ] as const).map(([mode,label,help])=>({
+    mode,label,help,items:workbookCosts(selectCostSource(p,mode)).rows.length,
+  }));
+  const priced=options.some(o=>o.items>0);
+  return <div className="cx-picker investment-method" role="group" aria-label="BoQ cost source">
+    <strong>{draft?.title?.trim()||'Project BoQ'}{draft?.base&&' · '+draft.base}</strong>
+    {!priced?<p role="status">{draft?'No priced items are available. Select a section and enter prices in the workbook.':
+      'Create a BoQ in this project, then link its costs here or from Review. No Excel download is required.'}</p>:
+      <p>Workbook edits update linked costs automatically. Check manual items for overlapping charges.</p>}
+    <div className="studychoices">
+      {options.map(({mode,label,help,items})=><button type="button" key={mode} aria-pressed={p.boq_link===mode}
+        disabled={busy||!items||p.boq_link===mode} onClick={()=>choose(mode)}>
+        <b>{label}</b><span>{help}</span>
+        {priced&&<small>{p.boq_link===mode?'Already linked':items?items+(items===1?' item':' items'):'No matching items'}</small>}
+      </button>)}
+    </div>
+    <div className="cx-actions">
+      <button type="button" className={priced?'':'primary'} disabled={busy} aria-haspopup="dialog" onClick={open}>
+        {draft?'Open BoQ workbook':'Create BoQ workbook'}
+      </button>
+      <button type="button" onClick={close}>Cancel</button>
+    </div>
+  </div>;
+}
+
 export default function CapexEditor({project:p,change,busy,invalidPaths,onOpenBoq}:Props){
   const [bound,setBound]=useState<Bound>('max');
   const [focusId,setFocusId]=useState('');
+  const [picking,setPicking]=useState(false);
+  const pickerId=useId();
+  const retrieve=useRef<HTMLButtonElement>(null);
+  function closePicker(){
+    setPicking(false);
+    retrieve.current?.focus();
+  }
   const estimate=capexPreview(p,bound);
   const {base,currency,baseTotal,additions,gross}=estimate;
   const rows:D[]=estimate.rows.filter((row:D)=>!row.boq_generated);
@@ -120,6 +162,20 @@ export default function CapexEditor({project:p,change,busy,invalidPaths,onOpenBo
     {gross===null&&<p className="cx-alert">Complete missing prices, quantities, sizes or exchange rates to see the total. A dash means the amount is unknown.</p>}
     {hiddenSnapshot&&<p>The linked workbook replaces the imported Excel rows in this calculation. Return to standalone mode to use the saved Excel rows again.</p>}
     {p.boq_snapshot&&!usingWorkbook&&<p>These editable prices come from your imported Excel file. Linking a BoQ workbook replaces those items in the calculation and keeps your manual additions.</p>}
+    <div className="cx-head">
+      <h3>Cost items {currency&&'· '+currency}</h3>
+      <div className="cx-actions">
+        {onOpenBoq&&<button type="button" disabled={busy} ref={retrieve} aria-expanded={picking}
+          aria-controls={pickerId} onClick={()=>setPicking(!picking)}>
+          <FileSpreadsheet size={16} aria-hidden="true"/>Retrieve from BoQ
+        </button>}
+        <button className="primary" type="button" disabled={busy} onClick={()=>{setPicking(false);add()}}><Plus size={16} aria-hidden="true"/>Add cost item</button>
+      </div>
+    </div>
+    <div id={pickerId} hidden={!picking} onKeyDown={e=>{if(e.key==='Escape')closePicker()}}>
+      {picking&&onOpenBoq&&<WorkbookPicker project={p} busy={busy} close={closePicker} open={onOpenBoq}
+        choose={mode=>{change(selectCostSource(p,mode));closePicker()}}/>}
+    </div>
     {usingWorkbook&&<>
       <div className="cx-head">
         <h3>{full?'Linked BoQ items':'Additional costs from the BoQ'} {currency&&'· '+currency}</h3>
@@ -131,6 +187,7 @@ export default function CapexEditor({project:p,change,busy,invalidPaths,onOpenBo
         {!full&&<p>Installed PV, battery, PCS and generator prices replace the equipment rows. The network quote enters logistics, VAT and EPC. Check whether your quotes already include these charges.</p>}
       </details>}
       {estimate.linkIssues.length>0&&<div className="warning" role="alert"><ul>{estimate.linkIssues.map((issue:string,i:number)=><li key={i}>{issue}</li>)}</ul></div>}
+      {!linked.length&&!estimate.linkIssues.length&&<p role="status">No matching costs. Check the selected sections and prices in the BoQ workbook.</p>}
       {linked.length>0&&<div className="cx-list">
         <div className="cx-linked cx-header" aria-hidden="true"><span>Use</span>{constrained&&<span>Include in budget</span>}<span>BoQ item</span><span>Applies to</span><span>Qty / base</span><span>Rate</span><span>Amount</span></div>
         {linked.map((row,index)=>{
@@ -148,10 +205,7 @@ export default function CapexEditor({project:p,change,busy,invalidPaths,onOpenBo
         })}
       </div>}
     </>}
-    <div className="cx-head">
-      <h3>{p.boq_link?'Manual cost items':'Cost items'} {currency&&'· '+currency}</h3>
-      <button className="primary" type="button" disabled={busy} onClick={add}><Plus size={16} aria-hidden="true"/>Add cost item</button>
-    </div>
+    {usingWorkbook&&<div className="cx-head"><h3>Manual cost items {currency&&'· '+currency}</h3></div>}
     {!rows.length&&<div className="cx-empty">Add a row for each cost you want to include. Give it a name and enter an amount.</div>}
     {rows.length>0&&<div className="cx-list">
       <div className="cx-row cx-header" aria-hidden="true"><span>Use</span>{constrained&&<span>Include in budget</span>}<span>Item</span><span>Applies to</span><span>Basis</span><span>Qty / base</span><span>Rate</span><span>Amount</span><span/></div>
