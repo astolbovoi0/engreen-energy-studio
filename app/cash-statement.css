@@ -47,3 +47,13 @@
   .cash-statement .cs-table td,.cash-statement .cs-table th {min-width:95px; padding:5px 7px}
   .cash-statement .cs-head button {width:100%}
 }
+
+.cs-layout {display:grid; grid-template-columns:minmax(305px,32%) minmax(0,1fr); gap:18px; margin:18px 0}
+.cs-layout .cs-ledger {min-width:0}
+.cs-layout .cs-costs {max-height:75vh; overflow:auto; background:#f6fafb; border:1px solid #d6e5ec; border-radius:10px; font-size:14px}
+.cs-layout .cs-costs h3 {background:#164263; color:white; padding:10px 14px; margin:0; font-size:14px}
+.cs-layout .cs-costs h3:nth-of-type(n+3){background:#086f69}
+.cs-layout .cs-costs div {display:flex; justify-content:space-between; align-items:baseline; gap:8px; padding:9px 14px; border-bottom:1px solid #e0eaef}
+.cs-layout .cs-costs b {text-align:right; font-variant-numeric:tabular-nums}
+.cs-layout .cs-costs small {display:block; padding:9px 14px; color:#48606a}
+@media(max-width:950px){.cs-layout{grid-template-columns: minmax(0,1fr)}.cs-layout .cs-costs{max-height:none}}

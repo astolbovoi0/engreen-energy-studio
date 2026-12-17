@@ -43,8 +43,14 @@ class GlobalWorkbook(unittest.TestCase):
             self.assertEqual(sheet['A2'].value.year,2027)
             self.assertEqual(book['PARETO_FRONT'].cell(i+8,26).hyperlink.location,"'DISPATCH__"+code+"'!A1")
             flows=book['ECON_FLOWS__'+code]
-            self.assertAlmostEqual(flows['D83'].value,point['metrics']['npv_vs_bau'])
-            self.assertEqual(flows['D45'].data_type,'f')
+            self.assertEqual(flows.freeze_panes,'I5')
+            self.assertEqual(flows['E44'].value,'=SUM(I44:J44)')
+            self.assertIn(str(point['metrics']['npv_vs_bau']),flows['E45'].value)
+            self.assertEqual(flows['I5'].value,'=$E$10')
+            self.assertEqual(flows['J44'].value,'=J37*J43')
+            self.assertEqual(flows['J49'].value,'=SUM($I44:J44)')
+            self.assertIn('!E50',book['PARETO_FRONT'].cell(i+8,28).value)
+            self.assertIn('!E51',book['PARETO_FRONT'].cell(i+8,29).value)
         self.assertAlmostEqual(book['DASHBOARD']['A10'].value,entry['result']['npv'])
 
     def test_fixed_sizes_no_bau_subhourly_and_independent_dispatch(self):
