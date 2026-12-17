@@ -266,14 +266,14 @@ def add_summary(wb, entry, points, currency):
     for n,name in enumerate(['RUN_SUMMARY','GA_HISTORY','RUN_INFO'],24):
         _jump(_panel(dash,f'I{n}:N{n}',name,PALE),name)
     _panel(dash, 'A30:N30', 'I collegamenti nelle colonne Z e AA di PARETO_FRONT aprono il dispatch e i flussi economici di ciascuna soluzione.')
-    tile(32,'A','G',f'PBP{scope} [anni]',None).value = f"='{ename}'!D50"
-    tile(32,'I','N',f'PBP attualizzato{scope} [anni]',None).value = f"='{ename}'!D51"
+    tile(32,'A','G',f'PBP{scope} [anni]',None).value = f"='{ename}'!E50"
+    tile(32,'I','N',f'PBP attualizzato{scope} [anni]',None).value = f"='{ename}'!E51"
     _panel(dash,'A36:N36','Il tempo di ritorno economico comprende il valore dell’energia non servita se previsto dallo scenario.')
     _panel(dash,'A38:N38',f'Degradazione FV annua {s.get("pv_degradation_pct") or 0}%  ·  {mode}. I KPI economici includono l’intera vita del progetto.',GREEN)
     if bau:
         _panel(dash,'A40:N40','CONFRONTO CON IL BAU',BLUE,11,True,color='FFFFFF')
         tile(41,'A','F',f'LCOE FV+BESS nel BAU [{cur}/kWh]',bau['financial'].get('lcoe_net'),UNIT)
-        tile(41,'I','N',f'Costo fornitura BAU [{cur}/kWh]',None,UNIT).value = f"='{ename}'!D120"
+        tile(41,'I','N',f'Costo fornitura BAU [{cur}/kWh]',None,UNIT).value = f"='{ename}'!E72"
         _panel(dash,'A45:N45','Il costo della fornitura di riferimento comprende anche rete e diesel. Il perimetro del LCOE FV+BESS è diverso.')
     run = _sheet(wb, 'RUN_SUMMARY',[25]*47)
     _header(run, 1, (f'Case|Budget mode|New PV kWp|BESS kWh|PCS kW|PV CAPEX {cur}|BESS CAPEX {cur}|Total CAPEX {cur}|NPV{scope} {cur}|Unserved kWh · Y1|Served % · Y1|Blackout hours · Y1|Status|ENS {cur}/kWh|BAU unserved kWh · Y1|Reserve kWh|Existing PV kWp|Total PV kWp|Critical unserved kWh · Y1|Noncritical startup unserved kWh · Y1|Diesel generation kWh · Y1|Diesel to BESS kWh · Y1|Diesel fuel litres · Y1|Diesel startup min|Constraint violations|IRR{scope}|IRR status|IRR scope|Objective mode|Solution roles|Net initial CAPEX {cur}|KPI sheet|Dispatch sheet|Economic flows sheet|Search interpretation|{unit} {cur}/kWh|Evaluated designs|Exported designs|Peak critical shortfall kW · Y1|Critical shortfall duration h · Y1|BAU dispatch exported|Selected design|PBP{scope} [anni]|PBP attualizzato{scope} [anni]|LCOE FV+BESS BAU [{cur}/kWh]|Costo medio fornitura BAU [{cur}/kWh]|Extra CAPEX outside budget {cur}').split('|'))
@@ -287,9 +287,9 @@ def add_summary(wb, entry, points, currency):
             {**{i:NUM for i in range(3,48)},11:PCT,26:PCT,36:UNIT,37:'0',38:'0',46:UNIT})
     for i, name in [(32,'PARETO_FRONT'),(33,dname),(34,ename)]:
         _jump(run.cell(2,i),name)
-    for k,target in [(43,50),(44,51),(46,120)]:
+    for k,target in [(43,50),(44,51),(46,72)]:
         if k != 46 or bau:
-            run.cell(2,k).value = f"='{ename}'!D{target}"
+            run.cell(2,k).value = f"='{ename}'!E{target}"
 
     front = _sheet(wb, 'PARETO_FRONT',[12,15,14,13,19,17,18,16,16,21,17,19,15,18,18,18,18,16,17,17,16,16,38,34,16,29,30,17,18],'E9')
     front.sheet_view.zoomScale = 80
@@ -320,7 +320,7 @@ def add_summary(wb, entry, points, currency):
         for k, target in [(26,disp),(27,ec)]:
             _jump(front.cell(i+8,k),target)
         for k, target in [(28,50),(29,51)]:
-            front.cell(i+8,k).value = f"='{ec}'!D{target}"
+            front.cell(i+8,k).value = f"='{ec}'!E{target}"
     front.auto_filter.ref = f'A8:AC{len(points)+8}'
     cand = _sheet(wb,'CANDIDATES',[22]*26)
     _header(cand,1,(f'Candidate|New PV kWp|BESS kWh|PCS kW|Diesel kW|Grid limit kW|Gross CAPEX {cur}|NPV{scope} {cur}|IRR{scope}|{unit} {cur}/kWh|Feasible|Violation score|IRR status|IRR roots|IRR scope|IRR available|Pareto front|Max NPV|Max IRR|Selected|Solution ID|Net initial CAPEX {cur}|Technical violations|Search phase|Total unserved kWh|Critical unserved kWh').split('|'))
