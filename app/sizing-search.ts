@@ -19,7 +19,7 @@ export function pairedRuns(result?:D):{source:string;within:D;without:D}[] {
 }
 export function checks(entry:D):string {
  const r=entry.result,v=r.constraint_violations||{};
- const messages=[entry.search?.error,entry.search?.objective_status==='NO_FEASIBLE_UNIQUE_IRR'?'No feasible design with a unique IRR':null,r.within_budget===false?'Over budget':null,
+ const messages=[entry.search?.error,v.autonomy_shortfall_h>0?'Minimum autonomy unmet':null,entry.search?.objective_status==='NO_FEASIBLE_UNIQUE_IRR'?'No feasible design with a unique IRR':null,r.within_budget===false?'Over budget':null,
  (r.reserve_shortfall_kWh>1e-6||v.reserve_capacity_shortfall_kWh>1e-6||v.initial_soc_capacity_shortfall_kWh>1e-6)?'Insufficient reserve capacity':null,
  v.battery_power_shortfall_kW>1e-6?'Insufficient critical-load power':null,v.selected_reserve_shortfall_kWh>1e-6?'Insufficient startup reserve':null,
  v.reserve_at_blackout_start_shortfall_kWh>1e-6?'Reserve unavailable at blackout onset':null,

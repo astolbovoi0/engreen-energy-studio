@@ -287,6 +287,21 @@ export function issuesFor(p:D,page:string,spec:D,sections:D):Issue[] {
     if(potential(p,'pv')&&!solarInputStatus(p).complete)add('pvgis-production','Solar production','Supply a complete valid solar series for the load calendar, or retrieve production from PVGIS. Irradiance inputs also require a valid performance ratio.');
   }
   if(page==='Supply'){
+    if(s.system==='Off-grid'&&p.autonomy?.enabled){
+      const a=p.years.length===1?{...p.autonomy,year:1}:p.autonomy;
+      num('autonomy.minimum','Minimum system autonomy (h)',a.minimum,.01,8760);
+      num('autonomy.duration','Test duration (h)',a.duration,a.minimum||.01,8760);
+      num('autonomy.year','Autonomy reference year',a.year,1,p.years.length);
+      if(!Number.isInteger(a.year))add('autonomy.year','Reference year','Choose a whole project year.');
+      if(!Number.isInteger(a.start)||a.start<0||a.start>=1440||a.start%(s.step*60)!==0)add('autonomy.start','Start time','Select a time aligned to the project interval.');
+      if(a.scope==='Priority'&&s.priority_mode==='None')add('autonomy.scope','Load to serve','Define critical loads or choose Total load.');
+      if(a.day==='Specific'&&!p.profiles.some((r:D)=>r.profile===p.years[a.year-1]?.profile&&r.timestamp?.slice(0,10)===a.date))add('autonomy.date','Reference day','Choose a date in the selected load profile.');
+      if(componentSelected(p,'battery'))num('autonomy.soc','Test initial SOC (%)',a.soc,Math.round((1-(s.dod??1))*1e10)/1e8,100);
+      if(componentSelected(p,'diesel')){
+        num('autonomy.tank','Usable tank capacity (L)',a.tank);
+        num('autonomy.fill','Initial tank fill (%)',a.fill,0,100);
+      }
+    }
     if(badStart(s))add('settings.dispatch_change_year','Dispatch change year','Choose a year from 2 through the final project year or remove the scheduled change.');
     if(estimatesActive(p))for(const message of estimateBlockers(p))add('settings.estimate_energy','Annual simulation required',message+' Switch to annual simulation in Operating rules.');
     if(gateEnabled(p,'pv')&&s.pv_degradation_pct!==undefined)num('settings.pv_degradation_pct','Annual PV degradation (%)',s.pv_degradation_pct,0,100);
@@ -407,6 +422,13 @@ export function prepareInputs(p:D):D {
   const prepareCase=(project:D):D=>{
   const n=applyConfiguration(structuredClone(project)),s=n.settings;
   prepareWorkbookCosts(n);
+  if(s.system!=='Off-grid'||!n.autonomy?.enabled)delete n.autonomy;
+  else {
+    if(n.years.length===1)n.autonomy.year=1;
+    if(n.autonomy.day!=='Specific')delete n.autonomy.date;
+    if(!componentSelected(n,'battery'))delete n.autonomy.soc;
+    if(!componentSelected(n,'diesel')){delete n.autonomy.tank;delete n.autonomy.fill;}
+  }
   delete n.boq_requested;delete n.financial_kpis;
   for(const [key,value] of Object.entries({...searchDefaults,...existingDefaults}))if(s[key]===undefined)s[key]=value;
   // Only the calculation copy is normalized: saved user inputs remain untouched.

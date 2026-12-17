@@ -374,5 +374,19 @@ def add_summary(wb, entry, points, currency):
         info.row_dimensions[i].height = 38
         for c in info[i]:
             c.alignment = Alignment(vertical='center',wrap_text=True)
+    if x.get('autonomy'):
+        auto=_sheet(wb,'SYSTEM_AUTONOMY',[20,17,17,17,20,19,19,19,18,20,18,18,17,17,17,18,19,20,19,20,18,51])
+        _header(auto,1,['Soluzione','Esito','Ore richieste','Ore consecutive','Durata minima osservata','Limite prova [h]','Anno progetto','Profilo','Metodo','Data','Ora locale','Carico','SOC iniziale [%]','SOC finale [%]','Serbatoio [l]','Riempimento [%]','Gasolio iniziale [l]','Gasolio usato [l]','Gasolio residuo [l]','Resa [kWh/l]','Deficit [h]','Fine prova'])
+        for i,pt in enumerate(points,2):
+            a=pt['result']['autonomy']
+            _line(auto,i,[pt['code'],'OK' if a['passed'] else 'Non raggiunto',a['minimum'],a['hours'],
+                  'Almeno' if a['lower_bound'] else 'Esatta',a['duration'],a['year'],a['profile'],a['day'],a['date'],
+                  '%02d:%02d'%divmod(a['start'],60),a['scope'],a['soc'],a['end_soc_pct'],a['tank'],a['fill'],
+                  a['fuel'],a['fuel_used_l'],a['fuel_left_l'],a['fuel_yield'],a['shortfall_h'],a['reason']],
+                  {k:'0.000' for k in (3,4,6,13,14,15,16,17,18,19,20,21)},pt is selected)
+        auto.auto_filter.ref=f'A1:V{len(points)+1}'
+        _panel(auto,f'A{len(points)+3}:K{len(points)+3}','Giorno ripetuto senza ripristino del SOC o rifornimento. La prima domanda non soddisfatta interrompe la prova.',PALE)
+        _jump(_panel(dash,'I27:N27','Autonomia del sistema · '+str(round(x['autonomy']['hours'],3))+' h'+(' o più' if x['autonomy']['lower_bound'] else ''),GREEN),'SYSTEM_AUTONOMY')
     info.auto_filter.ref=f'A1:D{info.max_row}'
+
 

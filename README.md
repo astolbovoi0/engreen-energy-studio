@@ -68,6 +68,18 @@ Il periodo economico resta configurabile: **un anno di input non significa un an
 
 **State between economic years:** `Repeat initial state` reimposta SOC iniziale e stato del generatore soltanto tra anni economici; `Continuous` trasferisce tali stati all'anno successivo. Per riprodurre il dispatch rappresentativo di un anno del Tool FlexZa, **scegli Repeat initial state**; il default del modello attualmente resta `Continuous` finché non viene modificato esplicitamente. La batteria non viene reimpostata tra due blackout dello stesso anno.
 
+## Autonomia del sistema off-grid
+
+In **Operating rules → System autonomy** si può imporre una durata minima di servizio continuo. La verifica riguarda ogni taglia del progetto e resta separata dal BAU, dai consumi di combustibile annuali e dal Level of Service. Quando sono attivi entrambi i vincoli, la configurazione deve soddisfarli entrambi.
+
+Il generatore parte spento. Si scelgono anno di progetto, ora locale, carico totale o esclusivamente critico, SOC iniziale, capacità utile del serbatoio e percentuale di riempimento. Non ci sono rifornimenti durante la prova. Il consumo comprende la ricarica da diesel e segue la resa dell’anno selezionato. Il valore 0% permette di escludere il diesel dalla prova.
+
+- **Typical day** seleziona il giorno reale con produzione FV specifica più vicina alla mediana giornaliera. In assenza di produzione FV usa il carico giornaliero mediano. A parità sceglie la prima data.
+- **Specific date** usa una data completa del profilo.
+- **Worst day for autonomy** cerca la durata più breve fra tutte le giornate complete dello stesso profilo per ciascuna taglia.
+
+Il profilo giornaliero si ripete a mezzanotte mantenendo le scorte di energia e carburante. Il primo deficit interrompe il conteggio. Se la prova raggiunge la durata massima indicata, il risultato è un limite inferiore. La Dashboard e il foglio SYSTEM_AUTONOMY dell’Excel globale riportano le condizioni della verifica. Il risultato vale per il profilo e le ipotesi scelti.
+
 ## Potenza della BESS e C-rate
 
 La potenza della BESS segue sempre la capacità energetica moltiplicata per il C-rate. In **Component sizes** inserisci il C-rate e la capacità, oppure i limiti di capacità da ottimizzare. Il C-rate resta fisso durante ciascun calcolo. Con 200 kWh e 0,5 C la potenza è 100 kW.
