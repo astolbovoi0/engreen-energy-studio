@@ -8,6 +8,7 @@ SERVICE_DEFAULTS=json.loads(Path(__file__).with_name("service_options.json").rea
 DIESEL_DEFAULTS=json.loads(Path(__file__).with_name("diesel_options.json").read_text(encoding="utf-8"))
 import system_config,investment,sizing_search,existing_assets,pareto,irr,currency_inputs
 import service_levels
+import autonomy
 import run_audit
 import lcoe
 from progress import Progress,sizes_text
@@ -291,6 +292,9 @@ def validate(p):
         if s['population']<4 or not pareto.enabled(s) and s['elite']>=s['population'] or s['tournament']>s['population']:raise ValueError('GA requires population >=4 and tournament <= population; single-objective search also requires elite < population.')
         numeric(s['mutation'],'Mutation',0,1)
         sizing_search.validate_ga_limit(p,KEYS)
+    p.pop('_autonomy_plan',None)
+    if autonomy.enabled(p):
+        p['_autonomy_plan']=autonomy.prepare(p,grouped)
     return grouped,cases
 
 def validate_outage_quota(rows,s,case,profile=None):
@@ -664,6 +668,13 @@ def evaluate(p,z,grouped,calendars,bau=None,detail=False,progress=None,*,dispatc
             result.setdefault('constraint_violations',{})['service_hours_shortfall_h']=missing
             result['violation']+=missing
             result['feasible']=False
+    if autonomy.enabled(p):
+        test=autonomy.evaluate(p,resolved,grouped)
+        result['autonomy']=test
+        if not test['passed']:
+            result.setdefault('constraint_violations',{})['autonomy_shortfall_h']=test['shortfall_h']
+            result['violation']+=test['shortfall_h']
+            result['feasible']=False
     if pareto.enabled(p['settings']):result['pareto_metrics']=pareto.metrics(result,bau)
     return result
 
@@ -985,13 +996,14 @@ def run(p,overrides=None,log=print,*,dispatch_limit=None):
             result['dispatch_warnings']=dispatch_comparisons(p,z,grouped,cal,bau,result,progress)
             benefit='NPV versus BAU '+f'{result["npv"]:,.2f} '+s['base_currency']+'; ' if bau else ''
             if s['objective']=='Max IRR' or pareto.enabled(s) and 'Max IRR' in s.get('pareto_objectives',[]):benefit=('IRR versus BAU '+f'{100*result["irr"]:.4f}%; ' if irr.eligible(result) else 'IRR undefined ('+result['irr_status']+'); ')+benefit
-            progress.emit('solution_complete',variant_label+' solution finished: '+benefit+('configured service and reserve checks met.' if result['feasible'] else 'service or reserve target not met.'),phase='Solution finished',objective=s['objective'],best=sizing_search.progress_summary(result))
+            progress.emit('solution_complete',variant_label+' solution finished: '+benefit+('configured service and reserve checks met.' if result['feasible'] else 'one or more design constraints not met.'),phase='Solution finished',objective=s['objective'],best=sizing_search.progress_summary(result))
             if variant=='within':seeds=[point['sizes'] for point in info['pareto']['points']] if pareto.enabled(s) and info.get('pareto',{}).get('points') else [z]
             # Store the large shared BAU dispatch once for both budget variants.
             saved_bau={k:v for k,v in bau.items() if k!='dispatch'} if bau and variant=='without' else bau
-            results.append(dict(name=name,source_scenario=case['name'],budget_variant=variant,budget_reference=copy.deepcopy(case) if limited else None,case=copy.deepcopy(calculation_case),inputs={k:v for k,v in p.items() if k not in ['profiles','scenarios']},result=result,bau=saved_bau,**({'bau_ref':case['name']} if bau and variant=='without' else {}),history=history,search=info,manual_override=manual))
+            results.append(dict(name=name,source_scenario=case['name'],budget_variant=variant,budget_reference=copy.deepcopy(case) if limited else None,case=copy.deepcopy(calculation_case),inputs={k:v for k,v in p.items() if k not in ['profiles','scenarios','_autonomy_plan']},result=result,bau=saved_bau,**({'bau_ref':case['name']} if bau and variant=='without' else {}),history=history,search=info,manual_override=manual))
     progress.emit('run_complete','Both calculation and checks are finished. Preparing the results for display.',phase='Preparing result tables')
     output=dict(version=2,project=base,results=results)
     if window:output['dispatch_window']=window
     return output
+
 
