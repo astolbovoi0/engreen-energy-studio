@@ -6,10 +6,10 @@ import lcoe
 
 KEYS=('pv','battery','power','diesel','grid')
 LABELS=('Nuovo FV','BESS energia','BESS potenza / PCS','Generatore','Rete')
-NUM='#,##0.00;[Red](#,##0.00);0.00'
+NUM='#,##0.00;(#,##0.00);0.00'
 PCT='0.00%'
 RATE='0.000000'
-NAVY,TEAL,INK,BLUE='173A59','08776F','19394C','1466A2'
+NAVY,TEAL,INK,BLUE='1F4E78','08776F','19394C','1466A2'
 
 
 def add_econ(wb,name,entry,currency):

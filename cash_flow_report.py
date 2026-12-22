@@ -1006,3 +1006,182 @@ def export_cash_flow(run):
     """Standalone XLSX. Only the compact annual data are needed, even for a 15-minute study."""
     from annual_reports import export
     return export(run,'finance')
+
+
+def add_design_dashboard(workbook, run, kpi_schedules, energy):
+    """One Pareto design. Link the summary to its own ledgers and optional statement."""
+    from openpyxl.chart import LineChart, Reference
+
+    info, cash, detail = kpi_schedules[0]
+    cur = info['currency']
+    bau = info['has_bau']
+    result = run['result']
+    statement = run.get('finance_statement')
+    active = financial_kpis(run)
+    keys = list(_KPI_LABELS) if active is None else active
+    navy = '1F4E78'
+    band = PatternFill('solid', fgColor=navy)
+    pale = PatternFill('solid', fgColor='EAF2F8')
+    ws = workbook.create_sheet('Dashboard', 0)
+    workbook.active = ws
+    for sheet in workbook.worksheets:
+        sheet.sheet_view.tabSelected = sheet is ws
+        # Keep negative amounts legible in monochrome across all candidate ledgers.
+        if sheet.title == 'Service periods':
+            continue
+        for row in sheet.iter_rows():
+            for value in row:
+                if '[Red]' in value.number_format:
+                    value.number_format = value.number_format.replace('[Red]', '')
+    _configure(ws, 1, True)
+    ws.freeze_panes = 'A3'
+    ws.sheet_properties.tabColor = navy
+    ws.page_setup.fitToHeight = 1 if cash.life <= 30 else 0
+    ws.sheet_view.zoomScale = 80
+    for j, width in enumerate((31, 18, 15, 17, 26, 19, 14, 3, 26, 17, 14), 1):
+        ws.column_dimensions[col(j)].width = width
+
+    def cell(row, column, value, fmt=None, header=False):
+        c = ws.cell(row, column, value)
+        c.font = _font('FFFFFF' if header else '000000', header or bool(fmt))
+        c.alignment = AMOUNT if fmt else LABEL
+        c.border = ROW_BORDER
+        if header:
+            c.fill = band
+        if fmt:
+            c.number_format = fmt.replace('[Red]', '')
+        ws.row_dimensions[row].height = 20
+        return c
+
+    def banner(row, message, title=False):
+        ws.merge_cells(start_row=row, start_column=1, end_row=row, end_column=11)
+        c = cell(row, 1, message, header=title)
+        c.data_type = 's'
+        if title:
+            c.font = Font(name='Calibri', size=16, bold=True, color='FFFFFF')
+        else:
+            c.fill = pale
+        ws.row_dimensions[row].height = 31 if title else 24
+
+    def group(column, title, rows):
+        for i, label in enumerate([title, 'Value', 'Unit'], column):
+            cell(3, i, label, header=True)
+        for n, (label, value, unit, fmt) in enumerate(rows, 4):
+            cell(n, column, label)
+            cell(n, column+1, value if value is not None else 'n.a.', fmt)
+            cell(n, column+2, unit)
+
+    banner(1, f"Dashboard    |    {run['design_code']}    |    {info['name']}", True)
+    scope = 'Returns compared with BAU.' if bau else 'Project only.'
+    duration = '1 operating year' if cash.life == 1 else f'{cash.life} operating years'
+    banner(2, f"{duration}    |    {cur}    |    {scope} "
+           "Economic returns include the value of unserved energy. Cash flows exclude it.")
+    metrics = []
+    for key in keys:
+        if key in _ANNUAL_KPIS or (key in _BAU_KPIS and not bau) or (key == 'lcoe' and not info['has_pv']):
+            continue
+        if key == 'lcoe':
+            ref, unit, fmt = detail.link(('result', 'solar_lcoe')), cur+'/kWh', PRICE
+        elif key == 'net_capex':
+            ref, unit, fmt = '-'+cash.link('net'), cur, MONEY
+        elif key in ('irr', 'financial_irr'):
+            ref, unit, fmt = cash.link(key), '%', RATE
+        elif key == 'payback':
+            ref, unit, fmt = cash.link(key), 'years', COUNT
+        else:
+            ref, unit, fmt = cash.link('grant' if key == 'grants' else key), cur, MONEY
+        metrics.append((_KPI_LABELS[key], '='+ref, unit, fmt))
+    yearly = energy['result']
+    first_year = [(label, '='+yearly.link(key, 1), unit, fmt) for label, key, unit, fmt in [
+        ('Demand', 'load', 'kWh', MONEY), ('Delivered energy', 'served', 'kWh', MONEY),
+        ('PV generation', 'pv', 'kWh', MONEY), ('PV to battery', 'pv_charge', 'kWh', MONEY),
+        ('Curtailment', 'curtail', 'kWh', MONEY), ('Energy served', 'energy_pct', '%', RATE)]]
+    if metrics:
+        group(1, 'Sizing KPIs' if statement else 'Project KPIs', metrics)
+    else:
+        group(1, 'Study basis', [
+            ('Project life', cash.life, 'years', COUNT),
+            ('Currency', cur, '', 'General'),
+            ('Cash flow basis', 'Project vs BAU' if bau else 'Project', '', 'General')])
+
+    periods = [{'year': n} for n in range(cash.life+1)]
+    debt = False
+    if statement:
+        periods = statement['periods']
+        statement_ws = workbook['Financial Statement']
+        # A section may have the same title as its subtotal. The latter comes last.
+        lines = {c.value: c.row for c in statement_ws['B'] if c.value}
+
+        def link(label, index=0):
+            return f"='Financial Statement'!{col(index+4)}{lines[label]}"
+
+        debt = 'DSCR' in lines
+        middle = []
+        for kpi in statement['kpis']:
+            label, unit = kpi['label'], kpi['unit']
+            fmt = RATE if unit == '%' else '0.00' if unit else MONEY
+            middle.append((label, link(label) if kpi['value'] is not None else None, unit or cur, fmt))
+        if debt:
+            dscr = next(line['values'] for section in statement['sections']
+                        for line in section['lines'] if line['label'] == 'DSCR')
+            valid = [(v, p['year']) for v, p in zip(dscr, periods) if v is not None]
+            if valid:
+                middle.append(('Lowest coverage', min(valid)[1], 'year', COUNT))
+        group(5, 'Advanced finance', middle)
+    else:
+        group(5, 'Energy in year 1', first_year)
+
+    sizes = result.get('total_sizes') or result['sizes']
+    checks = [(label, sizes.get(key), unit, MONEY) for key, label, unit in [
+        ('pv', 'Installed PV', 'kWp'), ('battery', 'Battery', 'kWh'), ('power', 'Battery PCS', 'kW'),
+        ('diesel', 'Generator', 'kW'), ('grid', 'Grid limit', 'kW')]]
+    checks.append(('Design constraints', 'Met' if result['feasible'] else 'Review', '', 'General'))
+    checks.append(('Simulated years', cash.life-sum(info['estimated']), 'years', COUNT))
+    if debt and valid and 'Target DSCR' in lines:
+        checks.append(('DSCR covenant', f'=IF({link("Minimum DSCR")[1:]}<{link("Target DSCR")[1:]},"Below target","Met")', '', 'General'))
+    group(9, 'Design and checks', checks)
+
+    header = max(14, 6+len(metrics))
+    basis = 'Financial Statement snapshot' if statement else 'Cash Flow'
+    comparison = 'project minus BAU' if bau else 'project only'
+    banner(header-1, f"Annual results    |    Project energy delivered. Monetary flows in {cur}, "
+           f"{comparison}, before financing. Figures from the {basis}.")
+    labels = ['Period', 'Delivered (MWh)', 'Revenue', 'EBITDA', 'Project cash flow', 'Cumulative cash', 'DSCR' if debt else 'Energy basis']
+    for j, label in enumerate(labels, 1):
+        cell(header, j, label, header=True)
+    ws.row_dimensions[header].height = 29
+    for index, period in enumerate(periods):
+        year, row = period['year'], header+1+index
+        cell(row, 1, year, '0" (estimated)"' if debt and year > 0 and info['estimated'][year-1] else '0')
+        if year > 0:
+            cell(row, 2, '='+yearly.link('served', year)+'/1000', MONEY)
+            if not debt:
+                cell(row, 7, '='+yearly.link('basis', year))
+        if statement:
+            revenue, margin, flow = (link(k, index) for k in ('Revenue', 'EBITDA', 'Project cash flow'))
+            if debt and dscr[index] is not None:
+                cell(row, 7, link('DSCR', index), '0.00"×"')
+        else:
+            revenue = '='+detail.link(('result', 'revenue'), year)
+            margin = '='+cash.link('ebitda', year)
+            if bau:
+                revenue += '-'+detail.link(('bau', 'revenue'), year)
+                margin += '-'+detail.link(('bau', 'revenue'), year)+'+'+detail.link(('bau', 'opex'), year)
+            flow = '='+cash.link('incremental' if bau else 'financial', year)
+        if year > 0:
+            cell(row, 3, revenue, MONEY)
+            cell(row, 4, margin, MONEY)
+        cell(row, 5, flow, MONEY)
+        cell(row, 6, f'=SUM(E{header+1}:E{row})', MONEY)
+    chart = LineChart()
+    chart.title = f'Cumulative cash flow ({cur})'
+    chart.legend = None
+    chart.width, chart.height = 10.4, 7.5
+    chart.x_axis.title = 'Year'
+    chart.y_axis.numFmt = '#,##0'
+    last = header+len(periods)
+    chart.add_data(Reference(ws, min_col=6, min_row=header+1, max_row=last))
+    chart.set_categories(Reference(ws, min_col=1, min_row=header+1, max_row=last))
+    chart.series[0].graphicalProperties.line.solidFill = navy
+    ws.add_chart(chart, 'I'+str(header))
+    ws.print_area = 'A1:K'+str(max(last, header+12))

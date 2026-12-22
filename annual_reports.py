@@ -289,6 +289,82 @@ def boq_sheet(book,run,audit):
     return costs
 
 
+def financial_statement_sheet(book,run):
+    """Write the displayed Economics snapshot. Its amounts are already in reporting currency."""
+    data=run['finance_statement']
+    currency=run['inputs']['settings']['base_currency']
+    periods=data['periods']
+    life=len(run['result']['financial']['years'])
+    build=len(periods)-life-1
+    if (data.get('errors') or currency!=data['currency'] or build<0
+            or [p['year'] for p in periods]!=list(range(-build,life+1))):
+        raise ValueError('Recalculate the financial statement with matching currency and years.')
+    ws=book.create_sheet('Financial Statement')
+    cf._configure(ws,len(periods),True)
+    ws.freeze_panes='D3'
+    ws.sheet_properties.tabColor='1F4E78'
+    last=len(periods)+3
+    for j,width in enumerate([2,44,12]+[18]*len(periods),1):
+        ws.column_dimensions[col(j)].width=width
+    navy=openpyxl.styles.PatternFill('solid',fgColor='1F4E78')
+    tint=openpyxl.styles.PatternFill('solid',fgColor='EAF2F8')
+    formats={'%':'0.00%','×':'0.00','':'#,##0.00','year':'0'}
+
+    def note(message,title=False):
+        i=1 if title else ws.max_row+1
+        end=min(12,last)
+        ws.merge_cells(start_row=i,start_column=2,end_row=i,end_column=end)
+        cell=ws.cell(i,2,message)
+        cell.data_type='s'
+        cell.alignment=cf.LABEL
+        cell.font=cf._font('FFFFFF' if title else '223F54',title)
+        if title:cell.fill=navy
+        ws.row_dimensions[i].height=(23 if title else 16)*(len(message)//(40+12*(end-2))+1)
+
+    def band(label,unit,values):
+        i=ws.max_row+1
+        ws.row_dimensions[i].height=8
+        i+=1
+        for j,value in enumerate([label,unit,*values],2):
+            c=ws.cell(i,j,value)
+            if isinstance(value,str):c.data_type='s'
+            c.font=cf._font('FFFFFF',True)
+            c.fill=navy
+            c.alignment=cf.LABEL if j==2 else cf.CENTER
+        ws.row_dimensions[i].height=23
+
+    def amounts(label,unit,values,total):
+        i=ws.max_row+1
+        for j,value in enumerate([label,unit or currency,*values],2):
+            cell=ws.cell(i,j,value)
+            if isinstance(value,str):cell.data_type='s'
+            if j>=4:cell.number_format=formats[unit]
+            cell.font=cf._font('000000',total)
+            cell.border=cf.TOTAL_BORDER if total else cf.ROW_BORDER
+            cell.alignment=cf.LABEL if j==2 else cf.CENTER if j==3 else cf.AMOUNT
+            if total:cell.fill=tint
+        ws.row_dimensions[i].height=20 if total else 18
+
+    note('Financial Statement  |  '+'  |  '.join(str(v) for v in (run.get('design_code'),run['name']) if v),True)
+    note(data['description'])
+    note('Snapshot from Economics at export. Editing other sheets does not update these figures.')
+    for message in data['notices']:note(message)
+    band('Investment returns','Unit',['Value'])
+    for metric in data['kpis']:
+        amounts(metric['label'],metric['unit'],[metric['value']],False)
+    calendar=cf.first_year(run)
+    for section in data['sections']:
+        band(section['name'],'Unit',[period['label'] for period in periods])
+        if calendar:
+            amounts('Calendar year','year',[calendar-1+period['year'] for period in periods],False)
+        for line in section['lines']:
+            if len(line['values'])!=len(periods):
+                raise ValueError('The financial statement is missing an annual value.')
+            amounts(line['label'],line['unit'],line['values'],line['total'])
+        note(section['note'])
+    ws.print_area=f'B1:{col(last)}{ws.max_row}'
+
+
 def export(run,kind):
     if kind not in ('energy','boq','combined','finance'):
         raise ValueError('Choose an energy, BoQ, financial or combined annual report.')
@@ -321,6 +397,10 @@ def export(run,kind):
             ws.append([None,'Display units per calculation unit',audit['reporting_rate']])
             ws.print_area=f'B1:{col(ws.max_column)}{ws.max_row}'
         cf.write_financial_kpis(workbook,cf.financial_kpis(run),kpi_schedules)
+        if kind=='combined' and run.get('finance_statement'):
+            financial_statement_sheet(workbook,run)
+        if kind=='combined' and run.get('design_code'):
+            cf.add_design_dashboard(workbook,run,kpi_schedules,energy)
     stream=io.BytesIO()
     workbook.save(stream)
     return stream.getvalue()
