@@ -76,7 +76,8 @@ def prepare(p, groups):
                 fuel_yield=y['diesel_yield'],days=days,typical_basis='PV' if use_pv else 'Load')
 
 
-def _trial(s, z, pv_kw, plan, day, horizon):
+def _trial(s, z, pv_kw, plan, day, horizon, retained_kw=0.):
+    inverter=s.get('pv_inverter_kw')
     # Start with the generator off. Use the same outage trigger, power limits,
     # charge target and priority as the ordinary dispatch. Split intervals at
     # startup, SOC thresholds and fuel exhaustion to measure first loss of load.
@@ -102,7 +103,7 @@ def _trial(s, z, pv_kw, plan, day, horizon):
     while elapsed<horizon-EPS:
         load,priority,factor=day[pos%len(day)]
         pos+=1
-        pv=factor*pv_kw
+        pv=factor*(pv_kw+retained_kw) if inverter is None else min(factor*pv_kw,inverter)+factor*retained_kw
         deficit=max(0.,load-pv)
         left=min(dt,horizon-elapsed)
         if gen>0 and fuel>EPS and not ready and delay<=EPS:
@@ -164,11 +165,11 @@ def evaluate(p,resolved,groups):
     plan=p.get('_autonomy_plan') or prepare(p,groups)
     z=resolved['total']
     s=p['settings']
-    pv=resolved['new']['pv']+(resolved['retained']['pv'] if s.get('existing_pv_blackout_project') else 0)
+    retained=resolved['retained']['pv'] if s.get('existing_pv_blackout_project') else 0.
     worst=None
     for date,day in plan['days']:
         horizon=plan['duration'] if worst is None else worst['hours']
-        trial=_trial(s,z,pv,plan,day,horizon)
+        trial=_trial(s,z,resolved['new']['pv'],plan,day,horizon,retained)
         if worst is None or trial['hours']<worst['hours']-EPS:
             worst={**trial,'date':date}
         if worst['hours']<=EPS:

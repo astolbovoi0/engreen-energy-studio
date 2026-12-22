@@ -254,6 +254,8 @@ def scenario_input_refs(ws,p,name):
         ws.cell(row,1,sheet);ws.cell(row,2,label);ws.cell(row,3,value);ws.cell(row,4,unit);ws.cell(row,3).fill=PatternFill('solid',fgColor=BLUE)
         ref=f"'Scenario inputs'!$C${row}";mapping[(sheet,address)]=ref;row+=1;return ref
     R['pv_degradation_pct']=add('Operating life','B2','Annual PV degradation',p['settings'].get('pv_degradation_pct',0),'%')
+    if p['settings'].get('pv_inverter_kw') is not None:
+        R['pv_inverter_kw']=add('Operating life',f'B{2+demand.OPTIONS.index("pv_inverter_kw")}','New PV inverter',p['settings']['pv_inverter_kw'],'kW AC')
     R['post_growth_pct']=add('Operating life',f'B{demand.GROWTH_ROW}','Annual demand growth after year 5',p['settings'].get('post_growth_pct',0),'%')
     R['diesel_min_start_pct']=add('Operating life',f'B{demand.DIESEL_START_ROW}','Minimum diesel start load',p['settings'].get('diesel_min_start_pct',0),'%')
     for key,label,default in [('service_aggregation','Service rule','Each period'),('pv_loss_allocation','Annual PV loss allocation','End points')]:
@@ -356,7 +358,17 @@ def format_boq(ws,start,p,R):
     ws.row_dimensions[at(93)].height=27
     if start>1:ws.row_breaks.append(Break(id=start-1))
 
-def write_boq(ws,start,p,size_refs,R,*,rates=None):
+def inverter_ref(ws,p,R,baseline=False):
+    """The AC rating is a fixed input, independent of the selected DC size."""
+    value=p.get('settings',{}).get('pv_inverter_kw')
+    if baseline or value is None:return None
+    if 'pv_inverter_kw' in R:return R['pv_inverter_kw']
+    if 'Operating life' in ws.parent.sheetnames:
+        return f"'Operating life'!$B${2+demand.OPTIONS.index('pv_inverter_kw')}"
+    return str(float(value))
+
+
+def write_boq(ws,start,p,size_refs,R,*,rates=None,baseline=False):
     """Keep canonical item IDs while presenting the reference BoQ hierarchy."""
     at=lambda r:boq_row(start,r);C=lambda col,r:f'{col}{at(r)}';cost=lambda r:f"'BoQ'!G{at(r)}";q={}
     for i,item in enumerate(schema()['boq_items'],7):
@@ -369,6 +381,8 @@ def write_boq(ws,start,p,size_refs,R,*,rates=None):
             rate={75:'='+C('F',21),76:'='+C('F',65)}.get(r,rates[r])
             ws.cell(at(r),6,rate)
     q.update({21:size_refs['pv'],22:C('E',21),23:C('E',21),25:size_refs['battery'],26:R['container_units'],28:f"{size_refs['diesel']}/{R['diesel_pf']}",30:size_refs['power'],34:R['fence_length'],50:R['mv_poles'],51:R['poles'],52:R['mv_line'],53:R['main_line'],54:R['branch_line'],55:R['stepup'],56:R['stepdown'],57:C('E',50),58:C('E',51),59:f"{C('E',53)}+{C('E',54)}+{C('E',52)}",64:R['connections'],65:C('E',64),67:C('E',64),68:f"{C('E',53)}/{R['streetlight_spacing']}",69:R['shs'],75:f"{C('E',21)}*{R['pv_spares']}/100",76:f"ROUND({C('E',64)}*{R['meter_spares']}/100,0)",86:f"1+ROUND({C('E',21)}/{R['shipping_capacity']},0)"})
+    ac=inverter_ref(ws,p,R,baseline)
+    if ac:q[23]=f'IF({C("E",21)}>0,IF({ac}>0,{ac},{C("E",21)}),0)'
     for r,formula in q.items():ws.cell(at(r),5,'='+formula);ws.cell(at(r),7,f'={C("E",r)}*{C("F",r)}');ws.cell(at(r),8,f'={C("G",r)}*{R["fx_rate"]}')
     if 'configuration' in p:ws.cell(at(24),5,f'=IF({size_refs["battery"]}>0,1,0)')
     for r,parts in SUBTOTALS.items():
@@ -394,7 +408,7 @@ def write_boq(ws,start,p,size_refs,R,*,rates=None):
     return dict(gross=cost(93),assets=assets,cost=cost,budget_gross=f"'BoQ'!I{at(93)}",
                 budget_assets={k:'+'.join(f"'BoQ'!I{at(x)}" for x in parts) for k,parts in BOQ_ASSET_ROWS.items()})
 
-def write_capex_detail(ws,top,lines,base_cells):
+def write_capex_detail(ws,top,lines,base_cells,inverter=None):
     """Price each enabled line and link the gross component amounts to the summary.
 
     base_cells maps each component to (new quantity, base rate, gross cost)
@@ -424,7 +438,9 @@ def write_capex_detail(ws,top,lines,base_cells):
                 if not line['enabled'] or line['component']!=key or (line['basis']=='percent')!=percent:continue
                 basis=line['basis']
                 effective=quantity
-                if basis=='fixed':
+                if inverter and key=='pv' and basis=='unit' and line.get('boq_row')==23:
+                    effective=f'IF({quantity}>0,IF({inverter}>0,{inverter},{quantity}),0)'
+                elif basis=='fixed':
                     effective=f"IF({quantity}>0,'CAPEX lines'!D{source},0)"
                 elif 'boq_basis' in line:
                     linked_charges.append((detail,line['boq_basis']))
@@ -527,7 +543,7 @@ def write_preliminary_investment(ws,start,p,size_refs,R,baseline=False):
             ws.cell(at(2),1).value='Existing equipment uses linked BoQ prices for lifecycle costs. BAU upfront CAPEX is entered separately.'
         # Preserve source row positions on CAPEX lines even when valuing BAU.
         lines=[line if line.get('id') in active else {**line,'enabled':False} for line in p['capex_lines']]
-        height=write_capex_detail(ws,at(20),lines,base_cells)-start+3
+        height=write_capex_detail(ws,at(20),lines,base_cells,inverter_ref(ws,p,R,baseline))-start+3
         budget=capex_budget_refs(ws,at(20),base_cells)
     return dict(gross=ref('E',12),assets=assets,height=height,cost=lambda logical_row:logical.get(logical_row,'0'),**budget)
 
@@ -607,6 +623,8 @@ def dispatch_formulas(ws,start,rows,p,size_refs,R,baseline=False,retained_refs=N
         sources,limit,fraction,windows=charging_policy(settings)
         diesel_online=truth(settings.get('diesel_charge_online',bool(limit)))
         cell(ws,start-1,98,'Grid to BESS kW')
+    ac=inverter_ref(ws,p,R,baseline)
+    if ac:cell(ws,start-1,99,'PV inverter clipping kW')
     for r,d in enumerate(rows,start):
         year=d['year'];yr=6+year;src=d['source_row'];raw=f'IF(Profiles!C{src}<>"",Profiles!C{src},Profiles!D{src}/{dt})';factor=f'IF({R["pv_mode"]}="No PV",0,IF({R["pv_mode"]}="AC factor",Profiles!E{src},Profiles!F{src}*{R["pv_pr"]}/1000))'
         if change_year and year==change_year and year!=previous_year:
@@ -713,6 +731,13 @@ def dispatch_formulas(ws,start,rows,p,size_refs,R,baseline=False,retained_refs=N
             f[15]+='+'+C(98)
             f[27]+='+'+C(98)
             f[34]+='+'+C(98)
+        if ac:
+            # Column D already includes degradation. Clip new modules before
+            # combining them with the retained PV that can run in this phase.
+            potential=f'MAX(0,{pvsize}-{old})*D{r}'
+            retained=f'IF(OR(E{r}=1,{R["existing_pv_blackout_project"]}),{old}*D{r},0)'
+            f[12]=f'IF({ac}>0,MIN({ac},{potential}),{potential})+{retained}'
+            f[99]=f'IF({ac}>0,MAX(0,{potential}-{ac}),0)'
         if demand.active(p):
             for c in (37,38,39):f.pop(c,None)
         for c,v in f.items():cell(ws,r,c,'='+v)
@@ -1125,6 +1150,10 @@ def export_workbook(template,result):
             energy.cell(i,5,'Derived from battery capacity and C-rate' if key=='power' else 'Additional size when BAU retention is on' if existing_assets.optimized(p,key) else 'Fixed final installed total')
         energy.cell(top+7,1,'Retained existing PV');energy.cell(top+7,3,'='+kept_refs['pv']);energy.cell(top+7,4,'kWp')
         energy.cell(top+8,1,'Total operating PV');energy.cell(top+8,3,'='+total_refs['pv']);energy.cell(top+8,4,'kWp')
+        ac=inverter_ref(energy,p,R)
+        if ac:
+            energy.cell(top+8,5,'New PV inverter (kW AC)')
+            energy.cell(top+8,6,'='+ac)
         energy.cell(top+9,1,'Chart start interval');energy.cell(top+9,2,1);energy.cell(top+9,2).fill=PatternFill('solid',fgColor=GREEN)
         if investment.preliminary(p):
             br=write_preliminary_investment(investment_sheet,ipos,p,new_refs,R)
@@ -1176,7 +1205,7 @@ def export_workbook(template,result):
                 investment_sheet.cell(ipos,1).value+=' · '+str(run['name'])
                 ipos+=bbr['height']
             else:
-                bq.cell(bpos,2,'BoQ asset basis — BAU '+run['name']);bbr=write_boq(bq,bpos,p,bsr,R);bpos+=100
+                bq.cell(bpos,2,'BoQ asset basis — BAU '+run['name']);bbr=write_boq(bq,bpos,p,bsr,R,baseline=True);bpos+=100
             bauranges=dispatch_formulas(energy,epos,run['bau']['dispatch'],p,bsr,R,True);epos+=len(run['bau']['dispatch'])+4
             bau_npv=business_plan(bp,fpos,p,bsr,R,bbr,bauranges,True);bau_refs[run['name']]=bau_npv;bau_assets[run['name']]=bbr['assets'];fpos+=95
         project_bp_start=fpos
