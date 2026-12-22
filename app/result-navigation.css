@@ -65,3 +65,38 @@
   .result-switcher { position: static }
   .result-design button, .result-sections, .result-scenario { display: none }
 }
+
+.sr-select {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  gap: .75rem;
+  align-items: end;
+  margin: 1.25rem 0;
+}
+.sr-select .field { min-width: 0; margin: 0 }
+.sr-select select { width: 100%; text-overflow: ellipsis }
+.sr-finding {
+  border-inline-start: .25rem solid var(--teal);
+  padding: 1rem 1.2rem;
+  background: #eef7f5;
+  margin-block: 1rem;
+  overflow-wrap: anywhere;
+}
+.sr-finding h3 { margin: 0 0 .45rem; color: #155e54 }
+.sr-finding p { margin: .4rem 0 0; color: var(--ink) }
+.sensitivity-results table { width: 100%; min-width: 38rem; font-variant-numeric: tabular-nums }
+.sensitivity-results table :is(td,th):not(:first-child) { text-align: right }
+.sensitivity-results thead th { white-space: normal; overflow-wrap: anywhere; max-width: 22rem }
+.sensitivity-results th small { display: block; font-weight: normal }
+.sensitivity-results td { white-space: nowrap }
+.sensitivity-results .sr-note { font-size: .88rem; margin-block: .8rem 1.1rem }
+.sr-breakdown { margin-top: 1.2rem }
+.sr-breakdown summary { cursor: pointer; font-weight: 650; color: #155e54 }
+.sr-breakdown dl { max-width: 45rem }
+.sr-breakdown dl div { display: flex; justify-content: space-between; gap: .75rem; padding: .6rem .5rem; border-bottom: 1px solid var(--line) }
+.sr-breakdown dd { margin: 0; font-variant-numeric: tabular-nums; white-space: nowrap }
+.sr-breakdown dl div:last-child { background: #eef7f5; font-weight: bold }
+@media (max-width: 650px) {
+  .sr-select { grid-template-columns: 1fr }
+  .sr-select button { justify-self: end; padding: .4rem .8rem }
+}
