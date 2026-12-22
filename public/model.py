@@ -128,7 +128,7 @@ def charging_settings(settings,baseline=False):
 
 def charging_policy(s):
     if truth(s.get('diesel_charge_battery',False)) and s.get('diesel_charge_target','Blackout reserve') not in ('Blackout reserve','Full battery'):
-        raise ValueError('Choose a diesel charging target.')
+        raise ValueError('Choose a diesel charging target (diesel_charge_target).')
     for field in ('pv_charge_enabled','diesel_charge_online'):
         if field in s:truth(s[field])
     order=str(s.get('charge_order','pv,grid,diesel')).split(',')
