@@ -287,6 +287,11 @@ export function issuesFor(p:D,page:string,spec:D,sections:D):Issue[] {
     if(potential(p,'pv')&&!solarInputStatus(p).complete)add('pvgis-production','Solar production','Supply a complete valid solar series for the load calendar, or retrieve production from PVGIS. Irradiance inputs also require a valid performance ratio.');
   }
   if(page==='Supply'){
+    if(componentSelected(p,'battery')&&s.system!=='Off-grid'&&s.grid_charge_enabled){
+      if(s.grid_charge_target==='Custom SOC')num('settings.grid_charge_soc','Grid charging SOC (%)',s.grid_charge_soc===undefined?40:s.grid_charge_soc,0,100);
+      if(s.grid_charge_limit!=null)num('settings.grid_charge_limit','Maximum grid charging power (kW)',s.grid_charge_limit,1e-9);
+      if(s.grid_charge_tou&&!s.grid_charge_hours?.length)add('settings.grid_charge_hours','Grid charging hours','Select at least one hour.');
+    }
     if(s.system==='Off-grid'&&p.autonomy?.enabled){
       const a=p.years.length===1?{...p.autonomy,year:1}:p.autonomy;
       num('autonomy.minimum','Minimum system autonomy (h)',a.minimum,.01,8760);
@@ -422,6 +427,10 @@ export function prepareInputs(p:D):D {
   const prepareCase=(project:D):D=>{
   const n=applyConfiguration(structuredClone(project)),s=n.settings;
   prepareWorkbookCosts(n);
+  if(!componentSelected(n,'battery')||s.system==='Off-grid'){
+    for(const key of Object.keys(s))if(key.startsWith('grid_charge_'))delete s[key];
+  }
+  if(!componentSelected(n,'battery')){delete s.charge_order;delete s.pv_charge_enabled;}
   if(s.system!=='Off-grid'||!n.autonomy?.enabled)delete n.autonomy;
   else {
     if(n.years.length===1)n.autonomy.year=1;

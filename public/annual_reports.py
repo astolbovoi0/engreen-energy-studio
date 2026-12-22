@@ -100,6 +100,8 @@ def energy_sheet(book,run,side):
         ('charge','Battery charge'),('discharge','Battery discharge'),
         ('starting_soc','Opening stored energy'),('ending_soc','Closing stored energy')]:
         physical(key,label)
+    if 'grid_to_battery' in annual[0]:
+        physical('grid_to_battery','Grid to battery (included in purchases)')
     cf.supply_split(sheet, run, side)
     sheet.row('diesel_yield','Diesel electrical yield','kWh/L',
               lambda n:run['inputs']['years'][n-1]['diesel_yield'],fmt=cf.FACTOR,source=True)

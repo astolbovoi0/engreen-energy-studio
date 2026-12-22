@@ -32,6 +32,9 @@ def save_input_metadata(w,p):
     sources=json.dumps(p.get('sources',[]),default=str,ensure_ascii=True)
     w['Methodology']['A42']='Sources saved with run'
     metadata={}
+    from project_io import CHARGING_KEYS
+    charging={k:p['settings'][k] for k in CHARGING_KEYS if k in p.get('settings',{})}
+    if charging:metadata['charging']=charging
     if 'financial_kpis' in p:metadata['financial_kpis']=p['financial_kpis']
     if 'boq_budget' in p:metadata['boq_budget']=p['boq_budget']
     # Reimport the editable lines as a priced snapshot. Relinking an old
@@ -591,6 +594,13 @@ def dispatch_formulas(ws,start,rows,p,size_refs,R,baseline=False,retained_refs=N
     phase_heads=['Duration h','Connected load kW','PV to load kW','PV charge kW','Export kW','Curtailment kW','Protected SOC kWh','BESS power limit kW','Source 1 kW','Remainder 1 kW','Source 2 kW','Remainder 2 kW','Source 3 kW','Grid kW','BESS discharge kW','Diesel to load kW','Diesel charge kW','End SOC kWh','Unserved kW','Priority unserved kW']
     if demand.active(p):heads[36:39]=['See Demand sheet','','']
     header(ws,start-1,heads+['Startup / grid / island · '+x for x in phase_heads]+['Diesel service · '+x for x in phase_heads])
+    from model import charging_policy
+    settings=p['settings']
+    custom=not baseline and system_config.selected(p,'battery') and (
+        settings.get('grid_charge_enabled') or settings.get('charge_order') or settings.get('pv_charge_enabled') is False)
+    if custom:
+        sources,limit,fraction,windows=charging_policy(settings)
+        cell(ws,start-1,98,'Grid to BESS kW')
     for r,d in enumerate(rows,start):
         year=d['year'];yr=6+year;src=d['source_row'];raw=f'IF(Profiles!C{src}<>"",Profiles!C{src},Profiles!D{src}/{dt})';factor=f'IF({R["pv_mode"]}="No PV",0,IF({R["pv_mode"]}="AC factor",Profiles!E{src},Profiles!F{src}*{R["pv_pr"]}/1000))'
         if change_year and year==change_year and year!=previous_year:
@@ -653,6 +663,39 @@ def dispatch_formulas(ws,start,rows,p,size_refs,R,baseline=False,retained_refs=N
             q[17]=f'{soc}+({ref(3)}+{ref(16)})*{h}*{eff}-{ref(14)}*{h}/{eff}'
             q[18]=f'IF({h}>1E-12,MAX(0,K{r}-{ref(1)}+{ref(11)}-{ref(12)})/(1+{R["distribution_loss"]}),0)'
             q[19]=f'MAX(0,{ref(18)}-(J{r}-F{r}*(1+{R["load_margin"]}/100)))'
+            if custom:
+                # Calculate load dispatch independently so reordered sources
+                # never create a circular reference through available SOC.
+                q[7]=f'IF({h}>1E-12,MIN({power},MAX(0,({soc}-{ref(6)})*{eff}/{safe})),0)'
+                enabled=limit and not running and (windows is None or int(d['timestamp'][11:13]) in windows)
+                target=reserve if fraction is None else f'({e}*{fraction})'
+                if enabled:
+                    position=order.index('battery')
+                    need=(residual,ref(9),ref(11))[position]
+                    available=grid if order.index('grid')>position else '0'
+                    q[7]=f'IF(E{r}=1,MIN({q[7]},MAX({need}-{available},({soc}-{target})*{eff}/{safe},0)),{q[7]})'
+                if not running:f[98]='0'
+                grid_charge='0' if running else C(98)
+                q[3]=q[16]='0'
+                taken='0'
+                for source in sources:
+                    if source=='pv' and settings.get('pv_charge_enabled',True):
+                        col,cap,goal,active=3,f'L{r}-{ref(2)}',e,'1'
+                    elif source=='grid' and enabled:
+                        cap=f'{grid}-{ref(13)}'
+                        if math.isfinite(limit):cap=f'MIN({limit},{cap})'
+                        col,goal,active=98,target,f'E{r}=1'
+                    elif source=='diesel' and (running or limit):
+                        col,cap=16,f'{dg}-{ref(15)}'
+                        goal=f'IF({R["diesel_charge_target"]}="Full battery",{e},{reserve})'
+                        active=R['diesel_charge_battery'] if running else f'AND({R["diesel_charge_battery"]},E{r}=1,{ref(15)}>1E-12)'
+                    else:continue
+                    expr=f'IF(AND({active},{h}>1E-12,{ref(11)}-{ref(12)}<=1E-9,{ref(14)}<=1E-12),MAX(0,MIN({cap},{power}-({taken}),({goal}-{soc})/{safe}/{eff}-({taken}))),0)'
+                    if col==98:f[98]=expr
+                    else:q[col]=expr
+                    taken+='+'+(C(98) if col==98 else ref(col))
+                q[17]=f'{soc}+({taken})*{h}*{eff}-{ref(14)}*{h}/{eff}'
+                q[4]=f'IF({grid_charge}>0,0,{q[4]})'
             for i,formula in q.items():f[offset+i]=formula
             blocks.append([ref(i) for i in range(20)])
         a,b=blocks
@@ -660,6 +703,10 @@ def dispatch_formulas(ws,start,rows,p,size_refs,R,baseline=False,retained_refs=N
         f.update({14:avg(2),15:f'BB{r}+BA{r}',16:avg(4),17:avg(5),18:f'IF(E{r}=1,{reserve},{floor})',19:avg(7),20:f'IF(E{r}=1,IF({R["diesel_mode"]}="Dispatchable",1,0),AV{r}/{dt})',22:avg(8),23:avg(9),24:avg(10),25:avg(11),26:avg(12),27:avg(13),28:avg(14),29:f'AZ{r}+BA{r}',30:avg(18),31:f'J{r}-AD{r}',32:b[17],33:avg(19),
                   34:f'K{r}-N{r}-AA{r}-AB{r}-AZ{r}-AD{r}*(1+{R["distribution_loss"]})',35:f'L{r}-N{r}-BB{r}-P{r}-Q{r}',36:f'AF{r}-M{r}-O{r}*{dt}*{eff}+AB{r}*{dt}/{eff}',37:f'J{r}*Years!F{yr}/100',38:f'J{r}*Years!G{yr}/100',39:f'J{r}*Years!H{yr}/100',40:f'AA{r}*{dt}*G{r}',41:f'P{r}*{dt}*H{r}',42:f'AC{r}*{dt}/Years!M{yr}*Years!L{yr}',43:f'AD{r}*{dt}*{R["unserved_cost"]}*Years!W{yr}',44:f'AC{r}*{dt}/Years!M{yr}',
                   52:avg(15),53:avg(16),54:avg(3),55:f'{a[19]}*AU{r}',56:f'({a[18]}-{a[19]})*AU{r}',57:f'{a[14]}*AU{r}'})
+        if custom:
+            f[15]+='+'+C(98)
+            f[27]+='+'+C(98)
+            f[34]+='+'+C(98)
         if demand.active(p):
             for c in (37,38,39):f.pop(c,None)
         for c,v in f.items():cell(ws,r,c,'='+v)

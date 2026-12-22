@@ -110,11 +110,35 @@ def profile_rows(p, replay=False):
         elif s['period_mode']!='Annualize sample':raise ValueError('Confirm profile treatment.')
     return grouped
 
+def charging_policy(s):
+    order=str(s.get('charge_order','pv,grid,diesel')).split(',')
+    if sorted(order)!=['diesel','grid','pv']:
+        raise ValueError('Charging priority must include PV, grid and diesel once each.')
+    if s['system']=='Off-grid' or not truth(s.get('grid_charge_enabled',False)):
+        return order,0,None,None
+    limit=s.get('grid_charge_limit')
+    limit=math.inf if limit is None else numeric(limit,'Grid charging kW',1e-9)
+    target=s.get('grid_charge_target','Blackout reserve')
+    if target=='Custom SOC':
+        fraction=numeric(s.get('grid_charge_soc',40),'Grid charging SOC',0,100)/100
+    elif target in ('Full battery','Blackout reserve'):
+        fraction=1 if target=='Full battery' else None
+    else:raise ValueError('Choose a grid charging target.')
+    hours=None
+    if truth(s.get('grid_charge_tou',False)):
+        hours=s.get('grid_charge_hours',[])
+        if not isinstance(hours,list) or not hours or any(type(h)!=int or not 0<=h<24 for h in hours):
+            raise ValueError('Choose at least one grid charging hour from 00 to 23.')
+        hours=set(hours)
+    return order,limit,fraction,hours
+
+
 def validate(p):
     if 'retain_bau_sizes' not in p['settings']:p['settings']['retain_bau_sizes']=p['settings'].get('retain_bau_pv',False) is True
     for k,v in {**DIESEL_DEFAULTS,**SERVICE_DEFAULTS,**existing_assets.DEFAULTS}.items():p['settings'].setdefault(k,v)
     system_config.apply(p)
     s=p['settings']
+    if system_config.selected(p,'battery'):charging_policy(s)
     if s.get('power_mode','C-rate')!='C-rate':
         raise ValueError('Project BESS power must follow capacity × C-rate. Review the project C-rate before running an older independent-power design.')
     s['power_mode']='C-rate'
@@ -418,6 +442,11 @@ def operate(p,z,grouped,calendars,detail=False,progress=None,*,dispatch_year=Non
     priority_hours=s['service_enabled'] and s['service_scope']=='Priority'
     initial=battery_state(s,z,p.get('_baseline',False));soc=initial['initial_soc_kWh'];floor=z['battery']*(1-s['dod']);loss=s['distribution_loss']
     reserve=min(z['battery'],initial['reserve_target_soc_kWh'])
+    project_battery=z['battery']>0 and not p.get('_baseline')
+    sources,grid_limit,fraction,windows=charging_policy(s) if project_battery else (['pv','grid','diesel'],0,None,None)
+    pv_enabled=not project_battery or s.get('pv_charge_enabled',True)
+    grid_target=reserve if fraction is None else z['battery']*fraction
+    diesel_target=z['battery'] if s.get('diesel_charge_target')=='Full battery' else reserve
     change_year=None if p.get('_baseline') else s.get('dispatch_change_year')
     ready=False;timer=0.;outage=0;dispatch=[];annual=[];repeated_years={}
     minimum_start_kW=z['diesel']*s.get('diesel_min_start_pct',0)/100
@@ -425,6 +454,7 @@ def operate(p,z,grouped,calendars,detail=False,progress=None,*,dispatch_year=Non
         soc=start_state['starting_soc']
         ready,timer,outage=start_state['dispatch_start']
     flow_keys=['pv_to_load','pv_charge','diesel_to_battery','discharge','grid','diesel_to_load','export','curtail','unserved','priority_unserved']
+    if grid_limit:flow_keys.append('grid_to_battery')
     # Continuous mode carries the last simulated state (year 5) directly
     # into the final year. Skipped years never produce artificial intervals.
     physical_years=simulated_years(s,p['years'])
@@ -462,7 +492,9 @@ def operate(p,z,grouped,calendars,detail=False,progress=None,*,dispatch_year=Non
         clock=service_levels.ServiceClock(s,y['year'],rows) if s['service_enabled'] else None
         service_hours=demand_hours=0.
         tot={k:0. for k in ['load','served','unserved','priority','priority_unserved','pv','grid','diesel','diesel_to_load','diesel_to_battery','pv_charge','export','curtail','charge','discharge','grid_cost','export_revenue','blackout_h','distribution_losses','diesel_startup_h','diesel_running_h','diesel_start_events','startup_priority_unserved','startup_nonpriority_unserved']}
+        if grid_limit:tot['grid_to_battery']=0.
         for idx,(r,ok) in enumerate(zip(rows,a)):
+            charging_now=ok and grid_limit and (windows is None or int(r['timestamp'][11:13]) in windows)
             if not ok and outage==0:outage_start_shortfall=max(outage_start_shortfall,max(0,initial['reserve_target_soc_kWh']-soc))
             start=soc;outage=0 if ok else outage+1
             endload=r['load_kW']*load_factor;load=endload*(1+loss)
@@ -489,10 +521,7 @@ def operate(p,z,grouped,calendars,detail=False,progress=None,*,dispatch_year=Non
                 if hours<=1e-12:continue
                 allowed=critical if phase=='startup' and s['startup_load_scope']=='Priority load only' else load
                 f={k:0. for k in flow_keys};f['pv_to_load']=min(allowed,pv);remaining=allowed-f['pv_to_load']
-                f['pv_charge']=min(max(0,pv-f['pv_to_load']),z['power'],max(0,(z['battery']-soc)/hours/eff))
-                soc+=f['pv_charge']*hours*eff
-                f['export']=min(max(0,pv-f['pv_to_load']-f['pv_charge']),s['export_limit']) if ok else 0.
-                f['curtail']=max(0,pv-f['pv_to_load']-f['pv_charge']-f['export'])
+                surplus=max(0,pv-f['pv_to_load'])
                 # The design reserve may be released only during generator startup.
                 # Once diesel is running, prevent battery-first dispatch from
                 # spending the next blackout's protected energy. Surplus SOC
@@ -502,19 +531,40 @@ def operate(p,z,grouped,calendars,detail=False,progress=None,*,dispatch_year=Non
                     phase=='running' and s['reserve_design_enforced']) else floor
                 for source in order if ok else running_order if phase=='running' else ['battery']:
                     if source=='battery':
-                        if phase=='grid' and not s['use_battery_grid'] or phase=='running' and s['battery_running_scope']=='Disabled' or f['pv_charge']>1e-12:continue
+                        if phase=='grid' and not s['use_battery_grid'] or phase=='running' and s['battery_running_scope']=='Disabled' or remaining<=0:continue
                         demand=remaining
                         if phase=='running' and s['battery_running_scope']=='Priority load only':demand=min(demand,max(0,critical-f['pv_to_load']-f['diesel_to_load']))
+                        if charging_now:
+                            # Hold the target while the grid can serve demand. Permit
+                            # peak support above the import limit without shedding load.
+                            gap=max(0,demand-(z['grid']-f['grid']))
+                            demand=max(gap,min(demand,max(0,soc-grid_target)*eff/hours))
                         f['discharge']=min(demand,z['power'],max(0,(soc-protected)*eff/hours))
                         soc-=f['discharge']*hours/eff;remaining-=f['discharge']
                     elif source=='grid' and ok:
                         f['grid']=min(remaining,z['grid']);remaining-=f['grid']
                     elif source=='diesel' and (phase=='running' or ok and s['diesel_mode']=='Dispatchable' and (ready or remaining+1e-12>=minimum_start_kW)):
                         f['diesel_to_load']=min(remaining,z['diesel']);remaining-=f['diesel_to_load']
-                if phase=='running' and s['diesel_charge_battery'] and remaining<=1e-9 and f['discharge']<=1e-12:
-                    target=z['battery'] if s['diesel_charge_target']=='Full battery' else reserve
-                    f['diesel_to_battery']=min(max(0,z['diesel']-f['diesel_to_load']),max(0,z['power']-f['pv_charge']),max(0,(target-soc)/hours/eff))
-                    soc+=f['diesel_to_battery']*hours*eff
+                if remaining<=1e-9 and f['discharge']<=1e-12 and soc<z['battery']:
+                    room=z['power']
+                    for source in sources:
+                        if room<=1e-12:break
+                        if source=='pv' and pv_enabled:
+                            key,available,target='pv_charge',surplus,z['battery']
+                        elif source=='grid' and charging_now:
+                            key,available,target='grid_to_battery',min(grid_limit,z['grid']-f['grid']),grid_target
+                        elif source=='diesel' and s['diesel_charge_battery'] and (
+                            phase=='running' or grid_limit and ok and f['diesel_to_load']>1e-12):
+                            key,available,target='diesel_to_battery',z['diesel']-f['diesel_to_load'],diesel_target
+                        else:continue
+                        amount=max(0,min(available,room,(target-soc)/hours/eff))
+                        f[key]=amount
+                        room-=amount
+                        soc+=amount*hours*eff
+                    if grid_limit:f['grid']+=f['grid_to_battery']
+                leftover=max(0,surplus-f['pv_charge'])
+                f['export']=min(leftover,s['export_limit']) if ok and not f['grid'] else 0.
+                f['curtail']=leftover-f['export']
                 f['unserved']=max(0,load-allowed+remaining)/(1+loss)
                 f['priority_unserved']=max(0,f['unserved']-(endload-priority))
                 if (priority if priority_hours else endload)>service_levels.EPSILON:
@@ -531,15 +581,18 @@ def operate(p,z,grouped,calendars,detail=False,progress=None,*,dispatch_year=Non
             else:
                 timer=max(0,timer-startup_h);ready=engaged and timer<=1e-12
             f={k:v/dt for k,v in energy.items()}
-            charge=f['pv_charge']+f['diesel_to_battery'];diesel=f['diesel_to_load']+f['diesel_to_battery'];served=endload-f['unserved']
+            charge=f['pv_charge']+f['diesel_to_battery']+f.get('grid_to_battery',0.);diesel=f['diesel_to_load']+f['diesel_to_battery'];served=endload-f['unserved']
             buy=r['grid_price']*y['grid_factor'];sell=r['export_price']*y['export_factor']
             vals=dict(load=endload,served=served,unserved=f['unserved'],priority=priority,priority_unserved=f['priority_unserved'],pv=pv,grid=f['grid'],diesel=diesel,diesel_to_load=f['diesel_to_load'],diesel_to_battery=f['diesel_to_battery'],pv_charge=f['pv_charge'],export=f['export'],curtail=f['curtail'],charge=charge,discharge=f['discharge'],distribution_losses=served*loss)
+            if grid_limit:vals['grid_to_battery']=f['grid_to_battery']
             for k,v in vals.items():tot[k]+=v*dt
             tot['grid_cost']+=energy['grid']*buy;tot['export_revenue']+=energy['export']*sell;tot['blackout_h']+=dt*(1-ok)
             base_grid_cost+=energy['grid']*r['grid_price'];base_export_revenue+=energy['export']*r['export_price']
             tot['diesel_startup_h']+=startup_h;tot['diesel_running_h']+=running_h;tot['diesel_start_events']+=int(command)
             tot['startup_priority_unserved']+=startup_critical;tot['startup_nonpriority_unserved']+=startup_noncritical
             if capture:dispatch.append(dict(year=y['year'],profile=y['profile'],source_row=r.get('_row',idx+7),timestamp=r['timestamp'],raw_load=r['load_kW'],load=endload,bus_load=load,pv=pv,pv_to_load=f['pv_to_load'],charge=charge,discharge=f['discharge'],grid=f['grid'],diesel=diesel,export=f['export'],curtail=f['curtail'],unserved=f['unserved'],served=served,priority=priority,priority_unserved=f['priority_unserved'],soc_start=start,soc_end=soc,grid_available=ok,outage_step=outage,diesel_ready=int(ready),diesel_start_command=int(command),diesel_startup_h=startup_h,diesel_running_h=running_h,diesel_islanded_h=islanded_h,diesel_delay_remaining_h=timer,diesel_to_load=f['diesel_to_load'],diesel_to_battery=f['diesel_to_battery'],pv_charge=f['pv_charge'],startup_priority_unserved_kWh=startup_critical,startup_nonpriority_unserved_kWh=startup_noncritical,startup_battery_discharge_kWh=startup_battery,grid_price=buy,export_price=sell,**({} if custom_demand else dict(hh=endload*y['hh_share']/100,business=endload*y['business_share']/100,anchor=endload*y['anchor_share']/100))))
+            if capture and grid_limit:
+                dispatch[-1].update(grid_to_battery=f['grid_to_battery'],grid_to_load=max(0,f['grid']-f['grid_to_battery']))
         factor=8760/(len(rows)*dt) if s['period_mode']=='Annualize sample' else 1.
         annual.append(dict(year=y['year'],profile=y['profile'],factor=factor,sample_hours=len(rows)*dt,starting_soc=year_start,ending_soc=soc,max_outage_start_reserve_shortfall_kWh=outage_start_shortfall,**{k:v*factor for k,v in tot.items()}))
         annual[-1].update(base_grid_cost=base_grid_cost*factor,base_export_revenue=base_export_revenue*factor,
