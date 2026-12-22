@@ -5,8 +5,8 @@ from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter as col
 from openpyxl.worksheet.hyperlink import Hyperlink
 
-NAVY, BLUE, TEAL, PALE, GREEN = '183C58', '244C64', '007A76', 'E7F0F7', 'E8F4EE'
-NUM, CASH, PCT, UNIT = '#,##0.00', '#,##0.00;[Red](#,##0.00);0.00', '0.00%', '0.0000'
+NAVY, BLUE, TEAL, PALE, GREEN = '1F4E78', '1F4E78', '007A76', 'E7F0F7', 'E8F4EE'
+NUM, CASH, PCT, UNIT = '#,##0.00', '#,##0.00;(#,##0.00);0.00', '0.00%', '0.0000'
 
 
 def _text(cell, value):
@@ -81,6 +81,28 @@ def _key(p):
     return tuple(z.get(k) for k in ('pv', 'battery', 'power', 'diesel', 'grid'))
 
 
+def _candidate_rows(source, points, pareto):
+    """Keep the original evaluations and give every exported design a stable link."""
+    saved = {_key(p): p for p in pareto.get('points', [])}
+    eligible = {key for key, p in saved.items() if p.get('feasible') is not False}
+    available = list(source)
+    indices = {}
+    # A design can have a screening row AND a full-horizon row. Link only
+    # the evaluation used to build the saved front, regardless of row order.
+    screening = pareto.get('sizing_method') == 'Representative year'
+    for i, p in enumerate(source, 1):
+        key = _key(p)
+        if key not in indices or (p.get('basis') == 'Screening') == screening:
+            indices[key] = i
+    for p in points:
+        key = _key(p)
+        if key not in indices:
+            # A manual selection or older project may have no search record.
+            available.append(p)
+            indices[key] = len(available)
+    return available, indices, saved, eligible
+
+
 def _sizes(p):
     z = p.get('total_sizes') or p.get('sizes') or {}
     new = p.get('new_sizes') or p.get('sizes') or {}
@@ -145,7 +167,7 @@ def _chart(ws, title, source, groups, address, x_label, y_label, xfmt, yfmt):
     ws.add_chart(chart, address)
 
 
-def _plots(front, candidates, points, available, row, cur, scope):
+def _plots(front, candidates, points, available, row, cur, scope, winners):
     # Keep chart sources on CANDIDATES so filtering the front table never
     # changes the relation between IDs and economic values.
     def pair(p):
@@ -173,7 +195,7 @@ def _plots(front, candidates, points, available, row, cur, scope):
     group('Soluzioni esportate', 32, pts, '0B6587', size=7)
     group('Preselezione', 34, [p for p in others if p.get('feasible') and p.get('basis') == 'Screening'], 'B9C9D2', 'triangle', 4)
     group('Selezionata', 36, [p for p in pts if p.get('selected')], 'E59020', 'diamond', 11)
-    winners = [p for p in pts if p.get('feasible')]
+    winners = [p for p in winners if valid(p)]
     if winners:
         group('Massimo NPV', 38, [max(winners, key=_npv)], TEAL, 'square', 9)
         group('Massimo IRR', 40, [max(winners, key=_irr)], '784CA5', 'triangle', 9)
@@ -231,9 +253,8 @@ def add_summary(wb, entry, points, currency):
     pareto = h.get('pareto') or {}
     obj = ', '.join(o.get('name') or o.get('label', '') for o in pareto.get('objectives', [])) or s.get('objective', '')
     source = entry.get('candidates') or []
-    available = source or points
-    indices = {_key(p): i for i, p in enumerate(available, 1)}
-    is_front = {_key(p): p for p in points}
+    available, indices, saved, eligible = _candidate_rows(source, points, pareto)
+    exported = {_key(p): p for p in points}
     reserve, annual, cap = x.get('reserve_status') or {}, _energy(x), x['boq']
     z = _sizes(x)
     life = len(x['annual'])
@@ -251,13 +272,15 @@ def add_summary(wb, entry, points, currency):
     outside = cap['gross'] - cap['budget_gross'] if cap.get('budget_gross') is not None else None
     extras = sum((v.get('cost') or 0) for v in cap.get('capex_lines', []) if v.get('include_in_budget') is False)
     unit = 'LCOE FV+BESS' if x['financial'].get('lcoe_basis') == 'PV+BESS' else 'LCOE'
-    winner = [p for p in points if p.get('feasible')]
+    feasible = [p for p in points if p.get('feasible')]
+    winner = [p for p in feasible if not pareto or _key(p) in eligible]
     def best(func):
         eligible = [p for p in winner if func(p) is not None]
         return max(eligible, key=func) if eligible else None
     top, high = best(_npv), best(_irr)
     def role(p):
-        return ' · '.join(v for cond, v in [(p is top,'Massimo NPV'),(p is high,'Massimo IRR'),(p is selected,'Selezionata')] if cond)
+        label = 'Pareto' if _key(p) in eligible else 'Diagnostica' if _key(p) in saved else 'Fuori fronte'
+        return ' · '.join(v for cond, v in [(pareto,label),(p is top,'Massimo NPV'),(p is high,'Massimo IRR'),(p is selected,'Selezionata')] if cond)
     dname, ename = 'DISPATCH__'+selected['code'], 'ECON_FLOWS__'+selected['code']
     dash = _sheet(wb, 'DASHBOARD', [18]+[15]*12+[18], None)
     dash.sheet_view.zoomScale = 80
@@ -328,10 +351,16 @@ def add_summary(wb, entry, points, currency):
     _panel(front, 'A1:J1', ('Fronte di Pareto' if pareto else 'Soluzioni')+' · riepilogo delle configurazioni', NAVY, 16, True, color='FFFFFF')
     _panel(front, 'A2:J2', f'NPV, IRR e LCOE sull’intero orizzonte. Energia ed ENS nelle colonne E e K–T riferite al primo anno. {mode}.')
     _panel(front, 'A3:J3', f'Scenario {scenario}  ·  {obj}  ·  {h.get("method") or s.get("study","")}  ·  {selected["code"]} selezionata')
-    for cell, label, addr, val in [('A4:B4','Valutate','C4',count),('D4:E4','Esportate','F4',len(points)),('G4:H4','Ammissibili','I4',len(winner)),('J4:K4','Non ammissibili','L4',len(points)-len(winner))]:
+    for cell, label, addr, val in [('A4:B4','Valutate','C4',count),('D4:E4','Esportate','F4',len(points)),('G4:H4','Ammissibili','I4',len(feasible)),('J4:K4','Non ammissibili','L4',len(points)-len(feasible))]:
         _panel(front,cell,label,PALE,10,True)
         _panel(front,addr,val,GREEN,11,True,'center')
     _panel(front,'A5:J5','La riga evidenziata indica il progetto selezionato. Aprire il dispatch e i flussi economici dalle colonne Z e AA.')
+    if eligible:
+        _panel(front,'A7:J7','Nello ZIP Pareto, ogni cartella ha lo stesso codice soluzione della colonna U di CANDIDATES.',GREEN)
+        front.row_dimensions[7].height = 23
+    elif pareto:
+        _panel(front,'A7:J7','Nessuna soluzione ammissibile sul fronte salvato. Le righe riportate sono solo di riferimento.',PALE)
+        front.row_dimensions[7].height = 23
     for n in range(2,7):
         front.row_dimensions[n].height = 23
     _jump(_panel(front, 'D6:F6', 'Torna alla dashboard'),'DASHBOARD')
@@ -358,18 +387,19 @@ def add_summary(wb, entry, points, currency):
     for i,p in enumerate(available,1):
         r = p.get('result',{})
         v = p.get('metrics',{})
-        pt = is_front.get(_key(p)) if indices.get(_key(p)) == i else None
+        key = _key(p)
+        pt = exported.get(key) if indices.get(key) == i else None
         roots = p.get('irr_roots') or r.get('irr_roots') or []
         _line(cand,i+1,[i,*_sizes(p),p.get('gross_capex',r.get('boq',{}).get('gross')),_npv(p),_irr(p),v.get('lcoe_net',r.get('financial',{}).get('lcoe_net')),
              p.get('feasible'),p.get('violation'),p.get('irr_status',r.get('irr_status')),str(roots) if roots else None,
-             p.get('irr_scope',r.get('irr_scope')),_irr(p) is not None, bool(pt and pareto),bool(pt and pt is top),bool(pt and pt is high),
+             p.get('irr_scope',r.get('irr_scope')),_irr(p) is not None, bool(pt and key in eligible),bool(pt and pt is top),bool(pt and pt is high),
              pt is selected, pt.get('code') if pt else None, p.get('net_capex',r.get('boq',{}).get('equity')),_violations(r),
              p.get('basis') or 'Full horizon',v.get('unserved_kwh',r.get('unserved')),p.get('critical_unserved_kwh')],
              {7:CASH,8:CASH,9:PCT,10:UNIT,22:CASH,25:NUM,26:NUM},pt is selected)
         if pt:
             _jump(cand.cell(i+1,21),'ECON_FLOWS__'+pt['code'])
     cand.auto_filter.ref = f'A1:Z{len(available)+1}'
-    _plots(front,cand,points,available,len(points)+11,cur,scope)
+    _plots(front,cand,points,available,len(points)+11,cur,scope,winner)
     ga = _sheet(wb,'GA_HISTORY',[16,18,18,18,22,18,25,24,36])
     _header(ga,1,['Generation','Evaluations','New designs','Reused designs',f'NPV{scope} {cur}','Pareto count','Unserved kWh','History basis','Search method'])
     for i,v in enumerate(history,2):
@@ -424,5 +454,3 @@ def add_summary(wb, entry, points, currency):
         _panel(auto,f'A{len(points)+3}:K{len(points)+3}','Giorno ripetuto senza ripristino del SOC o rifornimento. La prima domanda non soddisfatta interrompe la prova.',PALE)
         _jump(_panel(dash,'I27:N27','Autonomia del sistema · '+str(round(x['autonomy']['hours'],3))+' h'+(' o più' if x['autonomy']['lower_bound'] else ''),GREEN),'SYSTEM_AUTONOMY')
     info.auto_filter.ref=f'A1:D{info.max_row}'
-
-

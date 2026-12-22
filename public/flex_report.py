@@ -59,16 +59,20 @@ def _records(entry):
     return records
 
 
-def _design(p, groups, calendars, entry, record, selected):
-    if selected:
+def _design(p, groups, calendars, entry, record, selected, replay=False):
+    # Small runs keep full dispatch arrays instead of annual start states.
+    # Rebuild those states once for the archive, including the selected design.
+    missing_starts = replay and selected and any('dispatch_start' not in y
+        for y in entry['result']['annual'] if not y.get('estimated'))
+    if selected and not missing_starts:
         # Keep the actual saved lifetime results even when the visible dispatch is year 2+.
         first = p['years'][0]
         _, rows = model.operate({**p,'years':[first]}, record['sizes'], groups, calendars, True)
         return {**entry['result'], 'dispatch':rows}
     result = model.evaluate(p,record['sizes'],groups,calendars,entry.get('bau'),True,dispatch_year=1)
     # Quick mode only screened the other designs. Re-evaluate the entire horizon here.
-    expected = (record.get('metrics') or {}).get('npv_vs_bau')
-    if ((entry.get('search') or {}).get('sizing_method') == 'Full horizon' and expected is not None
+    expected = entry['result']['npv'] if selected else (record.get('metrics') or {}).get('npv_vs_bau')
+    if ((selected or (entry.get('search') or {}).get('sizing_method') == 'Full horizon') and expected is not None
             and not math.isclose(result['npv'], expected, rel_tol=1e-8, abs_tol=.01)):
         raise ValueError('Saved Pareto values differ from the current model. Recalculate before exporting.')
     return result
@@ -103,7 +107,7 @@ def _write_xlsx(wb, streams):
     return data.getvalue()
 
 
-def export(project, entry, log=print):
+def export(project, entry, log=print, *, archive_designs=None):
     if not entry.get('result',{}).get('annual') or not project.get('profiles'):
         raise ValueError('Open a calculated study with its original profiles before exporting.')
     wb=Workbook()
@@ -112,6 +116,9 @@ def export(project, entry, log=print):
     wb.calculation.calcMode='auto'
     progress=Progress(log)
     records=_records(entry)
+    front=((entry.get('search') or {}).get('pareto') or {}).get('points') or []
+    if archive_designs is not None and not any(r.get('feasible') is not False for r in front):
+        raise ValueError('This scenario has no feasible Pareto designs to export.')
     settings=entry['inputs']['settings']
     currency=settings.get('display_currency') or settings['base_currency']
     rate=1 if currency == settings['base_currency'] else settings['fx_rate']
@@ -130,9 +137,14 @@ def export(project, entry, log=print):
                       phase='Global Excel report', solution_index=i, solutions_total=len(records))
         code='N1_P%03d' % i
         selected=_size_key(record['sizes']) == target
-        result=_design(p,groups,calendars,entry,record,selected)
+        include=archive_designs is not None and i<=len(front) and record.get('feasible') is not False
+        result=_design(p,groups,calendars,entry,record,selected,replay=include)
+        if include:
+            # Keep raw calculation currency and annual states only. The annual
+            # workbooks apply their own reporting rate and replay one year at a time.
+            archive_designs.append(dict(code=code,result={**result,'dispatch':[]}))
         if rate != 1:
-            if selected:
+            if selected or include:
                 result=copy.deepcopy(result)
             currency_inputs._report_values(result,rate)
         view={**report,'result':result}
