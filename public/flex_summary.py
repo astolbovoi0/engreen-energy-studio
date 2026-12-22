@@ -185,6 +185,37 @@ def _plots(front, candidates, points, available, row, cur, scope):
     _jump(_panel(front, 'A6:B6', 'Vai ai grafici NPV–IRR'), 'PARETO_FRONT', 'A'+str(row))
     front.print_area = 'A1:AC'+str(row+34)
 
+def _charging_rows(entry,baseline):
+    from model import charging_settings
+    import system_config
+    inputs=entry['inputs']
+    scope='bau_components' if baseline else 'components'
+    if not system_config.selected(inputs,'battery',scope):return []
+    side='BAU' if baseline else 'Progetto'
+    cfg=charging_settings(inputs['settings'],baseline)
+    grid=cfg['system']!='Off-grid'
+    rows=[]
+    enabled=[]
+    for source in cfg.get('charge_order','pv,grid,diesel').split(','):
+        if not system_config.selected(inputs,source,scope):continue
+        if source=='pv':
+            label='FV'
+            target='100%' if cfg.get('pv_charge_enabled',True) else None
+        elif source=='diesel':
+            label='Diesel'
+            target=cfg.get('diesel_charge_target','Blackout reserve') if cfg.get('diesel_charge_battery') else None
+        else:
+            label='Rete'
+            target=cfg.get('grid_charge_target','Blackout reserve') if cfg.get('grid_charge_enabled') else None
+            if target=='Custom SOC':target=str(cfg.get('grid_charge_soc',40))+'%'
+        if target:enabled.append(label)
+        rows.append((side+' · '+label,target or 'Disattivata'))
+    if grid and cfg.get('grid_charge_enabled'):
+        rows.extend([(side+' · Limite ricarica rete',cfg.get('grid_charge_limit') if cfg.get('grid_charge_limit') is not None else 'Potenza disponibile','kW'),
+                     (side+' · Ore inizio ricarica',', '.join(map(str,cfg.get('grid_charge_hours',[]))) if cfg.get('grid_charge_tou') else 'Tutte')])
+    return [(side+' · Priorità ricarica',' → '.join(enabled) or 'Disattivata'),*rows]
+
+
 def add_summary(wb, entry, points, currency):
     """Build the six navigation and comparison sheets for one scenario."""
     cur = currency
@@ -369,13 +400,8 @@ def add_summary(wb, entry, points, currency):
           'Screening indica una proiezione dall’anno di riferimento. Full horizon indica il calendario di progetto.' if source else 'Dati dei candidati assenti nel salvataggio. Sono riportate solo le soluzioni esportate.'),
         ('Soluzioni esportate',len(points),'','I KPI delle singole soluzioni usano il calendario di progetto. Il dispatch si riferisce al primo anno.'),
         ('Stato della ricerca',h.get('status'),'',h.get('stop_reason')),
-        *([('Priorità ricarica',s.get('charge_order','pv,grid,diesel')),
-           ('Ricarica FV',s.get('pv_charge_enabled',True)),
-           ('Ricarica da rete',s.get('grid_charge_target','Blackout reserve') if s.get('grid_charge_enabled') else 'Disattivata'),
-           ('SOC obiettivo rete',s.get('grid_charge_soc',40) if s.get('grid_charge_target')=='Custom SOC' else None,'%'),
-           ('Limite ricarica rete',s.get('grid_charge_limit'),'kW'),
-           ('Ore inizio ricarica',', '.join(map(str,s.get('grid_charge_hours',[]))) if s.get('grid_charge_tou') else 'Tutte')]
-          if s.get('grid_charge_enabled') or s.get('charge_order') or s.get('pv_charge_enabled') is False else []),
+        *(_charging_rows(entry,True) if bau else []),
+        *_charging_rows(entry,False),
     ],2):
         _line(info,i,row)
         info.row_dimensions[i].height = 38

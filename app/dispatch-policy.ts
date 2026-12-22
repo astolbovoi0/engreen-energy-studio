@@ -25,6 +25,41 @@ export function mergeOrder(full:string[],visible:string[]){
  let i=0;
  return full.map(x=>visible.includes(x)?visible[i++]:x).join(',');
 }
+// Old studies let PV and the shared diesel rule charge BAU. Grid charging
+// was project-only. Snapshot that behaviour before either side is edited.
+export const chargingKeys=['charge_order','pv_charge_enabled','grid_charge_enabled','grid_charge_target',
+ 'grid_charge_limit','grid_charge_soc','grid_charge_tou','grid_charge_hours','diesel_charge_battery',
+ 'diesel_charge_target','diesel_charge_online'];
+export function chargingInputs(s:D,bau:boolean):D{
+ if(!bau)return s;
+ const out:D={system:s.system,diesel_mode:s.diesel_mode,charge_order:'pv,grid,diesel',
+   pv_charge_enabled:true,grid_charge_enabled:false,diesel_charge_battery:!!s.diesel_charge_battery,
+   diesel_charge_target:s.diesel_charge_target??'Blackout reserve'};
+ for(const k of chargingKeys)if(Object.hasOwn(s,'bau_'+k))out[k]=s['bau_'+k];
+ return out;
+}
+export function editCharging(p:D,bau:boolean,patch:D){
+ const next={...p.settings};
+ if(componentSelected(p,'battery','bau_components')){
+   const old=chargingInputs(p.settings,true);
+   for(const k of chargingKeys)if(Object.hasOwn(old,k))next['bau_'+k]=old[k];
+ }
+ for(const k of chargingKeys)if(Object.hasOwn(patch,k))next[(bau?'bau_':'')+k]=patch[k];
+ return {...p,settings:next};
+}
+export function fullBauSolarProject(p:D){
+ const base=editCharging(p,true,{
+   charge_order:'grid,diesel,pv',pv_charge_enabled:false,grid_charge_enabled:true,
+   grid_charge_target:'Full battery',grid_charge_tou:false,grid_charge_limit:null,
+   diesel_charge_battery:componentSelected(p,'diesel','bau_components'),
+   diesel_charge_online:true,diesel_charge_target:'Full battery'
+ });
+ return editCharging(base,false,{
+   charge_order:'pv,diesel,grid',pv_charge_enabled:true,grid_charge_enabled:false,
+   diesel_charge_battery:componentSelected(p,'diesel'),diesel_charge_online:true,
+   diesel_charge_target:'Blackout reserve'
+ });
+}
 export function clearSchedule(s:D){
  const next={...s};
  for(const k of ['dispatch_change_year','later_dispatch_order','later_outage_dispatch_order'])delete next[k];
