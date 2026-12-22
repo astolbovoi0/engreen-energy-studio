@@ -3,7 +3,7 @@ import base64, copy, csv, hashlib, io, json, math, re, urllib.request, urllib.pa
 from pathlib import Path
 from datetime import datetime,timedelta,timezone
 import openpyxl
-from model import YEAR_KEYS,KEYS,COMPONENT_FACTOR_KEYS,truth,numeric
+from model import CHARGE_FIELDS,YEAR_KEYS,KEYS,COMPONENT_FACTOR_KEYS,truth,numeric
 
 # Column names are suggestions only: the import preview shows every mapping.
 IMPORT_ALIASES={
@@ -53,8 +53,9 @@ def read_years(ws):
         years.append(year)
     return years
 
-CHARGING_KEYS=('pv_charge_enabled','charge_order','grid_charge_enabled','grid_charge_limit',
-               'grid_charge_target','grid_charge_soc','grid_charge_tou','grid_charge_hours')
+# Project diesel settings already have dedicated workbook cells.
+CHARGING_KEYS=tuple(k for k in CHARGE_FIELDS if k not in ('diesel_charge_battery','diesel_charge_target'))+tuple(
+    'bau_'+k for k in CHARGE_FIELDS)
 
 def schema():return json.loads(Path(__file__).with_name('schema.json').read_text(encoding='utf-8'))
 def new_project():

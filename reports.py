@@ -594,12 +594,18 @@ def dispatch_formulas(ws,start,rows,p,size_refs,R,baseline=False,retained_refs=N
     phase_heads=['Duration h','Connected load kW','PV to load kW','PV charge kW','Export kW','Curtailment kW','Protected SOC kWh','BESS power limit kW','Source 1 kW','Remainder 1 kW','Source 2 kW','Remainder 2 kW','Source 3 kW','Grid kW','BESS discharge kW','Diesel to load kW','Diesel charge kW','End SOC kWh','Unserved kW','Priority unserved kW']
     if demand.active(p):heads[36:39]=['See Demand sheet','','']
     header(ws,start-1,heads+['Startup / grid / island · '+x for x in phase_heads]+['Diesel service · '+x for x in phase_heads])
-    from model import charging_policy
-    settings=p['settings']
-    custom=not baseline and system_config.selected(p,'battery') and (
-        settings.get('grid_charge_enabled') or settings.get('charge_order') or settings.get('pv_charge_enabled') is False)
+    from model import charging_policy,charging_settings,truth,CHARGE_FIELDS
+    settings=charging_settings(p['settings'],baseline)
+    independent=baseline and any('bau_'+key in p['settings'] for key in CHARGE_FIELDS)
+    if independent:
+        R={**R,'diesel_charge_battery':'1' if truth(settings.get('diesel_charge_battery',False)) else '0',
+           'diesel_charge_target':'"Full battery"' if settings.get('diesel_charge_target')=='Full battery' else '"Blackout reserve"'}
+    custom=system_config.selected(p,'battery','bau_components' if baseline else 'components') and (
+        independent or settings.get('grid_charge_enabled') or settings.get('charge_order') or
+        'diesel_charge_online' in settings or settings.get('pv_charge_enabled') is False)
     if custom:
         sources,limit,fraction,windows=charging_policy(settings)
+        diesel_online=truth(settings.get('diesel_charge_online',bool(limit)))
         cell(ws,start-1,98,'Grid to BESS kW')
     for r,d in enumerate(rows,start):
         year=d['year'];yr=6+year;src=d['source_row'];raw=f'IF(Profiles!C{src}<>"",Profiles!C{src},Profiles!D{src}/{dt})';factor=f'IF({R["pv_mode"]}="No PV",0,IF({R["pv_mode"]}="AC factor",Profiles!E{src},Profiles!F{src}*{R["pv_pr"]}/1000))'
@@ -679,13 +685,13 @@ def dispatch_formulas(ws,start,rows,p,size_refs,R,baseline=False,retained_refs=N
                 q[3]=q[16]='0'
                 taken='0'
                 for source in sources:
-                    if source=='pv' and settings.get('pv_charge_enabled',True):
+                    if source=='pv' and truth(settings.get('pv_charge_enabled',True)):
                         col,cap,goal,active=3,f'L{r}-{ref(2)}',e,'1'
                     elif source=='grid' and enabled:
                         cap=f'{grid}-{ref(13)}'
                         if math.isfinite(limit):cap=f'MIN({limit},{cap})'
                         col,goal,active=98,target,f'E{r}=1'
-                    elif source=='diesel' and (running or limit):
+                    elif source=='diesel' and (running or diesel_online):
                         col,cap=16,f'{dg}-{ref(15)}'
                         goal=f'IF({R["diesel_charge_target"]}="Full battery",{e},{reserve})'
                         active=R['diesel_charge_battery'] if running else f'AND({R["diesel_charge_battery"]},E{r}=1,{ref(15)}>1E-12)'

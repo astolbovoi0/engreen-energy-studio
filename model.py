@@ -110,7 +110,27 @@ def profile_rows(p, replay=False):
         elif s['period_mode']!='Annualize sample':raise ValueError('Confirm profile treatment.')
     return grouped
 
+CHARGE_FIELDS=('pv_charge_enabled','charge_order','grid_charge_enabled','grid_charge_limit',
+               'grid_charge_target','grid_charge_soc','grid_charge_tou','grid_charge_hours',
+               'diesel_charge_battery','diesel_charge_target','diesel_charge_online')
+
+
+def charging_settings(settings,baseline=False):
+    """Select the charging rules without changing load dispatch or initial SOC."""
+    if not baseline:return settings
+    # In earlier saves, BAU had solar surplus and shared diesel controls only.
+    side={key:settings['bau_'+key] for key in CHARGE_FIELDS if 'bau_'+key in settings}
+    side.setdefault('diesel_charge_battery',settings.get('diesel_charge_battery',False))
+    side.setdefault('diesel_charge_target',settings.get('diesel_charge_target','Blackout reserve'))
+    side['system']=settings['system']
+    return side
+
+
 def charging_policy(s):
+    if truth(s.get('diesel_charge_battery',False)) and s.get('diesel_charge_target','Blackout reserve') not in ('Blackout reserve','Full battery'):
+        raise ValueError('Choose a diesel charging target (diesel_charge_target).')
+    for field in ('pv_charge_enabled','diesel_charge_online'):
+        if field in s:truth(s[field])
     order=str(s.get('charge_order','pv,grid,diesel')).split(',')
     if sorted(order)!=['diesel','grid','pv']:
         raise ValueError('Charging priority must include PV, grid and diesel once each.')
@@ -143,6 +163,9 @@ def validate(p):
         raise ValueError('Project BESS power must follow capacity × C-rate. Review the project C-rate before running an older independent-power design.')
     s['power_mode']='C-rate'
     bau_battery=system_config.selected(p,'battery','bau_components')
+    if bau_battery:
+        try:charging_policy(charging_settings(s,True))
+        except ValueError as error:raise ValueError('BAU: '+str(error)) from error
     shared_bau_rate=bau_battery and s.get('bau_power_mode','Follow project')=='Follow project'
     # Do not multiply a deselected BAU battery by an old or empty custom rate.
     if not bau_battery:s['bau_power_mode']='Follow project'
@@ -442,11 +465,13 @@ def operate(p,z,grouped,calendars,detail=False,progress=None,*,dispatch_year=Non
     priority_hours=s['service_enabled'] and s['service_scope']=='Priority'
     initial=battery_state(s,z,p.get('_baseline',False));soc=initial['initial_soc_kWh'];floor=z['battery']*(1-s['dod']);loss=s['distribution_loss']
     reserve=min(z['battery'],initial['reserve_target_soc_kWh'])
-    project_battery=z['battery']>0 and not p.get('_baseline')
-    sources,grid_limit,fraction,windows=charging_policy(s) if project_battery else (['pv','grid','diesel'],0,None,None)
-    pv_enabled=not project_battery or s.get('pv_charge_enabled',True)
+    policy=charging_settings(s,p.get('_baseline',False))
+    sources,grid_limit,fraction,windows=charging_policy(policy) if z['battery'] else ([],0,None,None)
+    pv_enabled=truth(policy.get('pv_charge_enabled',True))
     grid_target=reserve if fraction is None else z['battery']*fraction
-    diesel_target=z['battery'] if s.get('diesel_charge_target')=='Full battery' else reserve
+    diesel_enabled=truth(policy.get('diesel_charge_battery',False))
+    diesel_online=truth(policy.get('diesel_charge_online',bool(grid_limit)))
+    diesel_target=z['battery'] if policy.get('diesel_charge_target')=='Full battery' else reserve
     change_year=None if p.get('_baseline') else s.get('dispatch_change_year')
     ready=False;timer=0.;outage=0;dispatch=[];annual=[];repeated_years={}
     minimum_start_kW=z['diesel']*s.get('diesel_min_start_pct',0)/100
@@ -553,8 +578,8 @@ def operate(p,z,grouped,calendars,detail=False,progress=None,*,dispatch_year=Non
                             key,available,target='pv_charge',surplus,z['battery']
                         elif source=='grid' and charging_now:
                             key,available,target='grid_to_battery',min(grid_limit,z['grid']-f['grid']),grid_target
-                        elif source=='diesel' and s['diesel_charge_battery'] and (
-                            phase=='running' or grid_limit and ok and f['diesel_to_load']>1e-12):
+                        elif source=='diesel' and diesel_enabled and (
+                            phase=='running' or diesel_online and ok and f['diesel_to_load']>1e-12):
                             key,available,target='diesel_to_battery',z['diesel']-f['diesel_to_load'],diesel_target
                         else:continue
                         amount=max(0,min(available,room,(target-soc)/hours/eff))
