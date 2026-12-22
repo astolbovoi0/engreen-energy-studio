@@ -21,6 +21,8 @@ import type {BoqDraft} from './boq-document';
 import DependencyReview from './DependencyReview';
 import ReportMenu from './ReportMenu';
 import {compactRun,dispatchArchive,filenames,workbookBytes,type ReportKind} from './report-download';
+import {combinedRun,dispatchPayload,globalPayload,paretoArchive,paretoFiles} from './pareto-archive';
+import {hasFinancialStatement} from './statement-export';
 import {exportName,runScope} from './export-name';
 import DispatchSetup,{ChargingSetup,OperatingAlerts} from './DispatchSetup';
 import {applyAlternative,needsDetailedYears} from './dispatch-policy';
@@ -267,10 +269,10 @@ export default function Home() {
     useEffect(()=>{const leave=(event:BeforeUnloadEvent)=>{if(pendingSave.current){event.preventDefault();event.returnValue='';}};window.addEventListener('beforeunload',leave);return()=>window.removeEventListener('beforeunload',leave);},[]);
     useEffect(()=>{if(result)Dirty(!freshness.fresh);},[result,freshness]);
     function engine(type: string, payload: D, file?: ArrayBuffer) { return new Promise<any>((resolve, reject) => { if (!worker.current) {
-        worker.current = new Worker('/compute-worker.js?v=20261217-43-system-autonomy', { type: 'module' });
+        worker.current = new Worker('/compute-worker.js?v=20261222-pareto-archive', { type: 'module' });
         worker.current.onmessage = ({data})=>{
             if(data.type==='progress'){
-                if(tasks.current[data.id]){CalculationState(data.progress);if(data.progress.message)Logs(previous=>previous.at(-1)===data.progress.message?previous:[...previous.slice(-499),data.progress.message]);}
+                if(tasks.current[data.id]){const label=tasks.current[data.id].archiveLabel;CalculationState(label?{...data.progress,phase:label}:data.progress);if(data.progress.message)Logs(previous=>previous.at(-1)===data.progress.message?previous:[...previous.slice(-499),data.progress.message]);}
                 return;
             }
             if(data.type==='log'){Logs(previous=>previous.at(-1)===data.text?previous:[...previous.slice(-499),data.text]);return;}
@@ -279,7 +281,7 @@ export default function Home() {
         };
         worker.current.onerror = e => { for (const t of Object.values(tasks.current) as D[])
             t.reject(new Error(e.message)); tasks.current = {}; worker.current?.terminate(); worker.current = null; };
-    } const id = ++seq.current; tasks.current[id] = { resolve, reject }; worker.current.postMessage({ id, type, payload, file }); }); }
+    } const id = ++seq.current; tasks.current[id] = { resolve, reject, archiveLabel:payload?.archiveLabel }; worker.current.postMessage({ id, type, payload, file }); }); }
     function change(next: D) {
         const previous=latestProject.current;
         revision.current++;markUnsaved();ProjectActive(true);Validated(false);Problems([]);
@@ -730,10 +732,7 @@ export default function Home() {
     });}
 
     function replayPayload(entry:D,year:number){
-        const project=result!.project,profile=entry.result.annual[year-1].profile;
-        const rows:D[]=[];
-        project.profiles.forEach((row:D,i:number)=>{if(String(row.profile??'Base')===profile)rows.push({...row,_row:i+7})});
-        return {scenario:entry.name,year,result:{dispatch_window:result!.dispatch_window,project:{settings:project.settings,currency_inputs:project.currency_inputs,profiles:rows},results:[{name:entry.name,case:entry.case,inputs:{...entry.inputs,profile_patterns:[]},result:{sizes:entry.result.sizes,annual:entry.result.annual}}]}};
+        return dispatchPayload(result!.project,entry,year,result!.dispatch_window);
     }
     async function loadDispatch(entry:D,year:number){
         const original=result!;
@@ -749,20 +748,32 @@ export default function Home() {
         if(!result)return;
         const entry=result.results[scenario]||result.results[0];
         await task(async()=>{
-            const {profiles,currency_inputs}=result.project;
-            // Send only original source profiles and this scenario. Replay year one
-            // independently of the dispatch window currently open in Energy.
-            const run={...entry,result:{...entry.result,dispatch:[]},
-                bau:entry.bau?{...entry.bau,dispatch:[]}:null};
-            const data=await engine('global_report',{project:{profiles,currency_inputs},entry:run});
+            const data=await engine('global_report',globalPayload(result.project,entry));
             download(exportName(p!,'Global results', 'xlsx',entry.name),data,'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+        });
+    }
+    async function exportPareto(){
+        if(!result||!p||busy||pendingSize||dirty||!freshness.fresh)return;
+        const entry=result.results[scenario]||result.results[0];
+        const generation=requestGeneration.current;
+        await task(async()=>{
+            let archiveLabel='';
+            const check=()=>{if(generation!==requestGeneration.current)throw new Error('Export cancelled.');};
+            const files=paretoFiles(p,result.project,entry,(action,payload)=>{
+                check();
+                return engine(action,{...payload,archiveLabel});
+            },label=>{check();archiveLabel=label;});
+            const archive=await paretoArchive(files);
+            check();
+            download(exportName(p,'Pareto results','zip',entry.name),archive,'application/zip');
         });
     }
     async function exportAnnual(kind:ReportKind){
         if(!result)return;
         const entry=result.results[scenario]||result.results[0];
         await task(async()=>{
-            const run={...compactRun(result.project,entry),financial_kpis:selectedKpis(p!)};
+            const run=kind==='combined'?combinedRun(p!,result.project,entry):
+                {...compactRun(result.project,entry),financial_kpis:selectedKpis(p!)};
             const out=kind==='finance'?await engine('cash_flow_export',{run}):await engine('annual_report',{run,kind});
             download(exportName(p!,filenames[kind],'xlsx',entry.name),workbookBytes(out),'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
         });
@@ -772,7 +783,7 @@ export default function Home() {
         const entry=result.results[scenario]||result.results[0];
         await task(async()=>{
             try{
-                const run={...compactRun(result.project,entry),financial_kpis:selectedKpis(p!)};
+                const run=combinedRun(p!,result.project,entry);
                 const summary=await engine('annual_report',{run,kind:'combined'});
                 const date=new Date();
                 const archive=await dispatchArchive(entry.result.annual,workbookBytes(summary),async(year,i,total)=>{
@@ -1091,7 +1102,10 @@ export default function Home() {
    </div>}
    {tab==='Pareto'?<>
      <ParetoResults key={chosen.name} entry={chosen} currency={currency} busy={busy||pendingSize} stale={dirty||!freshness.fresh} onSelect={choosePareto}/>
-     <button type="button" disabled={busy||pendingSize} onClick={()=>navigate('Dashboard')}>View existing result</button>
+     <div className="actions">
+       <button type="button" disabled={busy||pendingSize} onClick={()=>navigate('Dashboard')}>View existing result</button>
+       {hasFrontier&&<button type="button" disabled={busy||pendingSize||dirty||!freshness.fresh} onClick={exportPareto}>Download all Pareto designs (.zip)</button>}
+     </div>
    </>:pendingSize&&tab!=='Energy'?<section className="card" role="status">Calculating dispatch and cash flows for your selection…</section>:<>
      <div className="result-switcher">
        <div className="result-design">
@@ -1107,8 +1121,8 @@ export default function Home() {
      </div>
      {tab==='Dashboard'&&<SizingBasis project={resolved} entry={chosen}/>}
      {tab==='Export'&&<section className="card result-downloads">
-       {advancedFinance(p)&&p.financial_analysis?.options&&<p>Excel includes the original economic results and dispatch. Save the project JSON to keep optional financial assumptions and view the additional statements in Economics.</p>}
-       <ReportMenu result={result} entry={rawChosen} boqEnabled={boqWorkbookEnabled(p)} busy={busy||pendingSize||dirty||!freshness.fresh} onGlobal={exportGlobal} onAnnual={exportAnnual} onDetails={exportResults} onArchive={exportArchive} onBoq={openBoq}/>
+       {hasFinancialStatement(p)&&<p>The combined annual workbook includes a Financial Statement snapshot from Economics. Save the project JSON to keep the assumptions.</p>}
+       <ReportMenu result={result} entry={rawChosen} boqEnabled={boqWorkbookEnabled(p)} busy={busy||pendingSize||dirty||!freshness.fresh} onGlobal={exportGlobal} onPareto={exportPareto} onAnnual={exportAnnual} onDetails={exportResults} onArchive={exportArchive} onBoq={openBoq}/>
        <div className="actions">
          <button disabled={busy||pendingSize||dirty||!freshness.fresh} title={freshness.fresh?undefined:'Recalculate before downloading the run.'} onClick={() => download(exportName(p,'Run','json',runScope(result)), JSON.stringify(runForDownload(result,p)))}>Download run JSON</button>
          <button type="button" disabled={busy||pendingSize} onClick={()=>download(exportName(p,'Project','json'),JSON.stringify(makeSnapshot(p,freshness.fresh?result:undefined,selected,currentUI)))}>Download project JSON</button>

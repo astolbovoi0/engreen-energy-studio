@@ -11,7 +11,7 @@ Engreen Energy Studio accompagna l'utente dal profilo di consumo ai risultati en
 - Imposta il budget una volta nella configurazione del progetto, oppure per singolo scenario nella relativa scheda. Con un limite attivo puoi chiedere anche il confronto senza budget.
 - Dopo una ricerca multiobiettivo, seleziona un punto del fronte per l'anteprima. Apri i risultati con doppio clic o con il pulsante di conferma. Puoi cambiare punto senza ripetere l'ottimizzazione.
 - Le quattro viste sono **Overview**, **Energy & Dispatch**, **Economics** ed **Export**. In Economics i prospetti aggiuntivi utilizzano i flussi monetari rispetto al BAU quando disponibile. Escludono il valore imputato all'energia non servita. Il piano del debito usa l'investimento netto incrementale positivo. Il prospetto patrimoniale sintetico assume la distribuzione della liquidità disponibile e la copertura dei deficit con capitale proprio.
-- I nuovi prospetti si consultano sul sito. Salva il progetto JSON per conservare le relative ipotesi. Gli Excel globali e i dispatch annuali mantengono il formato precedente.
+- I moduli finanziari attivi in Economics sono inclusi nel report annuale combinato e nei report delle singole soluzioni Pareto. Financial Statement riporta i valori al momento dell’esportazione. Per modificare le ipotesi avanzate usa il progetto nel sito e genera di nuovo il report. I prospetti di base conservano le formule Excel.
 
 ## Apri l'applicazione
 
@@ -234,6 +234,7 @@ Per conservare una copia trasferibile o continuare su un altro dispositivo, usa 
 | **Download project** | Progetto JSON con input, eventuali risultati e stato del lavoro. |
 | **Download run JSON** | Dati della simulazione o ottimizzazione salvata. |
 | **Export cash flows to Excel** | Flussi di cassa, ipotesi e dettagli annuali dello scenario. Solo operazioni aritmetiche, riferimenti, SUM, MAX e IF. Per variazioni che cambiano il dispatch occorre ripetere la simulazione. |
+| **Download all Pareto designs (.zip)** | Disponibile sul fronte e in Export se lo scenario ha almeno un punto Pareto ammissibile. Global_results.xlsx contiene il confronto e i candidati. Ogni cartella, ad esempio N1_P001, corrisponde al codice nel foglio PARETO_FRONT. Contiene un report con dashboard, bilanci energetici, costi, flussi di cassa e gli eventuali prospetti avanzati, più un Excel di dispatch per anno simulato. Il confronto include anche le configurazioni manuali e diagnostiche, per le quali non vengono create cartelle. |
 | **Global results · FlexZA (.xlsx)** | Scenario selezionato con dashboard, confronto Pareto, candidati, cronologia e ipotesi. Ogni soluzione ha il dispatch del primo anno e i flussi economici sull’intero calendario. Il foglio CANDIDATES distingue preselezione e verifica pluriennale. Per un progetto salvato prima di questa funzione sono disponibili solo le soluzioni conservate nel file. Ripeti il calcolo per registrare i candidati. |
 | **Combined annual report** | Report annuale dello scenario selezionato con energia, investimento e flussi di cassa collegati. Le stime sono contrassegnate e usano formule lineari. |
 | **Energy only** | Flussi energetici e servizio di progetto e BAU, se presente. |
@@ -242,6 +243,8 @@ Per conservare una copia trasferibile o continuare su un altro dispositivo, usa 
 | **BoQ workbook in two currencies** | Computo separato con tutte le voci, anche a zero, e i totali affiancati nelle due valute. |
 | **Detailed Excel with interval formulas** | Confronto fra scenari e formule per intervallo quando tutti gli intervalli simulati sono disponibili in memoria e lo studio non usa stime. |
 | **Download dispatch Excel (.xlsx)** | Tutti gli intervalli del caso selezionato, organizzati per anno economico, con colonne numeriche, unità, filtri, impostazioni di stampa e guida ai campi. |
+
+Lo ZIP Pareto usa il calendario dello scenario e gli stati iniziali di ogni soluzione, anche con batteria in modalità continua. Le taglie e la selezione sul sito restano invariate. Per Quick il fronte rimane quello della preselezione e i flussi esportati vengono calcolati sull’intero orizzonte. Gli anni stimati rimangono nel riepilogo annuale. La creazione può richiedere diversi minuti. Per archivi di 4 GB o più, scarica le singole soluzioni separatamente.
 
 La soglia di 100.000 intervalli complessivi, inclusi scenari, varianti e BAU, regola la memoria usata dal browser. Oltre questa soglia si carica il dettaglio di un anno alla volta. Restano disponibili tutti i report annuali e uno ZIP per lo scenario selezionato con il riepilogo e un Excel di dispatch per ciascun anno simulato. Gli anni stimati hanno valori annuali e nessun intervallo sintetico.
 

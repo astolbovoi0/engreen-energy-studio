@@ -71,9 +71,11 @@ def handle(action,request):
     if action=='global_report':
         import flex_report
         # The worker transfers the XLSX buffer directly, without a second base64 copy.
-        data=flex_report.export(a['project'],a['entry'])
+        designs=[] if a.get('pareto_archive') else None
+        data=flex_report.export(a['project'],a['entry'],archive_designs=designs)
+        response=json.dumps({'designs':designs},allow_nan=False) if designs is not None else '{}'
         Path('global-results.xlsx').write_bytes(data)
-        return '{}'
+        return response
     if action=='annual_report':
         import annual_reports
         data=annual_reports.export(a['run'],a['kind'])
@@ -90,6 +92,9 @@ def handle(action,request):
             # The report needs only the resolved settings and this year's rows.
             run={'project':{'settings':settings},'results':[{'name':scenario,'result':page}]}
         data=dispatch_report.export_dispatch(currency_inputs.report_result(run),scenario,log=print)
+        if a.get('archive_binary'):
+            Path('dispatch-year.xlsx').write_bytes(data['xlsx'])
+            return '{}'
         if a['result'].get('dispatch_window'):
             data['filename']=data['filename'].removesuffix('.xlsx')+f"_year_{a['year']}.xlsx"
         data['xlsx']=base64.b64encode(data['xlsx']).decode()

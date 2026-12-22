@@ -1,14 +1,14 @@
 'use client';
 import type {ReactNode} from 'react';
 import {advancedFinance,customFactors,pickFinanceMode} from './finance-mode';
-import {financeDefaults,financeIssues,projectFinance,type FinanceOptions,type FinanceRow} from './project-finance';
+import {financeDefaults,financeIssues,type FinanceOptions} from './project-finance';
+import {financialStatement,hasFinancialStatement} from './statement-export';
 import './finance-panel.css';
 
 type D=Record<string,any>;
 type Props={project:D;busy:boolean;change:(project:D)=>void};
 const currencyFormat=new Intl.NumberFormat('en-GB',{maximumFractionDigits:2});
 const fmt=(v:number|null,unit='')=>v===null||!Number.isFinite(v)?'—':currencyFormat.format(unit==='%'?v*100:v)+unit;
-const flags=['debtEnabled','taxEnabled','workingCapitalEnabled','maintenanceReserveEnabled','extraCostsEnabled','extraRevenueEnabled','constructionEnabled'] as const;
 
 export function AnalysisChoice({project,busy,change}:Props){
   const advanced=advancedFinance(project);
@@ -126,91 +126,30 @@ export function FinanceModules({project,busy,change}:Props){
   </fieldset>;
 }
 
-type Row=FinanceRow&{assetValue:number;netAssets:number;bookEquity:number;funding:number;check:number};
-
 export function FinanceResults({project,entry,currency,stale,onEdit}:{project:D;entry:D;currency:string;stale:boolean;onEdit?:()=>void}){
-  if(!advancedFinance(project))return null;
-  const o:FinanceOptions={...financeDefaults,...project.financial_analysis?.options};
-  if(!flags.some(k=>o[k]))return null;
+  if(!hasFinancialStatement(project))return null;
   if(stale)return <section className="card"><p>Recalculate the design before viewing the financial statements.</p></section>;
-  const result=projectFinance(entry,o);
+  const result=financialStatement(project,entry,currency);
   const edit=onEdit&&<button type="button" onClick={onEdit}>Edit assumptions</button>;
   if(result.errors.length)return <section className="card" role="alert">{result.errors.map((e,i)=><p key={i}>{e}</p>)}{edit}</section>;
-  const debt=result.debt>0;
-  let assetValue=0,bookEquity=0;
-  // Retain zero unrestricted cash. Negative equity cash flows are contributions,
-  // positive ones distributions. Fees reduce equity at the initial draw.
-  const rows:Row[]=result.rows.map(row=>{
-    assetValue+=row.capex+row.replacement-row.depreciation+row.disposalGain-row.residual;
-    bookEquity+=row.netIncome-row.fee-row.equityCashFlow;
-    const netAssets=assetValue+row.workingCapital+row.maintenanceReserve+row.dsra;
-    const funding=bookEquity+row.closingDebt;
-    return {...row,assetValue,bookEquity,netAssets,funding,check:netAssets-funding};
-  });
-  const stat=(label:string,value:number|null,unit='')=><div><dt>{label}</dt><dd>{fmt(value,unit)}</dd></div>;
-  const head=(r:Row)=>r.year===0?'Year 0':r.year>0?'Year '+r.year:'Build '+(r.period+1);
-  const statement=(name:string,lines:([keyof Row,string,string?]|false)[],note?:string)=>
-    <details className="fin-module"><summary>{name}</summary>
-      {note&&<p>{note}</p>}
-      <div className="tablewrap" tabIndex={0} role="region" aria-label={name}>
-        <table className="fin-table"><thead><tr><th scope="col">{currency}</th>{rows.map(r=><th key={r.year} scope="col">{head(r)}</th>)}</tr></thead>
-          <tbody>{lines.map(line=>{
-            if(!line)return null;
-            const [k,label,unit]=line;
-            return <tr key={k} className={unit==='total'?'fin-total':''}>
-              <th scope="row">{label}</th>
-              {rows.map(r=><td key={r.year}>{fmt(r[k] as number|null,unit==='ratio'?'×':'')}</td>)}
-            </tr>;
-          })}</tbody>
-        </table>
-      </div>
-    </details>;
-  const capital=o.workingCapitalEnabled;
-  const reserve=o.maintenanceReserveEnabled;
-  const tax=o.taxEnabled;
-  const cashNote='Net cash only. The value of unserved energy is excluded. Costs are shown as positive amounts and subtracted once.';
   return <section className="card finance-panel">
     <div className="annualhead"><h2>Financial statements</h2>{edit}</div>
-    <p>{result.incremental?'Additional cash flows compared with BAU':'Project cash flows'} · {currency} · {tax?'After tax':'Before tax'}. {cashNote}</p>
+    <p>{result.description}</p>
     <dl className="fin-summary">
-      {stat('Project NPV',result.projectNpv)}
-      {stat('Project IRR',result.projectIrr,'%')}
-      {debt&&stat('Equity NPV',result.equityNpv)}
-      {debt&&stat('Equity IRR',result.equityIrr,'%')}
-      {debt&&stat('Minimum DSCR',result.minDscr,'×')}
-      {debt&&stat('Target DSCR',o.targetDscr,'×')}
+      {result.kpis.map(({label,value,unit})=><div key={label}><dt>{label}</dt><dd>{fmt(value,unit)}</dd></div>)}
     </dl>
     {result.notices.map((msg,i)=><p key={i} className="warning">{msg}</p>)}
-    {statement('Income statement',[
-      ['revenue','Revenue'],o.extraRevenueEnabled&&['extraRevenue','Of which additional revenue'],
-      ['opex','Operating costs'],o.extraCostsEnabled&&['extraCosts','Of which additional costs'],
-      ['ebitda','EBITDA','total'],tax&&['depreciation','Depreciation'],tax&&['ebit','EBIT','total'],
-      tax&&['disposalGain','Gain on disposal'],debt&&['interest','Interest'],
-      tax&&['ebt','Profit before tax'],tax&&['tax','Income tax'],tax&&['netIncome','Net income','total']
-    ],result.incremental?'Avoided grid and fuel purchases appear as lower operating costs.':'Revenue includes applicable energy sales and fees.')}
-    {statement('Project cash flow',[
-      ['ebitda','EBITDA'],['capex','Net investment'],['replacement','Replacements'],['residual','Residual value'],
-      ['cashFlow','Operating and investment cash flow','total'],tax&&['projectTax','Tax before financing'],
-      capital&&['workingCapital','Working capital'],capital&&['changeInWorkingCapital','Change in working capital'],
-      reserve&&['maintenanceChange','Change in maintenance reserve'],
-      ['projectCashFlow','Project cash flow','total']
-    ],'Project returns use the project discount rate before financing. Year 0 is commissioning.')}
-    {debt&&statement('Debt schedule & coverage',[
-      ['openingDebt','Opening loan'],['drawdown','Drawdown'],['interest','Interest'],['principal','Principal'],
-      ['closingDebt','Closing loan','total'],['cfads','Cash available for debt service'],['debtService','Debt service'],
-      ['dscr','DSCR','ratio'],o.dsraEnabled&&['dsra','Debt service reserve']
-    ],'DSCR is the cash available for debt service divided by interest and principal due in each operating year. Average DSCR '+fmt(result.avgDscr,'×')+'.')}
-    {debt&&statement('Equity cash flow',[
-      ['cashFlow','Operating and investment cash flow'],tax&&['tax','Tax after interest'],
-      capital&&['changeInWorkingCapital','Change in working capital'],reserve&&['maintenanceChange','Change in maintenance reserve'],
-      ['drawdown','Drawdown'],['fee','Upfront fee'],['interest','Interest'],['principal','Principal'],
-      o.dsraEnabled&&['dsraChange','Change in debt service reserve'],['equityCashFlow','Equity cash flow','total']
-    ],'Negative values in the equity cash flow are injections. Positive values are available for distribution.')}
-    {tax&&statement('Balance sheet · net funding',[
-      ['assetValue','Net fixed assets'],capital&&['workingCapital','Net working capital'],
-      reserve&&['maintenanceReserve','Maintenance reserve'],debt&&o.dsraEnabled&&['dsra','Debt service reserve'],
-      ['netAssets','Net invested capital','total'],debt&&['closingDebt','Debt'],['bookEquity','Equity'],
-      ['funding','Total funding','total'],['check','Balance difference']
-    ],'All surplus cash is distributed and deficits are funded by equity. The balance difference should be zero.')}
+    {result.sections.map(({name,note,lines})=><details key={name} className="fin-module">
+      <summary>{name}</summary>
+      <p>{note}</p>
+      <div className="tablewrap" tabIndex={0} role="region" aria-label={name}>
+        <table className="fin-table"><thead><tr><th scope="col">{currency}</th>{result.periods.map(r=><th key={r.year} scope="col">{r.label}</th>)}</tr></thead>
+          <tbody>{lines.map(line=><tr key={line.label} className={line.total?'fin-total':''}>
+            <th scope="row">{line.label}</th>
+            {line.values.map((value,i)=><td key={result.periods[i].year}>{fmt(value,line.unit)}</td>)}
+          </tr>)}</tbody>
+        </table>
+      </div>
+    </details>)}
   </section>;
 }

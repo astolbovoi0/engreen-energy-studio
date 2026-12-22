@@ -8,6 +8,7 @@ import * as jsxRuntime from 'react/jsx-runtime';
 import {renderToStaticMarkup} from 'react-dom/server';
 import * as mode from '../app/finance-mode.ts';
 import * as engine from '../app/project-finance.ts';
+import * as statement from '../app/statement-export.ts';
 const input=fs.readFileSync(new URL('../app/FinancePanel.tsx',import.meta.url),'utf8');
 const code=ts.transpileModule(input,{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX}}).outputText;
 const module={exports:{}};
@@ -15,6 +16,7 @@ vm.runInNewContext(code,{module,exports:module.exports,require:name=>{
   if(name==='react/jsx-runtime')return jsxRuntime;
   if(name==='./finance-mode')return mode;
   if(name==='./project-finance')return engine;
+  if(name==='./statement-export')return statement;
   if(name.endsWith('.css'))return {};
   throw Error('Unexpected dependency '+name);
 }});
