@@ -11,8 +11,9 @@ IMPORT_ALIASES={
     'timestamp':['timestamp','datetime','date time','date/time','date','data','data ora','data/ora','data e ora'],
     'load_kW':['load_kw','load kw','demand kw','power kw','average power kw','carico kw','potenza kw'],
     'load_kWh':['load_kwh','load kwh','demand kwh','energy kwh','carico kwh','energia kwh','consumo kwh'],
-    'pv_capacity_factor':['pv_capacity_factor','pv capacity factor','pv factor','fattore fv'],
-    'irradiance_W_m2':['irradiance_w_m2','irradiance w m2','irradiance w/m2','irradianza w/m2'],
+    'pv_capacity_factor':['pv_capacity_factor','pv capacity factor','pv factor','fattore fv','pv ac factor','pv ac factor 0-1','pv kw/kwp','kw/kwp'],
+    'irradiance_W_m2':['irradiance_w_m2','irradiance w m2','irradiance w/m2','irradianza w/m2','irradiance w/m²','irradianza w/m²'],
+    'pv_power_kW':['pv_power_kw','pv kw','pv ac power kw','pv production kw','potenza fv kw','produzione fv kw'],
     'grid_available':['grid_available','grid available','grid availability','rete disponibile'],
     'grid_price':['grid_price','grid price','grid_price_eur_per_kwh','purchase price','prezzo acquisto'],
     'export_price':['export_price','export price','export_price_eur_per_kwh','selling price','prezzo vendita'],
@@ -544,25 +545,36 @@ def _profile_import_summary(profiles):
 
 def parse_import(path,name,options):
     rows,meta=_import_table(path,name,options.get('sheet'),options.get('delimiter','auto'))
+    scope=options.get('scope','all')
     if options.get('intent')=='project':
+        if scope=='solar':raise ValueError('Choose a solar series, not a project import.')
         if not meta.get('project_format'):raise ValueError('This file is a profile table, not a supported Engreen project workbook.')
         p=_read_detected_project(path,name,meta['project_format'])
         return dict(kind='project',project=p,summary={**_project_import_summary(p),'warnings':meta.get('warnings',[])},compatibility=p.get('reference_import',{}).get('compatibility',[]))
     header=_import_header(rows,options.get('header_row'));mapping=options.get('mapping',{});used=[];width=max(len(r) for r in rows)
-    scope=options.get('scope','all')
-    scoped={'load':['load_kW','load_kWh','priority_load_kW'],'grid':['grid_available'],'prices':['grid_price','export_price']}
+    # Absolute PV power is a temporary import field. The preview converts it to a
+    # specific AC factor before applying it, so legacy workbook columns stay fixed.
+    scoped={'load':['load_kW','load_kWh','priority_load_kW'],'grid':['grid_available'],'prices':['grid_price','export_price'],
+            'solar':['pv_capacity_factor','irradiance_W_m2','pv_power_kW']}
     if scope not in ['all',*scoped]:raise ValueError('Choose a supported profile import section.')
     if scope!='all':mapping={k:v for k,v in mapping.items() if k in ['profile','timestamp',*scoped[scope]]}
+    elif 'pv_power_kW' in mapping:mapping={k:v for k,v in mapping.items() if k!='pv_power_kW'}
     for field,index in mapping.items():
-        if field not in PROFILE_FIELDS:raise ValueError('Unknown destination field: '+str(field))
+        if field not in PROFILE_FIELDS and not (scope=='solar' and field=='pv_power_kW'):raise ValueError('Unknown destination field: '+str(field))
         if index is None or index=='':continue
         if isinstance(index,bool) or not isinstance(index,int) or index<0 or index>=width:raise ValueError('Choose a source column present in the table for '+field+'.')
         used.append(index)
     if len(used)!=len(set(used)):raise ValueError('Each source column can be mapped only once.')
     required=scoped[scope] if scope in ['grid','prices'] else ['load_kW','load_kWh']
-    if not any(mapping.get(k) is not None and mapping.get(k)!='' for k in required):
+    if scope=='solar':
+        fields=[k for k in scoped['solar'] if mapping.get(k) not in (None,'')]
+        if mapping.get('timestamp') in (None,''):raise ValueError('Map the interval start for the solar series.')
+        if len(fields)!=1:raise ValueError('Map exactly one solar column for AC factor, PV power in kW or irradiance.')
+        solar_field=fields[0]
+    elif not any(mapping.get(k) is not None and mapping.get(k)!='' for k in required):
         raise ValueError('Map grid availability (0 or 1).' if scope=='grid' else 'Map a purchase or export price column.' if scope=='prices' else 'Map either average load in kW or interval load in kWh.')
     default_name=str(options.get('profile_name') or '').strip()
+    if scope=='solar' and mapping.get('profile') in (None,'') and not default_name:default_name='Base'
     if mapping.get('profile') in (None,'') and not default_name:raise ValueError('Enter a profile name, or map the profile-name column.')
     result=[];skipped=0
     for ri,source in enumerate(rows[header:],header+1):
@@ -574,12 +586,18 @@ def parse_import(path,name,options):
             if field=='profile':entry[field]=str(value or '').strip() or default_name
             elif field=='timestamp':entry[field]=_import_timestamp(value,options.get('date_format','iso'),label)
             else:entry[field]=_import_number(value,options.get('decimal','dot'),label)
+        if scope=='solar':
+            if entry['timestamp'] is None:raise ValueError(f'Row {ri}: solar interval start is missing.')
+            if entry[solar_field] is None:raise ValueError(f'Row {ri}: solar value is missing. Enter 0 for no production.')
+            if solar_field=='pv_capacity_factor' and entry[solar_field]>1:
+                raise ValueError(f'Row {ri}: PV AC factor must be between 0 and 1. For absolute power choose PV power in kW.')
         entry['profile']=entry.get('profile') or default_name
         if not entry['profile']:raise ValueError(f'Row {ri}: profile name is blank. Enter a fallback profile name.')
         result.append(entry)
+    if not result and scope=='solar':raise ValueError('No solar data rows found below this header.')
     if not result:raise ValueError('No input rows found below this header. Fill the mapped demand column in the file or paste measured values.')
     summary=_profile_import_summary(result);summary['skipped_empty_rows']=skipped;summary['warnings'].extend(meta.get('warnings',[]))
-    if scope in ['grid','prices']:
+    if scope in ['grid','prices','solar']:
         summary['warnings']=[w for w in summary['warnings'] if w!='Some demand values are blank. They remain blank and must be completed before a run.']
     price_currencies={}
     for field in ['grid_price','export_price']:

@@ -1,4 +1,4 @@
-"""Independent off-grid duration test. No fuel replenishment or midnight SOC reset."""
+"""Isolated outage tests. Neither the virtual day nor its fuel enter annual totals."""
 from datetime import datetime
 import math
 from statistics import median
@@ -10,7 +10,33 @@ EPS = 1e-9
 
 
 def enabled(p):
-    return p['settings']['system']=='Off-grid' and (p.get('autonomy') or {}).get('enabled') is True
+    c=p.get('autonomy') or {}
+    # Old projects could retain inactive off-grid inputs after switching to grid.
+    return c.get('enabled') is True and (c.get('day')=='Average' or p['settings']['system']=='Off-grid')
+
+
+def _average_slots(rows, dt, critical, factor, solar, clipping):
+    """Keep local clock slots, including 15/30 min steps, across the full profile."""
+    bins=[[] for _ in range(round(24/dt))]
+    for row in rows:
+        t=datetime.fromisoformat(row['timestamp'])
+        minute=t.hour*60+t.minute
+        if t.second or t.microsecond or minute%(dt*60):
+            raise ValueError('System autonomy: use profile intervals aligned to midnight.')
+        bins[round(minute/(dt*60))].append(row)
+    if not all(bins):
+        raise ValueError('System autonomy: provide at least 24 hours covering all times of day.')
+    slots=[]
+    for group in bins:
+        load=sum(r['priority' if critical else 'load_kW'] for r in group)*factor/len(group)
+        priority=sum(r['priority'] for r in group)*factor/len(group)
+        factors=[r['factor']*solar for r in group]
+        # Clipping is nonlinear. Apply it to each observation for the candidate
+        # before averaging. Linear production only needs a single mean per slot.
+        slots.append((load,priority,math.fsum(factors)/len(group),factors if clipping else None))
+    if not any(row[0]>EPS for row in slots):
+        raise ValueError('System autonomy: the selected load is zero throughout the reference profile.')
+    return slots
 
 
 def prepare(p, groups):
@@ -26,24 +52,30 @@ def prepare(p, groups):
             raise ValueError(f'System autonomy: {label} must be between {low:g} and {high:g}.')
         return v
 
-    target=number('minimum', .01, 8760, 'minimum hours')
-    limit=number('duration',target,8760,'test duration in hours')
+    mode,scope=c.get('day'),c.get('scope')
+    average=mode=='Average'
+    target=number('minimum',0 if average else .01,24 if average else 8760,'minimum hours')
+    limit=24 if average else number('duration',target,8760,'test duration in hours')
     year=number('year',1,len(p['years']),'project year')
     if int(year)!=year:
         raise ValueError('System autonomy: select a whole project year.')
     y=p['years'][int(year)-1]
-    offset=number('start',0,1440-dt*60,'start minute')
+    if average and s.get('growth_enabled') and s.get('estimate_energy') and 5<year<len(p['years']):
+        raise ValueError('System autonomy: select a year with simulated dispatch, not an estimated year.')
+    offset=0 if average else number('start',0,1440-dt*60,'start minute')
     if offset % (dt*60):
         raise ValueError('System autonomy: start time must match the simulation time step.')
-    mode,scope=c.get('day'),c.get('scope')
-    if mode not in ('Typical','Specific','Worst') or scope not in ('Total','Priority'):
+    if mode not in ('Average','Typical','Specific','Worst') or scope not in ('Total','Priority'):
         raise ValueError('System autonomy: choose a reference day and load scope.')
     critical=scope=='Priority'
     if critical and s['priority_mode']=='None':
         raise ValueError('System autonomy: enable critical loads or select total load.')
-    soc=number('soc',round(100*(1-s['dod']),10),100,'initial SOC (%)') if system_config.selected(p,'battery') else 0
+    soc=number('soc',round(100*(1-s['dod']),10),100,'initial SOC (%)') if not average and system_config.selected(p,'battery') else 0
     tank=fill=0
-    if system_config.selected(p,'diesel'):
+    include_diesel=system_config.selected(p,'diesel') and c.get('include_diesel',True)
+    if type(include_diesel) is not bool:
+        raise ValueError('System autonomy: choose whether to include the diesel generator.')
+    if include_diesel:
         tank=number('tank',0,1e12,'tank capacity (L)')
         fill=number('fill',0,100,'initial fuel (%)')
     profile=y['profile']
@@ -51,6 +83,12 @@ def prepare(p, groups):
     count=round(24/dt)
     factor=demand.demand_factor(s,year)*(1+s['load_margin']/100)*(1+s['distribution_loss'])
     solar=(1-s.get('pv_degradation_pct',0)/100)**(year-1)
+    common=dict(year=int(year),profile=profile,day=mode,scope=scope,minimum=target,duration=limit,
+                start=int(offset),soc=soc,tank=tank,fill=fill,fuel=tank*fill/100,
+                fuel_yield=y['diesel_yield'],include_diesel=include_diesel)
+    if average:
+        slots=_average_slots(groups[profile],dt,critical,factor,solar,s.get('pv_inverter_kw') is not None)
+        return dict(**common,slots=slots,days_considered=len(groups[profile])/count)
     for row in groups[profile]:
         t=datetime.fromisoformat(row['timestamp'])
         date=t.date().isoformat()
@@ -71,13 +109,15 @@ def prepare(p, groups):
         days=[days[min(range(len(days)),key=lambda i:abs(totals[i]-mid))]]
     if not any(v[0]>EPS for _,day in days for v in day):
         raise ValueError('System autonomy: the selected load is zero throughout the reference day. Choose a different day or load scope.')
-    return dict(year=int(year),profile=profile,day=mode,scope=scope,minimum=target,duration=limit,
-                start=int(offset),soc=soc,tank=tank,fill=fill,fuel=tank*fill/100,
-                fuel_yield=y['diesel_yield'],days=days,typical_basis='PV' if use_pv else 'Load')
+    return dict(**common,days=days,typical_basis='PV' if use_pv else 'Load')
 
 
 def _trial(s, z, pv_kw, plan, day, horizon, retained_kw=0.):
     inverter=s.get('pv_inverter_kw')
+    average=plan['day']=='Average'
+    pv_charge=not average or s.get('pv_charge_enabled',True) in (True,1,'TRUE','True','Yes')
+    sources=str(s.get('charge_order') or 'pv,grid,diesel').split(',')
+    diesel_first=average and z['battery']>0 and sources.index('diesel')<sources.index('pv')
     # Start with the generator off. Use the same outage trigger, power limits,
     # charge target and priority as the ordinary dispatch. Split intervals at
     # startup, SOC thresholds and fuel exhaustion to measure first loss of load.
@@ -103,7 +143,10 @@ def _trial(s, z, pv_kw, plan, day, horizon, retained_kw=0.):
     while elapsed<horizon-EPS:
         load,priority,factor=day[pos%len(day)]
         pos+=1
-        pv=factor*(pv_kw+retained_kw) if inverter is None else min(factor*pv_kw,inverter)+factor*retained_kw
+        if average:
+            pv=factor  # Candidate-specific mean AC power, already clipped.
+        else:
+            pv=factor*(pv_kw+retained_kw) if inverter is None else min(factor*pv_kw,inverter)+factor*retained_kw
         deficit=max(0.,load-pv)
         left=min(dt,horizon-elapsed)
         if gen>0 and fuel>EPS and not ready and delay<=EPS:
@@ -117,7 +160,9 @@ def _trial(s, z, pv_kw, plan, day, horizon, retained_kw=0.):
             running=ready and fuel>EPS
             if starting and s['startup_load_scope']=='Priority load only' and load>priority+EPS:
                 return stop('Noncritical load shed during generator startup')
-            protected=reserve if ((running and s.get('reserve_design_enforced')) or
+            # The synthetic blackout can spend the stored reserve. The technical
+            # DoD floor and the selected generator support rules still apply.
+            protected=reserve if not average and ((running and s.get('reserve_design_enforced')) or
                                    (not starting and not running and gen>0 and fuel>EPS)) else floor
             available=pcs if soc>protected+EPS else 0.
             if running and s['battery_running_scope']=='Disabled':
@@ -127,6 +172,8 @@ def _trial(s, z, pv_kw, plan, day, horizon, retained_kw=0.):
             diesel=0.
             if running and not battery_first:
                 diesel=min(gen,deficit)
+                if average and s['battery_running_scope']=='Priority load only':
+                    available=min(available,max(0.,priority-pv-diesel))
             discharge=min(available,deficit-diesel)
             if running and battery_first:
                 diesel=min(gen,deficit-discharge)
@@ -134,12 +181,15 @@ def _trial(s, z, pv_kw, plan, day, horizon, retained_kw=0.):
                 return stop('Load unmet during generator startup' if starting else
                             'Fuel exhausted and insufficient PV or battery output' if gen and fuel<=EPS else
                             'Insufficient available power or stored energy')
-            charge=min(pcs,max(0.,pv-load)) if soc<cap-EPS else 0.
+            charge=min(pcs,max(0.,pv-load)) if pv_charge and soc<cap-EPS else 0.
             target=cap if s['diesel_charge_target']=='Full battery' else reserve
             extra=0.
-            if running and s['diesel_charge_battery'] and discharge<=EPS and soc<target-EPS:
-                extra=min(max(0.,gen-diesel),max(0.,pcs-charge),
-                          max(0.,(target-soc)/(left*eff)-charge))
+            if running and s['diesel_charge_battery'] in (True,1,'TRUE','True','Yes') and discharge<=EPS and soc<target-EPS:
+                used=0. if diesel_first else charge
+                extra=min(max(0.,gen-diesel),max(0.,pcs-used),
+                          max(0.,(target-soc)/(left*eff)-used))
+                if diesel_first:
+                    charge=min(charge,pcs-extra,max(0.,(cap-soc)/(left*eff)-extra))
             flow=(charge+extra)*eff-discharge/eff
             burn=(diesel+extra)/yield_
             span=min(left,delay) if starting else left
@@ -161,11 +211,44 @@ def _trial(s, z, pv_kw, plan, day, horizon, retained_kw=0.):
     return stop('Test duration reached')
 
 
-def evaluate(p,resolved,groups):
-    plan=p.get('_autonomy_plan') or prepare(p,groups)
+def _hourly_starts(s, z, pv_kw, retained_kw, plan, mean_soc_kwh):
+    """Run independent outages from 00:00 through 23:00, each at most 24 h."""
+    cap=z['battery']
+    if cap and mean_soc_kwh is None:
+        raise ValueError('System autonomy: reference year SOC is unavailable. Recalculate the dispatch.')
+    soc=min(100.,100*mean_soc_kwh/cap) if cap else 0.
+    inverter=s.get('pv_inverter_kw')
+    day=[]
+    for load,priority,factor,samples in plan['slots']:
+        generation=(math.fsum(min(v*pv_kw,inverter) for v in samples)/len(samples)
+                    if samples is not None else factor*pv_kw)
+        day.append((load,priority,generation+factor*retained_kw))
+    settings={k:v for k,v in plan.items() if k!='slots'}
+    settings.update(soc=soc,include_diesel=bool(z['diesel']),fuel=plan['fuel'] if z['diesel'] else 0.)
+    trials=[]
+    for hour in range(24):
+        start=60*hour
+        trial=_trial(s,z,pv_kw,dict(settings,start=start),day,24)
+        reached=trial['hours']>=24-EPS
+        if reached:
+            trial['hours']=24.
+        trials.append(dict(**trial,start=start,lower_bound=reached))
+    worst=min(trials,key=lambda t:t['hours'])
+    gap=max(0.,plan['minimum']-worst['hours'])
+    return {**settings,**worst,'soc':soc if cap else None,'trials':trials,
+            'min_h':worst['hours'],'mean_h':math.fsum(t['hours'] for t in trials)/24,
+            'shortfall_h':gap,'passed':gap<=EPS}
+
+
+def evaluate(p,resolved,groups,*,plan=None,mean_soc_kwh=None):
+    plan=plan or p.get('_autonomy_plan') or prepare(p,groups)
     z=resolved['total']
+    if not plan['include_diesel']:
+        z={**z,'diesel':0.}
     s=p['settings']
     retained=resolved['retained']['pv'] if s.get('existing_pv_blackout_project') else 0.
+    if plan['day']=='Average':
+        return _hourly_starts(s,z,resolved['new']['pv'],retained,plan,mean_soc_kwh)
     worst=None
     for date,day in plan['days']:
         horizon=plan['duration'] if worst is None else worst['hours']

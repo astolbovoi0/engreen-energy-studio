@@ -34,6 +34,14 @@ const bauNpvMessage='Max NPV and Max IRR require a BAU reference. Enable BAU com
 const paretoObjectives=['Max NPV','Max IRR','Min LCOE','Max load served','Min CO2'];
 const needsBauReference=(settings:D)=>settings.study==='Optimize'&&(['Max NPV','Max IRR'].includes(settings.objective)||settings.objective==='Multi-objective'&&Array.isArray(settings.pareto_objectives)&&settings.pareto_objectives.some((goal:string)=>['Max NPV','Max IRR'].includes(goal)))&&settings.use_bau!==true;
 export const fieldId = (path:string) => 'input-'+path.replace(/[^a-zA-Z0-9_-]/g,'-');
+// Grid projects saved before the 24-start test could contain inactive off-grid inputs.
+export function autonomyActive(p:D):boolean {
+  return p.autonomy?.enabled===true&&(p.settings.system==='Off-grid'||p.autonomy.day==='Average');
+}
+export function autonomyYearAvailable(p:D,year:number):boolean {
+  return Number.isInteger(year)&&year>=1&&year<=p.years.length&&
+    (!estimatesActive(p)||year<=5||year===p.years.length);
+}
 export function potential(p:D,k:string):boolean {
   return componentPotential(p,k);
 }
@@ -294,7 +302,7 @@ export function issuesFor(p:D,page:string,spec:D,sections:D):Issue[] {
     });
   }
   if(page==='PVGIS'){
-    if(potential(p,'pv')&&!solarInputStatus(p).complete)add('pvgis-production','Solar production','Supply a complete valid solar series for the load calendar, or retrieve production from PVGIS. Irradiance inputs also require a valid performance ratio.');
+    if(potential(p,'pv')&&!solarInputStatus(p).complete)add('pvgis-production','Solar production','Supply a complete valid solar series for the load calendar. Choose Import or paste, Reuse a project or PVGIS. Irradiance inputs also require a valid performance ratio.');
   }
   if(page==='Supply'){
     for(const bau of [false,true]){
@@ -305,17 +313,22 @@ export function issuesFor(p:D,page:string,spec:D,sections:D):Issue[] {
       if(side.grid_charge_limit!=null)num(key+'grid_charge_limit',name+' maximum grid charging power (kW)',side.grid_charge_limit,1e-9);
       if(side.grid_charge_tou&&!side.grid_charge_hours?.length)add(key+'grid_charge_hours',name+' grid charging hours','Select at least one hour.');
     }
-    if(s.system==='Off-grid'&&p.autonomy?.enabled){
+    if(autonomyActive(p)){
       const a=p.years.length===1?{...p.autonomy,year:1}:p.autonomy;
-      num('autonomy.minimum','Minimum system autonomy (h)',a.minimum,.01,8760);
-      num('autonomy.duration','Test duration (h)',a.duration,a.minimum||.01,8760);
+      const average=a.day==='Average';
+      num('autonomy.minimum','Minimum system autonomy (h)',a.minimum,average?0:.01,average?24:8760);
       num('autonomy.year','Autonomy reference year',a.year,1,p.years.length);
       if(!Number.isInteger(a.year))add('autonomy.year','Reference year','Choose a whole project year.');
-      if(!Number.isInteger(a.start)||a.start<0||a.start>=1440||a.start%(s.step*60)!==0)add('autonomy.start','Start time','Select a time aligned to the project interval.');
+      if(average){
+        if(!autonomyYearAvailable(p,a.year))add('autonomy.year','Reference year','Choose a simulated year with a full dispatch.');
+      }else{
+        num('autonomy.duration','Test duration (h)',a.duration,a.minimum||.01,8760);
+        if(!Number.isInteger(a.start)||a.start<0||a.start>=1440||a.start%(s.step*60)!==0)add('autonomy.start','Start time','Select a time aligned to the project interval.');
+        if(a.day==='Specific'&&!p.profiles.some((r:D)=>r.profile===p.years[a.year-1]?.profile&&r.timestamp?.slice(0,10)===a.date))add('autonomy.date','Reference day','Choose a date in the selected load profile.');
+        if(componentSelected(p,'battery'))num('autonomy.soc','Test initial SOC (%)',a.soc,Math.round((1-(s.dod??1))*1e10)/1e8,100);
+      }
       if(a.scope==='Priority'&&s.priority_mode==='None')add('autonomy.scope','Load to serve','Define critical loads or choose Total load.');
-      if(a.day==='Specific'&&!p.profiles.some((r:D)=>r.profile===p.years[a.year-1]?.profile&&r.timestamp?.slice(0,10)===a.date))add('autonomy.date','Reference day','Choose a date in the selected load profile.');
-      if(componentSelected(p,'battery'))num('autonomy.soc','Test initial SOC (%)',a.soc,Math.round((1-(s.dod??1))*1e10)/1e8,100);
-      if(componentSelected(p,'diesel')){
+      if(componentSelected(p,'diesel')&&a.include_diesel!==false){
         num('autonomy.tank','Usable tank capacity (L)',a.tank);
         num('autonomy.fill','Initial tank fill (%)',a.fill,0,100);
       }
@@ -451,12 +464,20 @@ export function prepareInputs(p:D):D {
     for(const key of Object.keys(s))if(key.startsWith('grid_charge_'))delete s[key];
   }
   if(!componentSelected(n,'battery')){delete s.charge_order;delete s.pv_charge_enabled;}
-  if(s.system!=='Off-grid'||!n.autonomy?.enabled)delete n.autonomy;
+  if(!autonomyActive(n))delete n.autonomy;
   else {
     if(n.years.length===1)n.autonomy.year=1;
     if(n.autonomy.day!=='Specific')delete n.autonomy.date;
-    if(!componentSelected(n,'battery'))delete n.autonomy.soc;
-    if(!componentSelected(n,'diesel')){delete n.autonomy.tank;delete n.autonomy.fill;}
+    if(n.autonomy.day==='Average'){
+      delete n.autonomy.start;
+      delete n.autonomy.duration;
+      delete n.autonomy.soc;
+    }else if(!componentSelected(n,'battery'))delete n.autonomy.soc;
+    if(!componentSelected(n,'diesel')||n.autonomy.include_diesel===false){
+      delete n.autonomy.tank;
+      delete n.autonomy.fill;
+      if(n.autonomy.day==='Average')n.autonomy.include_diesel=false;
+    }
   }
   delete n.boq_requested;delete n.financial_kpis;delete n.financial_analysis;
   for(const [key,value] of Object.entries({...searchDefaults,...existingDefaults}))if(s[key]===undefined)s[key]=value;

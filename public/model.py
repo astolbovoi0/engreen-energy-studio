@@ -455,7 +455,7 @@ def interpolate_annual(year,first,last,settings=None):
     return row
 
 
-def operate(p,z,grouped,calendars,detail=False,progress=None,*,dispatch_year=None,start_state=None):
+def operate(p,z,grouped,calendars,detail=False,progress=None,*,dispatch_year=None,start_state=None,soc_means=None):
     """Constant input powers; chronological startup/service phases inside each row.
 
     Output powers are averages over the original input interval. A row may show
@@ -515,6 +515,8 @@ def operate(p,z,grouped,calendars,detail=False,progress=None,*,dispatch_year=Non
         repeat_key=(y['profile'],tuple(a),pv_factor if z['pv'] else 1,demand_factor,later) if repeating and not detail else None
         if repeat_key is not None and repeat_key in repeated_years:
             previous=repeated_years[repeat_key]
+            if soc_means is not None:
+                soc_means[y['year']]=soc_means[previous['year']]
             annual.append({**previous,'year':y['year'],'pv_factor':pv_factor,
                 'grid_cost':previous['base_grid_cost']*y['grid_factor'],
                 'export_revenue':previous['base_export_revenue']*y['export_factor']})
@@ -523,7 +525,7 @@ def operate(p,z,grouped,calendars,detail=False,progress=None,*,dispatch_year=Non
             soc=previous['ending_soc']
             continue
         clock=service_levels.ServiceClock(s,y['year'],rows) if s['service_enabled'] else None
-        service_hours=demand_hours=0.
+        service_hours=demand_hours=soc_total=0.
         tot={k:0. for k in ['load','served','unserved','priority','priority_unserved','pv','grid','diesel','diesel_to_load','diesel_to_battery','pv_charge','export','curtail','charge','discharge','grid_cost','export_revenue','blackout_h','distribution_losses','diesel_startup_h','diesel_running_h','diesel_start_events','startup_priority_unserved','startup_nonpriority_unserved']}
         if inverter is not None:tot['pv_clipping']=0.
         if grid_limit:tot['grid_to_battery']=0.
@@ -617,6 +619,9 @@ def operate(p,z,grouped,calendars,detail=False,progress=None,*,dispatch_year=Non
                     startup_noncritical+=(f['unserved']-f['priority_unserved'])*hours
                     startup_battery+=f['discharge']*hours
                 for k in flow_keys:energy[k]+=f[k]*hours
+            # One equally weighted observation per physical interval, including
+            # storage held in reserve. Never add a virtual day to this dispatch.
+            if soc_means is not None:soc_total+=soc
             if ok:ready=s['diesel_mode']=='Dispatchable' and energy['diesel_to_load']>1e-12
             else:
                 timer=max(0,timer-startup_h);ready=engaged and timer<=1e-12
@@ -634,6 +639,7 @@ def operate(p,z,grouped,calendars,detail=False,progress=None,*,dispatch_year=Non
             if capture and inverter is not None:dispatch[-1]['pv_clipping']=clipped
             if capture and grid_limit:
                 dispatch[-1].update(grid_to_battery=f['grid_to_battery'],grid_to_load=max(0,f['grid']-f['grid_to_battery']))
+        if soc_means is not None:soc_means[y['year']]=soc_total/len(rows)
         factor=8760/(len(rows)*dt) if s['period_mode']=='Annualize sample' else 1.
         annual.append(dict(year=y['year'],profile=y['profile'],factor=factor,sample_hours=len(rows)*dt,starting_soc=year_start,ending_soc=soc,max_outage_start_reserve_shortfall_kWh=outage_start_shortfall,**{k:v*factor for k,v in tot.items()}))
         annual[-1].update(base_grid_cost=base_grid_cost*factor,base_export_revenue=base_export_revenue*factor,
@@ -718,6 +724,15 @@ def evaluate(p,z,grouped,calendars,bau=None,detail=False,progress=None,*,dispatc
     b=boq(p,z)
     if b['equity'] < -1e-7:raise ValueError('Grants and community contribution exceed initial investment.')
     window={} if dispatch_year is None else {'dispatch_year':dispatch_year}
+    plan=(p.get('_autonomy_plan') or autonomy.prepare(p,grouped)) if autonomy.enabled(p) else None
+    means={}
+    if plan and plan['day']=='Average' and resolved['total']['battery']:
+        if p.get('_autonomy_years'):
+            # A representative-year search may have omitted the requested year
+            # or its carry-in state. Recreate only the necessary physical years.
+            operate({**p,'years':p['_autonomy_years']},z,grouped,calendars,soc_means=means)
+        else:
+            window['soc_means']=means
     a,d=operate(p,z,grouped,calendars,detail,progress,**window)
     f=(_representative_finance(sizing_projection,z,a[0],b)
        if sizing_projection is not None else finance(p,z,a,b))
@@ -762,8 +777,8 @@ def evaluate(p,z,grouped,calendars,bau=None,detail=False,progress=None,*,dispatc
             result.setdefault('constraint_violations',{})['service_hours_shortfall_h']=missing
             result['violation']+=missing
             result['feasible']=False
-    if autonomy.enabled(p):
-        test=autonomy.evaluate(p,resolved,grouped)
+    if plan:
+        test=autonomy.evaluate(p,resolved,grouped,plan=plan,mean_soc_kwh=means.get(plan['year']))
         result['autonomy']=test
         if not test['passed']:
             result.setdefault('constraint_violations',{})['autonomy_shortfall_h']=test['shortfall_h']
@@ -791,6 +806,14 @@ def sizing_context(p,grouped,calendars,bau):
     sizing={**p,'profiles':grouped[year['profile']],'years':[year]}
     if life==1 or p['settings'].get('optimization_precision')=='Detailed':
         return sizing,None,bau
+
+    plan=p.get('_autonomy_plan')
+    if plan and plan['day']=='Average':
+        ref=plan['year']
+        continuous=p['settings'].get('annual_state_mode','Continuous')=='Continuous'
+        if ref!=n or continuous and ref>1:
+            sizing['_autonomy_years']=[y for y in simulated_years(p['settings'],p['years'])
+                                      if y['year']==ref or continuous and y['year']<ref]
 
     # Keep financing life, CAPEX, scheduled renewals and terminal value. Hold
     # prices, yields, discount rate and customer mix at the representative year.
@@ -835,6 +858,11 @@ def optimize(p,case,grouped,calendars,bau,log=print,seeds=None,diagnostics=None,
     # of this scenario. The two bases must never share objective values.
     cache={} if cache is None else cache
     sizing,projection,reference=context or sizing_context(p,grouped,calendars,bau)
+    if (p.get('_autonomy_plan') or {}).get('minimum')==0:
+        # Report-only trials cannot change ranking or feasibility. Compute them
+        # for final designs (including exported Pareto points), not discarded scores.
+        p={**p,'autonomy':None}
+        sizing={**sizing,'autonomy':None}
     year=sizing['years'][0]
     n=year['year']
     precision=p['settings'].get('optimization_precision','Quick')
