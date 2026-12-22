@@ -238,6 +238,62 @@ def _charging_rows(entry,baseline):
     return [(side+' · Priorità ricarica',' → '.join(enabled) or 'Disattivata'),*rows]
 
 
+def _autonomy_starts(wb, dash, points, selected):
+    """Keep durations numeric for analysis, including tests stopped at the 24 h cap."""
+    overview = _sheet(wb, 'SYSTEM_AUTONOMY', [17,19,15,15,16,15,16,14,16,16,16,22,18,16,17,17,17,17,59])
+    trials = _sheet(wb, 'SYSTEM_AUTONOMY_24H', [17,15,17,18,16,17,17,14,16,17,59])
+    _header(overview, 1, ['Soluzione','Esito','Obiettivo [h]','Minimo [h]','Media [h]','Inizio più critico',
+        'SOC medio [%]','Diesel','Prove al limite di 24 h','Deficit [h]','Anno progetto','Profilo',
+        'Giorni nel profilo medio','Carico','Serbatoio [l]','Riempimento [%]','Gasolio iniziale [l]',
+        'Resa [kWh/l]','Fine prova più critica'])
+    _header(trials, 1, ['Soluzione','Inizio locale','Autonomia [h]','Limite di 24 h raggiunto','Oltre mezzanotte',
+        'SOC iniziale [%]','SOC finale [%]','Diesel','Gasolio usato [l]','Gasolio residuo [l]','Fine prova'])
+    for ws in (overview, trials):
+        ws.sheet_view.zoomScale = 85
+    cap, hours = '">24 h"', '0.000'
+
+    def clock(start):
+        return '%02d:%02d' % divmod(start, 60)
+
+    def duration(value, capped, partly=False):
+        return '>24 h' if capped else ('≥ ' if partly else '') + f'{value:.3f} h'
+
+    next_start = 2
+    for i, point in enumerate(points, 2):
+        a = point['result']['autonomy']
+        diesel = 'Incluso' if a['include_diesel'] else 'Escluso'
+        count = sum(t['lower_bound'] for t in a['trials'])
+        fuel = [a['tank'],a['fill'],a['fuel'],a['fuel_yield']] if a['include_diesel'] else [None]*4
+        outcome = ('OK' if a['passed'] else 'Non raggiunto') if a['minimum'] else 'Solo KPI'
+        _line(overview, i, [point['code'],outcome,a['minimum'],a['min_h'],a['mean_h'],clock(a['start']),
+              a['soc'],diesel,count,a['shortfall_h'],a['year'],a['profile'],a['days_considered'],a['scope'],
+              *fuel,a['reason']], {3:hours,4:cap if a['lower_bound'] else hours,
+              5:cap if a['lower_bound'] else '"≥ "0.000' if count else hours,7:NUM,10:hours,
+              15:NUM,16:NUM,17:NUM,18:NUM}, point is selected)
+        _jump(overview.cell(i, 1), trials.title, f'A{next_start}')
+        for row, t in enumerate(a['trials'], next_start):
+            _line(trials, row, [point['code'],clock(t['start']),t['hours'],'Sì' if t['lower_bound'] else 'No',
+                  'Sì' if t['start']/60+t['hours']>24+1e-9 else 'No',a['soc'],t['end_soc_pct'],diesel,
+                  t['fuel_used_l'] if a['include_diesel'] else None,t['fuel_left_l'] if a['include_diesel'] else None,
+                  t['reason']], {3:cap if t['lower_bound'] else hours,6:NUM,7:NUM,9:NUM,10:NUM},
+                  t['start']==a['start'])
+            _jump(trials.cell(row, 1), overview.title, f'A{i}')
+        next_start += len(a['trials'])
+        if point is selected:
+            label = 'Autonomia · min ' + duration(a['min_h'], a['lower_bound'])
+            label += ' · media ' + duration(a['mean_h'], a['lower_bound'], count)
+            _jump(_panel(dash,'I27:N27',label,GREEN), overview.title)
+    overview.auto_filter.ref = f'A1:S{overview.max_row}'
+    trials.auto_filter.ref = f'A1:K{trials.max_row}'
+    for i, note in enumerate([
+            'Apri il codice soluzione per le 24 prove senza rete. Il vincolo si applica al minimo delle 24 durate.',
+            'Ogni prova parte dal SOC medio annuo. A mezzanotte si ripete il giorno medio mantenendo SOC e gasolio residuo.',
+            'La prova termina al primo carico non servito o a 24 h. Il simbolo >24 h indica che il test ha raggiunto il limite.',
+            'La media usa 24 h per le prove al limite. In presenza di queste prove è un limite inferiore.'],len(points)+3):
+        _panel(overview, f'A{i}:I{i}', note, PALE)
+        overview.row_dimensions[i].height = 26
+
+
 def add_summary(wb, entry, points, currency):
     """Build the six navigation and comparison sheets for one scenario."""
     cur = currency
@@ -440,7 +496,9 @@ def add_summary(wb, entry, points, currency):
         info.row_dimensions[i].height = 38
         for c in info[i]:
             c.alignment = Alignment(vertical='center',wrap_text=True)
-    if x.get('autonomy'):
+    if (x.get('autonomy') or {}).get('day') == 'Average':
+        _autonomy_starts(wb, dash, points, selected)
+    elif x.get('autonomy'):
         auto=_sheet(wb,'SYSTEM_AUTONOMY',[20,17,17,17,20,19,19,19,18,20,18,18,17,17,17,18,19,20,19,20,18,51])
         _header(auto,1,['Soluzione','Esito','Ore richieste','Ore consecutive','Durata minima osservata','Limite prova [h]','Anno progetto','Profilo','Metodo','Data','Ora locale','Carico','SOC iniziale [%]','SOC finale [%]','Serbatoio [l]','Riempimento [%]','Gasolio iniziale [l]','Gasolio usato [l]','Gasolio residuo [l]','Resa [kWh/l]','Deficit [h]','Fine prova'])
         for i,pt in enumerate(points,2):

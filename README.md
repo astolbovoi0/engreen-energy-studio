@@ -77,17 +77,30 @@ Il periodo economico resta configurabile: **un anno di input non significa un an
 
 **State between economic years:** `Repeat initial state` reimposta SOC iniziale e stato del generatore soltanto tra anni economici; `Continuous` trasferisce tali stati all'anno successivo. Per riprodurre il dispatch rappresentativo di un anno del Tool FlexZa, **scegli Repeat initial state**; il default del modello attualmente resta `Continuous` finché non viene modificato esplicitamente. La batteria non viene reimpostata tra due blackout dello stesso anno.
 
-## Autonomia del sistema off-grid
+## Autonomia del sistema
 
-In **Operating rules → System autonomy** si può imporre una durata minima di servizio continuo. La verifica riguarda ogni taglia del progetto e resta separata dal BAU, dai consumi di combustibile annuali e dal Level of Service. Quando sono attivi entrambi i vincoli, la configurazione deve soddisfarli entrambi.
+In **Operating rules → System autonomy** puoi provare un blackout su un impianto off-grid o connesso alla rete. Scegli il carico totale o critico e l’anno di riferimento. Il tool propone l’anno di dimensionamento (di solito il quinto con profili di crescita e il primo con profilo ripetuto). Si possono scegliere solo anni con dispatch simulato per il metodo a 24 partenze.
 
-Il generatore parte spento. Si scelgono anno di progetto, ora locale, carico totale o esclusivamente critico, SOC iniziale, capacità utile del serbatoio e percentuale di riempimento. Non ci sono rifornimenti durante la prova. Il consumo comprende la ricarica da diesel e segue la resa dell’anno selezionato. Il valore 0% permette di escludere il diesel dalla prova.
+### Giorno medio e 24 partenze
+
+1. Per ciascuna taglia, il modello esegue il dispatch ordinario dell’anno scelto. Calcola il SOC medio della BESS dai valori a fine intervallo, includendo la riserva disponibile. Con stato continuo tiene conto anche della carica proveniente dagli anni precedenti.
+2. Costruisce un giorno virtuale con la media del carico e della produzione FV per ciascun orario, mantenendo il passo di 15, 30 o 60 minuti. Applica il limite dell’inverter prima della media e considera la disponibilità in blackout del FV esistente.
+3. Avvia 24 prove indipendenti, una a ogni ora dalle 00 alle 23. La rete è assente anche quando il progetto prevede disponibilità continua. Ogni prova parte dal medesimo SOC medio, può usare la riserva fino al limite tecnico di scarica e prosegue oltre mezzanotte con il carico e il FV del giorno medio. SOC e carburante residuo si conservano al cambio di giorno.
+4. La prova termina alla prima domanda non soddisfatta o al raggiungimento di 24 ore. La dicitura **>24 h** indica che è stato coperto tutto l’intervallo di prova. Per la media queste partenze valgono 24 ore, quindi la media è un limite inferiore quando almeno una prova raggiunge il tetto.
+
+Con **Minimum autonomy** a 0 h ottieni il solo indicatore. Impostando una soglia positiva, la durata minima delle 24 partenze deve raggiungerla per rendere ammissibile la taglia. Il **Level of Service** rimane un vincolo indipendente. Il giorno virtuale resta escluso dal dispatch annuale, dal BAU, dai consumi e dai flussi di cassa.
+
+Disattiva **Include the diesel generator in the autonomy test** per escludere il diesel solo dalle prove. Se lo includi, il generatore parte spento con il carburante indicato a ogni nuova partenza. Si applicano i tempi di avvio, la resa dell’anno e le regole di ricarica del progetto, senza rifornimenti.
+
+La Dashboard e il foglio **SYSTEM_AUTONOMY** dell’Excel globale mostrano minimo, media e condizioni della prova. **SYSTEM_AUTONOMY_24H** riporta le 24 partenze per ciascuna soluzione esportata.
+
+### Prove off-grid con partenza manuale
+
+I progetti off-grid mantengono anche i metodi precedenti, con ora di partenza, SOC iniziale e durata massima impostabili.
 
 - **Typical day** seleziona il giorno reale con produzione FV specifica più vicina alla mediana giornaliera. In assenza di produzione FV usa il carico giornaliero mediano. A parità sceglie la prima data.
 - **Specific date** usa una data completa del profilo.
 - **Worst day for autonomy** cerca la durata più breve fra tutte le giornate complete dello stesso profilo per ciascuna taglia.
-
-Il profilo giornaliero si ripete a mezzanotte mantenendo le scorte di energia e carburante. Il primo deficit interrompe il conteggio. Se la prova raggiunge la durata massima indicata, il risultato è un limite inferiore. La Dashboard e il foglio SYSTEM_AUTONOMY dell’Excel globale riportano le condizioni della verifica. Il risultato vale per il profilo e le ipotesi scelti.
 
 ## Potenza della BESS e C-rate
 
@@ -132,6 +145,16 @@ I progetti senza il nuovo parametro mantengono 100%, equivalente al precedente c
 | **Lavorare con Excel** | Importazione con anteprima, report completo con formule e BoQ, esportazione dedicata del dispatch. |
 
 Il **BAU — Business as Usual** descrive la situazione con cui confrontare l'intervento. L'NPV rispetto al BAU misura la differenza tra il valore economico del progetto e quello del riferimento, simulati con lo stesso carico e calendario di blackout. La documentazione metodologica distingue i flussi finanziari dalla valorizzazione dell'energia non servita.
+
+## Produzione FV senza connessione a PVGIS
+
+In **Solar production** puoi usare PVGIS, caricare un profilo manuale o riprendere la produzione da un progetto. Le due opzioni locali funzionano anche quando il servizio PVGIS è indisponibile. Dopo aver caricato il profilo di domanda, scegli la fonte e verifica l’anteprima. **Apply solar profile** aggiorna i soli dati solari e conserva il carico, i prezzi, i blackout e le taglie. I risultati vanno ricalcolati.
+
+- **Import or paste → Excel or CSV with dates** accetta Excel (.xlsx), CSV o TSV. **Download solar template** prepara le date del carico. Usa un’intestazione, l’inizio di ogni intervallo in ora locale e una colonna di produzione. Puoi indicare il nome del profilo per associare curve diverse.
+- **Import or paste → Paste one column** accetta una colonna copiata da Excel senza intestazione, dal primo all’ultimo intervallo in ordine cronologico. Inserisci gli zeri notturni. Per un anno ordinario a passo orario servono 8.760 valori. Se i calendari dei carichi differiscono, usa un file con le date.
+- **Reuse a project** importa solo i dati FV da un progetto salvato nel browser o da un JSON di progetto o di risultati Engreen. Verifica sito, orientamento e fuso orario. Per usare un anno diverso scegli esplicitamente la corrispondenza per mese, giorno e ora locale. Non si aggiungono date mancanti e non si spostano i dati per compensare il 29 febbraio.
+
+Puoi inserire il fattore AC in kW/kWp da 0 a 1, la potenza media AC in kW con la potenza nominale di riferimento in kWp oppure l’irraggiamento in W/m² con il performance ratio in percentuale. Per esempio, 6 kW prodotti da 10 kWp corrispondono a un fattore 0,6. Il modello applica il fattore alla taglia di ogni candidato. Una serie incompleta o incompatibile viene rifiutata prima di modificare il progetto.
 
 ## Profili a 15, 30 o 60 minuti
 

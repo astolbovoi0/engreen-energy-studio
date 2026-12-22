@@ -66,6 +66,19 @@
   .result-design button, .result-sections, .result-scenario { display: none }
 }
 
+.autonomy-summary {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+  gap: .75rem;
+  margin-block: 1rem;
+}
+.autonomy-summary > div { background: #eef7f5; color: #155e54; border-radius: .6rem; padding: 1rem }
+.autonomy-summary strong { display: block; color: var(--ink); margin-top: .35rem; font-size: 1.4rem }
+.autonomy-results summary { color: #155e54; cursor: pointer; font-weight: 650 }
+.autonomy-results table { width: 100%; font-variant-numeric: tabular-nums }
+.autonomy-results td:not(:last-child) { white-space: nowrap }
+.autonomy-results td:last-child { white-space: normal; min-width: 13rem }
+
 .sr-select {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);

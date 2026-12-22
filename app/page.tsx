@@ -44,6 +44,8 @@ import {retainedPV,keepReference,optimizedAddition} from './existing-assets';
 import CalculationProgress from './CalculationProgress';
 import {operatingValue} from './operating-assumptions';
 import {solarInputStatus} from './solar-inputs';
+import SolarProfileInput from './SolarProfileInput';
+import {readPVGIS} from './solar-manual';
 import ReserveSetup from './ReserveSetup';
 import {AutonomySetup,AutonomyResult} from './Autonomy';
 import DistributionLosses from './DistributionLosses';
@@ -582,9 +584,11 @@ export default function Home() {
         const absent=['latitude','longitude','utc_offset'].filter(k=>blank(s[k]));
         if(absent.length){showIssues(absent.map(k=>({page:'PVGIS',path:'settings.'+k,label:k==='utc_offset'?'UTC offset (hours)':k,message:'Required to retrieve solar production from PVGIS.'})));Tab('PVGIS');return;}
         const query=new URLSearchParams({lat:String(s.latitude),lon:String(s.longitude),angle:String(s.tilt),aspect:String(s.azimuth),loss:String(s.loss),startyear:String(s.weather_year),raddatabase:s.database});
-        const response=await fetch('/api/pvgis?'+query),data=await response.json() as D;
+        const response=await fetch('/api/pvgis?'+query).catch(()=>{
+            throw new Error('PVGIS could not be reached. Choose Import or paste or Reuse a project in Solar production.');
+        });
+        const data=await readPVGIS(response);
         if(generation!==requestGeneration.current)throw new Error('Request cancelled.');
-        if(!response.ok)throw new Error(data.error);
         const next=await engine('pvgis',{project:request,data:data.data,source:data.source});
         if(generation!==requestGeneration.current)throw new Error('Request cancelled.');
         if(before!==revision.current)throw new Error('Inputs changed while production was being retrieved. Your edits are preserved; request production again.');
@@ -851,7 +855,13 @@ export default function Home() {
         if(name==='PVGIS'){
             const solar=solarInputStatus(p!),inputs=sections.filter(([title]:[string,string[]])=>title==='Solar input'),retrieval=sections.filter(([title]:[string,string[]])=>title!=='Solar input');
             const retrieve=<>{splitSections(retrieval)}<button className="primary" onClick={pvgis} disabled={busy}>Retrieve and apply PVGIS production</button></>;
-            return <section id={fieldId('pvgis-production')} tabIndex={-1}><h2>Solar production</h2><HelpNote title="Match the original load calendar">Solar data must represent the same dates and interval starts as the load. Relabelling an October-to-September load series as January-to-December without reordering changes its seasonal pairing with PV. After correcting dates, supply a matching production series or retrieve it from PVGIS.</HelpNote>{solar.complete?<><p className="notice"><b>Supplied solar series ready.</b> {solar.intervals.toLocaleString('en-GB')} intervals use {solar.mode==='AC factor'?'AC production factors':'irradiance and the selected performance ratio'}. {solar.fromPVGIS?'PVGIS provenance is retained.':'The imported source is retained; PVGIS is optional.'} You can continue using these values.</p>{solar.mode==='Irradiance'?inputs.map(renderSection):<details><summary>Review supplied solar input type</summary>{inputs.map(renderSection)}</details>}<details><summary>Replace this series with PVGIS production</summary><p>Retrieving production replaces the current solar series for the load calendar. The downloaded AC series already includes the selected system losses.</p>{retrieve}</details></>:<><p>Supply a valid solar series for every load interval, or retrieve it from PVGIS. An irradiance series also needs its performance ratio.</p>{inputs.map(renderSection)}{retrieve}</>}</section>;
+            return <section id={fieldId('pvgis-production')} tabIndex={-1}><h2>Solar production</h2>
+              <SolarProfileInput project={p!} busy={busy} callWorker={engine} download={download}
+                savedProjects={async()=>(await library('list')).sort((a:D,b:D)=>(Date.parse(b.date)||0)-(Date.parse(a.date)||0))}
+                onApply={next=>{change(next);Err('');Notice('Solar profile applied. Load and operating assumptions are unchanged.');}}>
+                <HelpNote title="Match the original load calendar">Solar data must represent the same dates and interval starts as the load. Relabelling an October-to-September load series as January-to-December without reordering changes its seasonal pairing with PV. After correcting dates, supply a matching production series or retrieve it from PVGIS.</HelpNote>{solar.complete?<><p className="notice"><b>Supplied solar series ready.</b> {solar.intervals.toLocaleString('en-GB')} intervals use {solar.mode==='AC factor'?'AC production factors':'irradiance and the selected performance ratio'}. {solar.fromPVGIS?'PVGIS provenance is retained.':'The imported source is retained; PVGIS is optional.'} You can continue using these values.</p>{solar.mode==='Irradiance'?inputs.map(renderSection):<details><summary>Review supplied solar input type</summary>{inputs.map(renderSection)}</details>}<details><summary>Replace this series with PVGIS production</summary><p>Retrieving production replaces the current solar series for the load calendar. The downloaded AC series already includes the selected system losses.</p>{retrieve}</details></>:<><p>Retrieve a series for the load calendar below, or use one of the offline options above.</p>{inputs.map(renderSection)}{retrieve}</>}
+              </SolarProfileInput>
+            </section>;
         }
         return <>{name==='Energy prices'&&p!.settings.system!=='Off-grid'&&<label className="toggle"><input type="checkbox" checked={p!.settings.prices==='Constant'} onChange={event=>setting('prices',event.target.checked?'Constant':'Profile')}/>Use constant energy prices</label>}{name==='Grid & outages'&&<><label className="toggle"><input type="checkbox" checked={p!.settings.grid_mode==='Always available'} onChange={event=>setting('grid_mode',event.target.checked?'Always available':'')}/>Grid always available (no blackouts)</label>{p!.settings.grid_mode!=='Always available'&&<Field {...mark('settings.grid_mode')} label="Blackout input" value={p!.settings.grid_mode} options={['Random','Profile']} help="Random generates outages from the hours and period you enter. Profile uses your availability calendar." change={(value:string)=>setting('grid_mode',value)}/>}</>}{splitSections(sections)}{name==='Energy prices'&&componentGrants()}{name==='Energy prices'&&<CurrencySetup project={p!} onChange={change} disabled={busy} onFetchReportingRate={fx}/>}{name==='Grid & outages'&&p!.settings.grid_mode==='Random'&&!isAnalysis(p!)&&<Field {...mark('scenarios.0.outage_hours')} label="Blackout hours per period" value={p!.scenarios[0].outage_hours} unit="hours" help="Applies to the base case. Each scenario can change this later." change={(value:number)=>scenarioEdit(0,'outage_hours',value)}/>}{name==='Grid & outages'&&scenarioProfileFields(p!).includes('grid_available')&&<ProfileSeries scope="grid" project={p!} change={change} callWorker={engine} busy={busy} page={inputPage} onPage={InputPage} problems={problems} onMessage={Notice}/>} {name==='Energy prices'&&scenarioProfileFields(p!).includes('grid_price')&&<ProfileSeries scope="prices" project={p!} change={change} callWorker={engine} busy={busy} page={inputPage} onPage={InputPage} problems={problems} onMessage={Notice}/>}</>;
     }
@@ -991,7 +1001,7 @@ export default function Home() {
 
  {tab==='GA'&&<SearchGuide project={p} change={change} busy={busy}/>}
  {tab==='Supply'&&<ServiceOptions project={p} busy={busy} change={change}/>}
- {tab==='Supply'&&p.settings.system==='Off-grid'&&<AutonomySetup project={p} busy={busy} change={change}/>}
+ {tab==='Supply'&&<AutonomySetup project={p} busy={busy} change={change}/>}
  {tab==='Supply'&&<ChargingSetup project={p} busy={busy} change={change}/>}
  {tab==='Supply'&&<DispatchSetup project={p} busy={busy} change={change}/>}
  {tab==='Supply'&&<DistributionLosses project={p} busy={busy} change={change}/>}
@@ -1137,7 +1147,7 @@ export default function Home() {
  {['Dashboard','Business Plan'].includes(tab)&&(tab==='Business Plan'&&!headlineKpis.length?<div className="actions"><button type="button" disabled={busy||!!pendingSize} onClick={openKpis}>Edit financial KPIs</button></div>:<KpiCards key={chosen.name} entry={chosen} currency={currency} kpis={headlineKpis} stale={!!(dirty||pendingSize)} disabled={!!(busy||pendingSize)} onEdit={openKpis}/> )}
  {tab==='Dashboard'&&<section className="card"><div className="actions"><button type="button" className="primary" onClick={()=>navigate('Executive Summary')}>Executive Summary</button><button onClick={()=>navigate('Warnings')}>Warnings · {warningCount(chosen)}</button><button onClick={()=>navigate('Business Plan')}>Cash flow and payback</button>{!preliminary(resolved||p)&&<button type="button" onClick={()=>navigate('BoQ')}>Bill of quantities</button>}<button disabled={busy||dirty||pendingSize} onClick={exportCash}>Download cash flow Excel</button></div>{r.sizing_year&&<p>Service reference · Year {r.sizing_year.year} · {r.sizing_year.profile} · {money(r.sizing_year.load,0)} kWh demand · {money(r.sizing_year.unserved,1)} kWh unmet. The energy limits apply to this year and the entire horizon.</p>}{r.service&&<p><strong>{r.service.failed} of {r.service.periods}</strong> periods missed the minimum service target.</p>}{r.discounted_pbp!=null&&<p>Discounted payback vs BAU · Year <b>{r.discounted_pbp}</b></p>}</section>}
  {tab==='Dashboard'&&chosen.search?.pareto&&!hasFrontier&&<ParetoResults entry={chosen} currency={currency} busy={busy||pendingSize} stale={dirty||!freshness.fresh} onSelect={choosePareto}/>}
- {tab==='Dashboard'&&r.autonomy&&<AutonomyResult data={r.autonomy} stale={dirty||!!pendingSize}/>}
+ {tab==='Dashboard'&&r.autonomy&&<AutonomyResult data={r.autonomy} stale={dirty||!!pendingSize||!freshness.fresh}/>}
  {tab==='Dashboard'&&<ResultsDashboard kpis={kpis} entry={chosen} currency={currency} stale={dirty&&!pendingSize} onEnergy={()=>navigate('Energy')} onFinance={()=>navigate('Business Plan')} onBudget={openBudget} onBau={openBau}/>}
  {tab==='Dashboard'&&<RunAudit entry={chosen} stale={!!(dirty||busy||pendingSize)}/>}
  {tab === 'Energy' && <>
