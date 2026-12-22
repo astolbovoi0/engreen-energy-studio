@@ -5,12 +5,12 @@ import {mergeImportedProfiles, profileImportPlan, type ImportMode} from './profi
 import {scopedColumns,columnImportPlan,mergeProfileColumns,type ProfileScope} from './profile-inputs';
 import {scenarioProfileFields} from './scenario-workspace';
 import {inputCurrency} from './currency-inputs';
-import {loadOnlyScenario,resolveScenarioInputs} from './system-options';
+import type {loadOnlyScenario} from './system-options';
 import './profile-import.css';
 
 type D = Record<string, any>;
 type Source = {name:string; data:ArrayBuffer};
-type Props = {project:D; onChange:(project:D)=>void; callWorker:(type:string,payload:D,file?:ArrayBuffer)=>Promise<any>; busy:boolean; onMessage?:(message:string)=>void;scope?:ProfileScope|'all';loadOnly?:{index:number;name:string}};
+type Props = {project:D; onChange:(project:D)=>void; callWorker:(type:string,payload:D,file?:ArrayBuffer)=>Promise<any>; busy:boolean; onMessage?:(message:string)=>void;scope?:ProfileScope|'all';loadOnly?:{index:number;name:string;profiles:string[];preview:typeof loadOnlyScenario}};
 const allFields = [
   ['profile','Profile name'],['timestamp','Interval start'],['load_kW','Average load (kW)'],['load_kWh','Interval energy (kWh)'],
   ['pv_capacity_factor','PV AC factor (0–1)'],['irradiance_W_m2','Irradiance (W/m²)'],['grid_available','Grid available (0 or 1)'],
@@ -37,13 +37,12 @@ export default function ProfileImport({project,onChange,callWorker,busy,onMessag
   const [tableDirty, TableDirty] = useState(false), [working, Working] = useState(false), [error, ErrorText] = useState('');
   const [mode, Mode] = useState<ImportMode>('add'), [step, Step] = useState<number|null>(null), [confirmed, Confirmed] = useState(false), [projectConfirmed, ProjectConfirmed] = useState(false);
   const [selected,SelectProfile]=useState('');
-  const base=loadOnly&&project.scenarios[loadOnly.index]?resolveScenarioInputs(project,project.scenarios[loadOnly.index]):null;
-  const ids=[...new Set<string>((base?.years||[]).map((y:D)=>String(y.profile)))];
+  const ids=loadOnly?.profiles??[];
   const previewLoad=useMemo(()=>{
     if(!loadOnly||!parsed)return null;
-    try{return {data:loadOnlyScenario(project,loadOnly.index,loadOnly.name,parsed,selected)};}
+    try{return {data:loadOnly.preview(project,loadOnly.index,loadOnly.name,parsed,selected)};}
     catch(cause){return {error:(cause as Error).message};}
-  },[project,loadOnly?.index,loadOnly?.name,parsed,selected]);
+  },[project,loadOnly?.index,loadOnly?.name,loadOnly?.preview,parsed,selected]);
   const generation = useRef(0);
   useEffect(() => () => {generation.current += 1;}, []);
   const disabled = busy || working;

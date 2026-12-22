@@ -80,7 +80,7 @@ import { createFreshnessReader, bindRunResult, resultFreshness, makeSnapshot, re
 import { isAnalysis, beginAnalysis, preserveImportedWorkspace, setAnalysisMode } from './study-workspace';
 import { availableScenarioVariables, resolveScenarioInputs, scenarioWithChanges, scenarioProfileFields, addScenarioRequirement, usesRandomOutages } from './scenario-workspace';
 import { settingDisplay, displayed, stored, componentUnit, annualUnit, sensitivityInputs } from './input-units';
-import { componentSelected, hasProjectReserveComponents, featureEnabled, yearEnabled, withConfiguration, targetEnabled, profileFields } from './system-options';
+import { loadOnlyScenario, componentSelected, hasProjectReserveComponents, featureEnabled, yearEnabled, withConfiguration, targetEnabled, profileFields } from './system-options';
 import { approvedDefaults, blank, fieldId, freshProject, pages as basePages, potential, relevantSetting, issuesFor, allIssues, prepareInputs, useApprovedDefault, type Issue } from './workflow';
 import './study-workspace.css';
 type D = Record<string, any>;
@@ -1004,7 +1004,10 @@ export default function Home() {
  </section>;})}
  <section className="card"><h2>Sensitivity analysis</h2><p>Choose one variable and its values. A separate, editable scenario will be created for each value.</p><div className="formgrid"><Field label="Sensitivity name" type="text" value={sensitivityName} change={SensitivityName}/><label className="field"><span>Start from</span><select aria-label="Start from scenario" value={sensitivityBase} onChange={e=>{SensitivityBase(Number(e.target.value));SensitivityTarget('');}}>{p.scenarios.map((item:D,i:number)=><option key={i} value={i}>{item.name}</option>)}</select></label>{variableSelect(sensitivityTarget,SensitivityTarget,'Sensitivity variable')}{sensitivityTarget!=='load-only'&&<Field label="Values separated by semicolons" type="text" unit={scenarioVariables().find(x=>x.target===sensitivityTarget)?.unit||''} value={sensitivityValues} help="Example: 80; 120; 160. Use a decimal point or decimal comma within each value." change={SensitivityValues}/>}</div>
  {sensitivityTarget==='years.*.profile'&&<p>Enter existing profile names above or <button type="button" onClick={()=>SensitivityTarget('load-only')}>Import load only</button> to keep the other inputs.</p>}
- {sensitivityTarget==='load-only'?<ProfileImport key={sensitivityBase} scope="load" project={p} loadOnly={{index:sensitivityBase,name:sensitivityName}} busy={busy} callWorker={engine} onMessage={Notice} onChange={next=>{
+ {sensitivityTarget==='load-only'?<ProfileImport key={sensitivityBase} scope="load" project={p} loadOnly={{
+    index:sensitivityBase,name:sensitivityName,preview:loadOnlyScenario,
+    profiles:[...new Set<string>(resolveScenarioInputs(p,p.scenarios[sensitivityBase]||p.scenarios[0]).years.map((year:D)=>String(year.profile)))]
+ }} busy={busy} callWorker={engine} onMessage={Notice} onChange={next=>{
     // A copy of the exact calendar and PV values changes the linked row count.
     // Keep outstanding user decisions separate from this calendar extension.
     const copyIssue=linkedChanges(next).find(issue=>issue.kind==='pvgis');
