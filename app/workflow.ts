@@ -1,7 +1,7 @@
 import {factorNames} from './component-factors.ts';
 import {capexIssues} from './capex-lines.ts';
 import {manualItems,prepareWorkbookCosts,workbookCosts} from './boq-costs.ts';
-import {estimateBlockers,badStart} from './dispatch-policy.ts';
+import {chargingInputs,chargingKeys,estimateBlockers,badStart} from './dispatch-policy.ts';
 import {capacityPowerMode,capacityCRate,inactiveProjectPowerTarget,usesProjectCRate} from './bau-configuration.ts';
 import {currencyIssues} from './currency-inputs.ts';
 import {existingDefaults,retainedPV,keepReference,referenceSizes} from './existing-assets.ts';
@@ -287,10 +287,13 @@ export function issuesFor(p:D,page:string,spec:D,sections:D):Issue[] {
     if(potential(p,'pv')&&!solarInputStatus(p).complete)add('pvgis-production','Solar production','Supply a complete valid solar series for the load calendar, or retrieve production from PVGIS. Irradiance inputs also require a valid performance ratio.');
   }
   if(page==='Supply'){
-    if(componentSelected(p,'battery')&&s.system!=='Off-grid'&&s.grid_charge_enabled){
-      if(s.grid_charge_target==='Custom SOC')num('settings.grid_charge_soc','Grid charging SOC (%)',s.grid_charge_soc===undefined?40:s.grid_charge_soc,0,100);
-      if(s.grid_charge_limit!=null)num('settings.grid_charge_limit','Maximum grid charging power (kW)',s.grid_charge_limit,1e-9);
-      if(s.grid_charge_tou&&!s.grid_charge_hours?.length)add('settings.grid_charge_hours','Grid charging hours','Select at least one hour.');
+    for(const bau of [false,true]){
+      if(!componentSelected(p,'battery',bau?'bau_components':'components'))continue;
+      const side=chargingInputs(s,bau),key='settings.'+(bau?'bau_':''),name=bau?'BAU':'Project';
+      if(s.system==='Off-grid'||!side.grid_charge_enabled)continue;
+      if(side.grid_charge_target==='Custom SOC')num(key+'grid_charge_soc',name+' grid charging SOC (%)',side.grid_charge_soc===undefined?40:side.grid_charge_soc,0,100);
+      if(side.grid_charge_limit!=null)num(key+'grid_charge_limit',name+' maximum grid charging power (kW)',side.grid_charge_limit,1e-9);
+      if(side.grid_charge_tou&&!side.grid_charge_hours?.length)add(key+'grid_charge_hours',name+' grid charging hours','Select at least one hour.');
     }
     if(s.system==='Off-grid'&&p.autonomy?.enabled){
       const a=p.years.length===1?{...p.autonomy,year:1}:p.autonomy;
@@ -427,6 +430,9 @@ export function prepareInputs(p:D):D {
   const prepareCase=(project:D):D=>{
   const n=applyConfiguration(structuredClone(project)),s=n.settings;
   prepareWorkbookCosts(n);
+  for(const key of chargingKeys){
+    if(!componentSelected(n,'battery','bau_components')||s.system==='Off-grid'&&key.startsWith('grid_charge_'))delete s['bau_'+key];
+  }
   if(!componentSelected(n,'battery')||s.system==='Off-grid'){
     for(const key of Object.keys(s))if(key.startsWith('grid_charge_'))delete s[key];
   }
@@ -491,6 +497,8 @@ export function prepareInputs(p:D):D {
     const changes:D[]=structuredClone(c.changes||[]).filter((ch:D)=>!inactiveProjectPowerTarget(ch.target)&&!inactiveInvestmentTarget(p,ch.target));
     const delta=(target:string,value:any,existing:any)=>{
       if(Object.is(value,existing)||!targetEnabled(prepared,target))return;
+      // Structured clones create fresh arrays for identical charging hours.
+      if(Array.isArray(value)&&Array.isArray(existing)&&value.length===existing.length&&value.every((v,i)=>v===existing[i]))return;
       const at=changes.findIndex(change=>change.target===target);
       if(at>=0)changes[at]={...changes[at],value};
       else changes.push({target,value,prepared_input:true});

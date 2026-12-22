@@ -110,3 +110,89 @@ class GridCharging(unittest.TestCase):
         limited=model.run(p,log=lambda _:None,dispatch_limit=1)
         replay=model.dispatch_year(limited,limited['results'][0]['name'],1)
         self.assertEqual(replay['dispatch'][0]['grid_to_battery'],2)
+
+def split_case():
+    p=sample(use_bau=True,grid_charge_enabled=False,diesel_charge_battery=True,diesel_charge_target='Blackout reserve',reserve=3,
+             bau_grid_charge_enabled=True,bau_grid_charge_target='Full battery',bau_diesel_charge_battery=True,bau_diesel_charge_target='Full battery',
+             bau_charge_order='grid,diesel,pv',charge_order='pv,diesel,grid',pv_charge_enabled=True,bau_pv_charge_enabled=False,retain_bau_sizes=False,
+             outage_dispatch_order='Diesel, then Battery',bau_power_mode='Follow project',diesel_start_trigger='At outage start')
+    p['configuration']['bau_components'].update(pv=False,diesel=True,battery=True)
+    for k,v in dict(grid=15,diesel=20,battery=30).items(): p['bau_components'][k]['fixed']=v
+    for r in p['profiles'][1:4]:r['grid_available']=0
+    p['profiles'][4]['pv_capacity_factor']=1
+    return p
+
+
+class SeparateCharging(unittest.TestCase):
+    def test_bau_full_project_reserve_and_bill(self):
+        p=split_case()
+        x=model.run(p,log=lambda _:None)['results'][0]
+        bau,project=x['bau'],x['result']
+        b,d=bau['dispatch'],project['dispatch']
+        self.assertEqual([r['soc_end'] for r in b[:4]],[5,15,25,30])
+        self.assertEqual([r['soc_end'] for r in d[:5]],[0,3,3,3,13])
+        self.assertEqual([r['diesel_to_battery'] for r in d[:4]],[0,3,0,0])
+        self.assertTrue(all(not r.get('grid_to_battery') for r in d))
+        self.assertTrue(all(not r['pv_charge'] for r in b))
+        self.assertEqual(b[0]['grid_to_battery'],5)
+        for side in (bau,project):
+            rows=side['dispatch']
+            self.assertAlmostEqual(side['financial']['years'][0]['grid_cost'],365*sum(r['grid']*r['grid_price'] for r in rows))
+            self.assertAlmostEqual(side['financial']['years'][0]['diesel_cost'],365*sum(r['diesel']*.5 for r in rows))
+        self.assertAlmostEqual(project['npv'],project['financial']['npv']-bau['financial']['npv'])
+
+    def test_controls_do_not_cross_between_sides(self):
+        p=split_case()
+        p['settings'].update(bau_grid_charge_tou=True,bau_grid_charge_hours=[0],
+                             bau_grid_charge_limit=2,bau_grid_charge_target='Custom SOC',
+                             bau_grid_charge_soc=5,bau_diesel_charge_battery=False)
+        x=model.run(p,log=lambda _:None)['results'][0]
+        self.assertAlmostEqual(x['bau']['dispatch'][0]['soc_end'],1.5)
+        self.assertEqual(x['bau']['annual'][0]['diesel_to_battery'],0)
+        self.assertGreater(x['result']['annual'][0]['diesel_to_battery'],0)
+        p['settings'].update(grid_charge_enabled=True,grid_charge_target='Full battery',diesel_charge_battery=False)
+        y=model.run(p,log=lambda _:None)['results'][0]
+        self.assertEqual(x['bau']['annual'],y['bau']['annual'])
+        self.assertGreater(y['result']['annual'][0]['grid_to_battery'],0)
+
+    def test_bau_only_and_hidden_grid(self):
+        p=split_case()
+        p['configuration']['components']['battery']=False
+        p['settings'].update(reserve=0,bau_grid_charge_tou=True,bau_grid_charge_hours=[])
+        with self.assertRaisesRegex(ValueError,'BAU'):
+            model.run(p,log=lambda _:None)
+        p['settings']['bau_grid_charge_hours']=[0]
+        self.assertEqual(model.run(p,log=lambda _:None)['results'][0]['bau']['dispatch'][0]['grid_to_battery'],5)
+        p['settings'].update(system='Off-grid',bau_grid_charge_hours=[])
+        self.assertEqual(model.run(p,log=lambda _:None)['results'][0]['bau']['annual'][0]['grid'],0)
+
+    def test_legacy_baseline_uses_shared_diesel_without_grid_charging(self):
+        p=split_case()
+        for key in model.CHARGE_FIELDS:p['settings'].pop('bau_'+key,None)
+        p['settings']['grid_charge_enabled']=True
+        d=model.run(p,log=lambda _:None)['results'][0]['bau']['dispatch']
+        self.assertEqual([r['soc_end'] for r in d[:2]],[0,3])
+
+    def test_native_bau_and_project_recalculation(self):
+        from test_diesel_phases import ExcelValues, reports, project_io, openpyxl
+        p=split_case()
+        p['profiles']=p['profiles'][:6]
+        grouped,_=model.validate(p)
+        for baseline in (True,False):
+            design=model.sizes(p,'bau_components' if baseline else 'components')
+            _,dispatch=model.operate({**p,'_baseline':baseline},design,grouped,{1:[1,0,0,0,1,1]},True)
+            w=openpyxl.Workbook()
+            w.active.title='Energy'
+            for name,fields in project_io.schema()['groups'].items():
+                sheet=w.create_sheet(name)
+                for i,field in enumerate(fields,7):sheet.cell(i,2,p['settings'].get(field[0],field[1]))
+            for name,keys,rows in [('Profiles',project_io.PROFILE_FIELDS,p['profiles']),('Years',model.YEAR_KEYS,p['years'])]:
+                sheet=w.create_sheet(name)
+                for i,row in enumerate(rows,7):
+                    for j,k in enumerate(keys,1):sheet.cell(i,j,row.get(k))
+            reports.dispatch_formulas(w['Energy'],7,dispatch,p,{k:str(v) for k,v in design.items()},reports.refs(),baseline=baseline)
+            calc=ExcelValues(w)
+            for i,row in enumerate(dispatch,7):
+                for col,key in [('O','charge'),('AA','grid'),('AB','discharge'),('AC','diesel'),('AF','soc_end'),('CT','grid_to_battery')]:
+                    self.assertAlmostEqual(calc.value('Energy',col+str(i)),row.get(key,0),places=8)
+                for col in ['AH','AI','AJ']:self.assertAlmostEqual(calc.value('Energy',col+str(i)),0,places=8)

@@ -52,9 +52,9 @@ export default function SavedProjects({management,items,status,error,busy,curren
 
     {status==='error'&&<div className="saved-projects-state saved-projects-error" role="alert"><h3>Saved projects could not be loaded</h3><p>{error||'Browser storage is currently unavailable. Try again or go back.'}</p><button type="button" className="primary" disabled={busy} onClick={onRefresh}>Try again</button></div>}
 
-    {empty&&<div className="saved-projects-state saved-projects-empty" role="status"><h3>No saved projects yet</h3><p>No projects or autosaved drafts are available in this browser. Go back to choose how to start, or import an existing project file.</p><div className="actions"><button type="button" className="primary" disabled={busy} onClick={onBack}>{backLabel||'Back'}</button><button type="button" disabled={busy} onClick={onImport}>Import a project file</button></div></div>}
+    {empty&&<div className="saved-projects-state saved-projects-empty" role="status"><h3>No saved projects yet</h3><p>No projects have been saved in this browser. Go back to choose how to start, or import an existing project file.</p><div className="actions"><button type="button" className="primary" disabled={busy} onClick={onBack}>{backLabel||'Back'}</button><button type="button" disabled={busy} onClick={onImport}>Import a project file</button></div></div>}
 
-    {status==='ready'&&items.length>0&&<><div className="saved-projects-toolbar"><p className="saved-projects-count" role="status">{items.length} {items.length===1?'saved project or draft':'saved projects and drafts'} available · most recent first</p>
+    {status==='ready'&&items.length>0&&<><div className="saved-projects-toolbar"><p className="saved-projects-count" role="status">{items.length} {items.length===1?'saved item':'saved items'} available · most recent first</p>
       {manage&&canSelect&&(manage.selecting?<div className="saved-projects-buttons">
         <button type="button" disabled={busy} onClick={manage.cancel}>Cancel</button>
         <button type="button" className="saved-projects-danger" disabled={busy||!manage.selected.length} onClick={()=>manage.requestDelete(manage.selected)}>Delete selected ({manage.selected.length})</button>
@@ -71,19 +71,19 @@ export default function SavedProjects({management,items,status,error,busy,curren
           disabled={busy||locked} onChange={()=>manage.toggle(item)}/>}
         <div className="saved-projects-details">
           <h3>{name}</h3>
-          {draft&&<span className="saved-projects-draft">Latest autosaved draft</span>}
+          {draft&&<span className="saved-projects-draft">Draft from an earlier version</span>}
           <p>{item.project?.analysis_workspace?.enabled===true?'Scenario study':'Base project'}<span aria-hidden="true"> · </span><span>{savedDate(item)}</span></p>
-          {draft&&<p className="saved-projects-draft-help">{locked&&manage?'To delete the active draft, go Home first and choose Open saved project.':'Your most recent working copy. It opens only when you choose it.'}</p>}
+          {draft&&<p className="saved-projects-draft-help">{locked&&manage?'To delete this draft, go Home first and choose Open saved project.':'This older draft is unchanged. It opens only when you choose it.'}</p>}
         </div>
         {!manage?.selecting&&<div className="saved-projects-buttons">
-          <button type="button" className="primary" aria-label={`${action}: ${name}${draft?' · latest autosaved draft':''}`} disabled={busy} onClick={()=>onOpen(item)}>{action}</button>
+          <button type="button" className="primary" aria-label={`${action}: ${name}${draft?' · draft from an earlier version':''}`} disabled={busy} onClick={()=>onOpen(item)}>{action}</button>
           {manage&&<button type="button" className="saved-projects-delete" disabled={busy||locked}
             aria-label={'Delete '+(draft?'draft ':'version ')+title} onClick={()=>manage.requestDelete([item])}>Delete</button>}
         </div>}
       </li>;
     })}</ul></>}
 
-    {!empty&&<div className="saved-projects-other"><h3>Other ways to continue</h3><div className="actions"><button type="button" disabled={busy} onClick={onImport}>Import a project file</button>{hasCurrent&&<button type="button" disabled={busy} onClick={onSave}>Save current project</button>}{status==='ready'&&<button type="button" disabled={busy} onClick={onRefresh}>Refresh list</button>}</div>{hasCurrent&&<p>Save current project keeps a named version alongside its automatic draft.</p>}</div>}
-    {empty&&hasCurrent&&<div className="saved-projects-other"><p>You can also keep a named version of <strong>{currentName}</strong>.</p><button type="button" disabled={busy} onClick={onSave}>Save current project</button></div>}
+    {!empty&&<div className="saved-projects-other"><h3>Other ways to continue</h3><div className="actions"><button type="button" disabled={busy} onClick={onImport}>Import a project file</button>{hasCurrent&&<button type="button" disabled={busy} aria-haspopup="dialog" onClick={onSave}>Save current project as…</button>}{status==='ready'&&<button type="button" disabled={busy} onClick={onRefresh}>Refresh list</button>}</div>{hasCurrent&&<p>Each confirmed save creates one named copy.</p>}</div>}
+    {empty&&hasCurrent&&<div className="saved-projects-other"><p>You can also keep a named version of <strong>{currentName}</strong>.</p><button type="button" disabled={busy} aria-haspopup="dialog" onClick={onSave}>Save current project as…</button></div>}
   </section>;
 }

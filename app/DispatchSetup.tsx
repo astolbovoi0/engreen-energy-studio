@@ -1,6 +1,6 @@
 'use client';
 import {useState} from 'react';
-import {activeSources,badStart,clearSchedule,estimateBlockers,mergeOrder,outageOrders,parseOrder,reorder,schedule} from './dispatch-policy';
+import {chargingInputs,editCharging,fullBauSolarProject,activeSources,badStart,clearSchedule,estimateBlockers,mergeOrder,outageOrders,parseOrder,reorder,schedule} from './dispatch-policy';
 import {componentSelected} from './system-options';
 import {fieldId} from './workflow';
 import {canEstimateYears,estimatesActive} from './simulation-pathways';
@@ -35,29 +35,46 @@ function Order({project:p,grid,later,update,busy}:{project:D,grid:boolean,later:
   </ol>
  </div>
 }
-export function ChargingSetup({project:p,busy,change}:Props){
- const s=p.settings;
- if(!componentSelected(p,'battery'))return null;
+export function ChargingSetup(props:Props){
+ const {project:p,busy,change}=props;
+ const project=componentSelected(p,'battery'),bau=componentSelected(p,'battery','bau_components');
+ if(!project&&!bau)return null;
+ const offer=project&&bau&&componentSelected(p,'pv')&&!componentSelected(p,'pv','bau_components')&&componentSelected(p,'grid');
+ return <section className="card dispatch-setup">
+  <h2>BESS charging strategy</h2>
+  <p>Serve loads first. Set the charging priority and target for each source. Import limits, battery power and available energy still apply.</p>
+  {offer&&<div className="actions">
+   <button type="button" disabled={busy} onClick={()=>change(fullBauSolarProject(p))}>Apply BAU 100% / Project solar{componentSelected(p,'diesel')?' + diesel reserve':''}</button>
+   <p>BAU uses the grid{componentSelected(p,'diesel','bau_components')?' and running generator':''} up to 100% at any hour. Project uses surplus PV up to 100%{componentSelected(p,'diesel')?' and running diesel up to the blackout reserve':''}. Project grid charging stays off.</p>
+  </div>}
+  <div className="dispatch-columns">
+   {bau&&<ChargeLane {...props} bau/>}
+   {project&&<ChargeLane {...props} bau={false}/>}
+  </div>
+ </section>
+}
+function ChargeLane({project:p,busy,change,bau}:Props&{bau:boolean}){
+ const s=chargingInputs(p.settings,bau);
+ const label=bau?'BAU':'Project';
+ const id=(key:string)=>fieldId('settings.'+(bau?'bau_':'')+key);
  const names:Record<string,string>={pv:'Solar PV',grid:'Grid',diesel:'Diesel generator'};
  const order=String(s.charge_order||'pv,grid,diesel').split(',');
- const shown=order.filter(k=>componentSelected(p,k));
- const set=(patch:D)=>change({...p,settings:{...s,...patch}});
+ const shown=order.filter(k=>componentSelected(p,k,bau?'bau_components':'components'));
+ const set=(patch:D)=>change(editCharging(p,bau,patch));
  const hours:number[]=s.grid_charge_hours??[];
  const flags:D={pv:'pv_charge_enabled',grid:'grid_charge_enabled',diesel:'diesel_charge_battery'};
  const target=s.grid_charge_target??'Blackout reserve';
  if(!shown.length)return null;
- return <section className="card dispatch-setup">
-  <h2>BESS charging strategy</h2>
-  <p>Serve loads first. Each enabled source can then charge up to its target using the remaining battery power. Move sources to change charging priority only.</p>
-  <div className="dispatch-lane"><strong>Charging priority</strong>
-   <ol>{shown.map((k,i)=>{
+ return <div role="group" aria-label={label+' BESS charging'}>
+  <div className="dispatch-lane"><strong>{label} · Charging priority</strong>
+   <ol aria-label={label+' charging priority'}>{shown.map((k,i)=>{
     const flag=flags[k],on=s[flag]??(k==='pv');
     return <li key={k}><span>{i+1}</span>
-     <label className="toggle"><input id={fieldId('settings.'+flag)} type="checkbox" checked={on} disabled={busy} onChange={ev=>set({[flag]:ev.target.checked})}/>{names[k]}</label>
+     <label className="toggle"><input id={id(flag)} type="checkbox" aria-label={label+' · '+names[k]} checked={on} disabled={busy} onChange={ev=>set({[flag]:ev.target.checked})}/>{names[k]}</label>
      <b>{!on?'Off':k==='pv'?'Surplus · 100%':k==='grid'?(target==='Custom SOC'?(s.grid_charge_soc??40)+'%':target):s.diesel_charge_target??'Blackout reserve'}</b>
      {shown.length>1&&['Up','Down'].map((direction,j)=>{
       const to=shown[i+(j?1:-1)];
-      return <button type="button" key={direction} aria-label={'Move '+names[k]+' '+direction.toLowerCase()+' for charging'} disabled={busy||!to} onClick={()=>set({charge_order:mergeOrder(order,reorder(shown,k,to))})}>{direction}</button>
+      return <button type="button" key={direction} aria-label={label+' · Move '+names[k]+' '+direction.toLowerCase()+' for charging'} disabled={busy||!to} onClick={()=>set({charge_order:mergeOrder(order,reorder(shown,k,to))})}>{direction}</button>
      })}
     </li>
    })}</ol>
@@ -65,24 +82,25 @@ export function ChargingSetup({project:p,busy,change}:Props){
   {shown.includes('grid')&&s.grid_charge_enabled&&<>
    <h3>Grid charging</h3>
    <div className="formgrid">
-    <label>Target<select disabled={busy} value={target} onChange={ev=>set({grid_charge_target:ev.target.value})}>
+    <label>Target<select aria-label={label+' grid charging target'} disabled={busy} value={target} onChange={ev=>set({grid_charge_target:ev.target.value})}>
      {['Blackout reserve','Custom SOC','Full battery'].map(v=><option key={v}>{v}</option>)}</select></label>
-    {target==='Custom SOC'&&<label>Target SOC (%)<input type="number" min={0} max={100} step="any" disabled={busy} id={fieldId('settings.grid_charge_soc')} value={s.grid_charge_soc===undefined?40:s.grid_charge_soc??''} onChange={ev=>set({grid_charge_soc:ev.target.value===''?null:Number(ev.target.value)})}/></label>}
-    <label>Maximum charging power (kW)<input type="number" min={0} step="any" disabled={busy} id={fieldId('settings.grid_charge_limit')} placeholder="Use available power" value={s.grid_charge_limit??''} onChange={ev=>set({grid_charge_limit:ev.target.value===''?null:Number(ev.target.value)})}/></label>
+    {target==='Custom SOC'&&<label>Target SOC (%)<input type="number" min={0} max={100} step="any" disabled={busy} id={id('grid_charge_soc')} value={s.grid_charge_soc===undefined?40:s.grid_charge_soc??''} onChange={ev=>set({grid_charge_soc:ev.target.value===''?null:Number(ev.target.value)})}/></label>}
+    <label>Maximum charging power (kW)<input type="number" min={0} step="any" disabled={busy} id={id('grid_charge_limit')} placeholder="Use available power" value={s.grid_charge_limit??''} onChange={ev=>set({grid_charge_limit:ev.target.value===''?null:Number(ev.target.value)})}/></label>
    </div>
    <p>Grid purchases include charging at the interval tariff. The site import limit and PCS rating always apply. During charging hours the battery holds the target unless needed to cover demand above the grid limit. Blackouts follow the outage rules.</p>
    {shown.includes('pv')&&s.pv_charge_enabled!==false&&shown.indexOf('grid')<shown.indexOf('pv')&&<p role="status">Grid comes before solar. Unused solar is curtailed while importing power.</p>}
    <label className="toggle"><input type="checkbox" checked={!!s.grid_charge_tou} disabled={busy} onChange={ev=>set({grid_charge_tou:ev.target.checked})}/>Time of use · restrict grid charging to selected hours</label>
-   {s.grid_charge_tou&&<div id={fieldId('settings.grid_charge_hours')} tabIndex={-1}>
+   {s.grid_charge_tou&&<div id={id('grid_charge_hours')} tabIndex={-1}>
     <p>Select the start of each hour in the load profile, repeated daily. For example, 22 covers 22:00–23:00.</p>
     <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(52px,1fr))',gap:6}}>{Array.from({length:24},(_,h)=><button type="button" disabled={busy} key={h} className={hours.includes(h)?'primary':''} aria-pressed={hours.includes(h)} onClick={()=>set({grid_charge_hours:hours.includes(h)?hours.filter(x=>x!==h):[...hours,h].sort((a,b)=>a-b)})}>{String(h).padStart(2,'0')}</button>)}</div>
    </div>}
   </>}
   {shown.includes('diesel')&&s.diesel_charge_battery&&<>
-   <label>Diesel charging target<select disabled={busy} id={fieldId('settings.diesel_charge_target')} value={s.diesel_charge_target??'Blackout reserve'} onChange={ev=>set({diesel_charge_target:ev.target.value})}><option>Blackout reserve</option><option>Full battery</option></select></label>
-   <p>The generator must already be running. Charging alone never starts it.{s.system!=='Off-grid'&&s.grid_charge_enabled&&s.diesel_mode==='Dispatchable'?' With the grid online it must be serving load.':''}</p>
+   <label>Diesel charging target<select aria-label={label+' diesel charging target'} disabled={busy} id={id('diesel_charge_target')} value={s.diesel_charge_target??'Blackout reserve'} onChange={ev=>set({diesel_charge_target:ev.target.value})}><option>Blackout reserve</option><option>Full battery</option></select></label>
+   {s.system!=='Off-grid'&&s.diesel_mode==='Dispatchable'&&<label className="toggle"><input type="checkbox" disabled={busy} checked={s.diesel_charge_online??!!s.grid_charge_enabled} onChange={ev=>set({diesel_charge_online:ev.target.checked})}/>Also charge when diesel serves load with the grid available</label>}
+   <p>The generator must already be running. Charging alone never starts it.</p>
   </>}
- </section>
+ </div>
 }
 
 export function OperatingAlerts({project:p,change,busy,onOpen}:{onOpen?:()=>void}&Props){
