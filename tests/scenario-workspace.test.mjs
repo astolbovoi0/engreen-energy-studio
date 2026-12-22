@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
 import ts from 'typescript';
+import * as financeMode from '../app/finance-mode.ts';
 import * as workflow from '../app/workflow.ts';
 import * as options from '../app/system-options.ts';
 import * as units from '../app/input-units.ts';
@@ -13,8 +14,8 @@ import {profileCoverage} from '../app/profile-coverage.ts';
 const source=fs.readFileSync(new URL('../app/page.tsx',import.meta.url),'utf8');
 const ast=ts.createSourceFile('page.tsx',source,ts.ScriptTarget.Latest,true,ts.ScriptKind.TSX);
 const declarations=ast.statements.filter(ts.isVariableStatement).flatMap(node=>node.declarationList.declarations);
-const constant=name=>vm.runInNewContext('('+declarations.find(d=>d.name.getText(ast)===name).initializer.getText(ast)+')');
-const formSections=constant('formSections'),pageNames=constant('pageNames'),keys=constant('keys'),labels=constant('labels'),yearKeys=constant('yearKeys');
+const constant=(name,bindings={})=>vm.runInNewContext('('+declarations.find(d=>d.name.getText(ast)===name).initializer.getText(ast)+')',bindings);
+const formSections=constant('formSections'),pageNames=constant('pageNames',{resultTabs:constant('resultTabs')}),keys=constant('keys'),labels=constant('labels'),yearKeys=constant('yearKeys');
 const home=ast.statements.find(node=>ts.isFunctionDeclaration(node)&&node.name?.text==='Home');
 const catalog=home.body.statements.find(node=>ts.isFunctionDeclaration(node)&&node.name?.text==='scenarioVariables');
 const spec=JSON.parse(fs.readFileSync(new URL('../public/schema.json',import.meta.url),'utf8'));
@@ -26,7 +27,7 @@ function project(){
 }
 function variant(p,changes){p=workspace.beginAnalysis(p);p.scenarios.push({...structuredClone(p.scenarios[0]),name:'Variant',changes});return p;}
 function variables(p,index=1){
- const context={p,spec,formSections,pageNames,keys,labels,yearKeys,sensitivityBase:0,...workflow,...options,...units,...scenarios};
+ const context={p,spec,formSections,pageNames,keys,labels,yearKeys,sensitivityBase:0,...workflow,...options,...units,...scenarios,...financeMode};
  vm.createContext(context);vm.runInContext(ts.transpileModule(catalog.getText(ast),{compilerOptions:{target:ts.ScriptTarget.ES2022}}).outputText,context);
  return Array.from(context.scenarioVariables(index));
 }
@@ -119,4 +120,12 @@ test('reserve checks use fixed or maximum usable capacity and also cover BAU',()
  p.settings.use_bau=true;p.configuration.bau_components.battery=true;p.bau_components.battery.fixed=10;
  assert.ok(workflow.issuesFor(p,'Supply',spec,formSections).some(issue=>issue.path==='settings.reserve'&&issue.message.startsWith('Baseline')));
  p.settings.system='Off-grid';assert.ok(!workflow.issuesFor(p,'Supply',spec,formSections).some(issue=>issue.path==='settings.reserve'));
+});
+
+test('Basic hides multiplier sensitivities and Advanced restores them',()=>{
+ const p=project();
+ assert.equal(variables(p,0).some(v=>financeMode.multiplierTarget(v.target)),false);
+ const advanced=financeMode.pickFinanceMode(p,'advanced');
+ assert(variables(advanced,0).some(v=>v.target==='years.*.om_factor'));
+ assert(variables(advanced,0).some(v=>v.target==='years.*.discount'));
 });
