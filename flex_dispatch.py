@@ -24,7 +24,7 @@ HEADERS = (
     'reserve_shortfall_kWh', 'islanded_hours', 'diesel_start_command',
     'diesel_start_command_offset_h', 'critical_shortfall_peak_kW', 'critical_shortfall_duration_h',
 )
-_LETTERS = tuple(get_column_letter(i) for i in range(1, len(HEADERS) + 1))
+_LETTERS = tuple(get_column_letter(i) for i in range(1, len(HEADERS) + 3))
 
 
 def _year_one(entry):
@@ -36,14 +36,17 @@ def add_dispatch(wb, name, entry, currency):
     last = 1 + sum(1 for _ in _year_one(entry))
     if not 2 <= last <= 1048576:
         raise ValueError(f'{name} requires a first-year dispatch within the Excel row limit.')
+    charging='grid_to_battery' in entry['result']['dispatch'][0]
+    headers=HEADERS+(('grid_to_battery_kW','grid_import_kW') if charging else ())
+    end=_LETTERS[len(headers)-1]
     ws = wb.create_sheet(name)
     ws.freeze_panes = 'A2'
     ws.print_title_rows = '1:1'
-    ws.auto_filter.ref = f'A1:{_LETTERS[-1]}{last}'
+    ws.auto_filter.ref = f'A1:{end}{last}'
     fill = PatternFill('solid', fgColor='DDEBF7')
     font = Font(bold=True, color='000000')
     align = Alignment(horizontal='center', vertical='center')
-    for i, label in enumerate(HEADERS, 1):
+    for i, label in enumerate(headers, 1):
         title = label.format(ccy=currency.lower())
         cell = ws.cell(1, i, title)
         cell.fill, cell.font, cell.alignment = fill, font, align
@@ -52,7 +55,7 @@ def add_dispatch(wb, name, entry, currency):
     date_cell = Cell(ws, row=2, column=1)
     date_cell.number_format = 'yyyy-mm-dd hh:mm:ss'
     entry['_flex_date_style'] = date_cell.style_id
-    region = f'A2:{_LETTERS[-1]}{last}'
+    region = f'A2:{end}{last}'
     for letter, color, background in [('L', 'FFFFFF', '9C0006'), ('K', '9C0006', 'F4CCCC')]:
         ws.conditional_formatting.add(region, FormulaRule(
             formula=[f'${letter}2>1E-9'], stopIfTrue=True,
@@ -65,7 +68,7 @@ def add_dispatch(wb, name, entry, currency):
         chart.add_data(Reference(ws, min_col=2, max_col=11, min_row=1, max_row=last),
                        titles_from_data=True)
         chart.width, chart.height = 18, 9
-        ws.add_chart(chart, 'AN2')
+        ws.add_chart(chart, 'AP2' if charging else 'AN2')
     return ws
 
 
@@ -108,7 +111,7 @@ def write_rows(file, entry, currency):
         peak, duration = _shortfall(row, step)
         values = (
             row['load'], row['priority'], row['pv'], row['grid_available'],
-            row['pv_to_load'], row['charge'], row['discharge'], row['grid'],
+            row['pv_to_load'], row['charge'], row['discharge'], row.get('grid_to_load',row['grid']),
             row['diesel_to_load'], row['unserved'], row['priority_unserved'], soc,
             row['export_price'], row['export'] * step * row['export_price'],
             int(row['diesel_startup_h'] > 0), row['export'], row['curtail'],
@@ -120,6 +123,7 @@ def write_rows(file, entry, currency):
             target, max(0., soc - floor), max(0., target - soc), row['diesel_islanded_h'],
             command, 0 if command else None, peak, duration,
         )
+        if 'grid_to_battery' in row:values+=(row['grid_to_battery'],row['grid'])
         index = count + 1
         cells = ''.join(f'<c r="{letter}{index}"><v>{_number(value)}</v></c>'
                         for letter, value in zip(_LETTERS[1:], values) if value is not None)

@@ -369,6 +369,13 @@ def add_summary(wb, entry, points, currency):
           'Screening indica una proiezione dall’anno di riferimento. Full horizon indica il calendario di progetto.' if source else 'Dati dei candidati assenti nel salvataggio. Sono riportate solo le soluzioni esportate.'),
         ('Soluzioni esportate',len(points),'','I KPI delle singole soluzioni usano il calendario di progetto. Il dispatch si riferisce al primo anno.'),
         ('Stato della ricerca',h.get('status'),'',h.get('stop_reason')),
+        *([('Priorità ricarica',s.get('charge_order','pv,grid,diesel')),
+           ('Ricarica FV',s.get('pv_charge_enabled',True)),
+           ('Ricarica da rete',s.get('grid_charge_target','Blackout reserve') if s.get('grid_charge_enabled') else 'Disattivata'),
+           ('SOC obiettivo rete',s.get('grid_charge_soc',40) if s.get('grid_charge_target')=='Custom SOC' else None,'%'),
+           ('Limite ricarica rete',s.get('grid_charge_limit'),'kW'),
+           ('Ore inizio ricarica',', '.join(map(str,s.get('grid_charge_hours',[]))) if s.get('grid_charge_tou') else 'Tutte')]
+          if s.get('grid_charge_enabled') or s.get('charge_order') or s.get('pv_charge_enabled') is False else []),
     ],2):
         _line(info,i,row)
         info.row_dimensions[i].height = 38
