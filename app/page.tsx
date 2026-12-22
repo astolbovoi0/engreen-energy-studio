@@ -79,6 +79,7 @@ import ProfileImport from './ProfileImport';
 import {acknowledgeUpdate} from './project-updates';
 import LinkedChanges from './LinkedChanges';
 import ScenarioComparison from './ScenarioComparison';
+import SensitivityResults from './SensitivityResults';
 import { createFreshnessReader, bindRunResult, resultFreshness, makeSnapshot, restoreSnapshot, selectedFromResult, promoteSelectedScenario, linkedChanges, retainLinkedChange, recordLinkedRefresh, trackLinkedInputs } from './project-state';
 import { isAnalysis, beginAnalysis, preserveImportedWorkspace, setAnalysisMode } from './study-workspace';
 import { availableScenarioVariables, resolveScenarioInputs, scenarioWithChanges, scenarioProfileFields, addScenarioRequirement, usesRandomOutages } from './scenario-workspace';
@@ -1090,6 +1091,7 @@ export default function Home() {
  }}/>: 
  <button className="primary" disabled={!sensitivityTarget||!sensitivityValues.trim()} onClick={()=>{try{const variable=scenarioVariables().find(x=>x.target===sensitivityTarget);if(!variable)throw new Error('Choose an available variable.');const values=sensitivityInputs(sensitivityValues,variable),source=p.scenarios[sensitivityBase],used=new Set(p.scenarios.map((c:D)=>c.name));const cases=values.map(value=>{const stem=sensitivityName+' · '+String(displayed(value,variable.scale||1))+' '+(variable.unit||'');let name=stem,n=2;while(used.has(name))name=stem+' ('+n+++')';used.add(name);const next=scenarioWithChanges(p,source,[...(source.changes||[]).filter((entry:D)=>entry.target!==sensitivityTarget),{target:sensitivityTarget,value}]);return {...next,enabled:true,name,run_without_budget:false};});change({...p,scenarios:[...p.scenarios,...cases]});Notice(`Created ${cases.length} scenarios. Review the changes, then calculate.`);}catch(error){Err(String(error));}}}>Generate sensitivity scenarios</button>}</section>
  <div className="actions"><button className="primary" onClick={()=>navigate('Financial KPIs')}>Choose financial KPIs</button></div></>}
+ {tab==='Compare'&&isAnalysis(p)&&result&&<SensitivityResults result={result} kpis={kpis} variables={scenarioVariables(0)} stale={dirty||pendingSize||!freshness.fresh}/>}
  {tab==='Compare'&&result&&(needsDetailedYears(result)?<p>Open a scenario to download all annual results, its energy, financial or investment workbook and available dispatch.</p>:<div className="actions"><button disabled={busy||pendingSize||dirty} onClick={exportResults}>Export Excel comparison</button></div>)}
  {tab==='Compare'&&<BudgetComparison result={result} stale={dirty} onBau={openBau} onInspect={inspectScenario}/>}
  {tab==='Compare'&&<ScenarioComparison result={result} stale={dirty} busy={busy||pendingSize} onBau={openBau} onInspect={inspectScenario} onAdopt={adoptSolution}/>}

@@ -128,6 +128,7 @@ I progetti senza il nuovo parametro mantengono 100%, equivalente al precedente c
 | **Studiare i blackout** | Calendario importato oppure generazione casuale con quote giornaliere, settimanali o mensili e seme riproducibile. |
 | **Impostare la riserva della batteria** | Ritardo di avviamento diesel in minuti, carichi critici, margine di potenza e confronto tra riserva scelta e fabbisogno calcolato. |
 | **Costruire scenari e sensitivity** | Variazioni esplicite a partire da un progetto di riferimento, con confronto dei risultati. |
+| **Sensitivity results** | In Compare results scegli due scenari e leggi le differenze tra le soluzioni visualizzate. Swap inverte il riferimento della sintesi. La tabella generale sottostante conserva il riferimento iniziale. Le energie coprono la vita dello studio e le differenze tra percentuali sono in punti percentuali. La scomposizione del valore attuale netto rispetto al BAU compare solo se i flussi attualizzati spiegano la differenza entro un centesimo. Taglie diverse e vincoli non rispettati vengono segnalati. |
 | **Lavorare con Excel** | Importazione con anteprima, report completo con formule e BoQ, esportazione dedicata del dispatch. |
 
 Il **BAU — Business as Usual** descrive la situazione con cui confrontare l'intervento. L'NPV rispetto al BAU misura la differenza tra il valore economico del progetto e quello del riferimento, simulati con lo stesso carico e calendario di blackout. La documentazione metodologica distingue i flussi finanziari dalla valorizzazione dell'energia non servita.
