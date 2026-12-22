@@ -66,3 +66,15 @@ test('reject incomplete, shifted, duplicate or unsafe loads without changing the
    assert.deepEqual(project,before);
  }
 });
+
+test('other active scenarios validate the same priority rows even when the starting case ignores priority',()=>{
+ const {project,parsed}=fixture();
+ project.scenarios.push({name:'Other',enabled:true,changes:[{target:'settings.priority_mode',value:'None'}]});
+ parsed.profiles[0].load_kWh=.1;
+ assert.throws(()=>loadOnlyScenario(project,1,'New',parsed),/priority load/);
+ project.settings.priority_mode='None';
+ project.scenarios[0].changes.push({target:'settings.priority_mode',value:'Profile'});
+ assert.throws(()=>loadOnlyScenario(project,1,'New',parsed),/priority load/);
+ project.scenarios[0].enabled=false;
+ assert.equal(loadOnlyScenario(project,1,'New',parsed).intervals,2);
+});

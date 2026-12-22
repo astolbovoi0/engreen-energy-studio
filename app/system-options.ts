@@ -192,6 +192,11 @@ export function loadOnlyScenario(project:D,index:number,label:string,parsed:D,se
  };
  const name=unique(label.trim()||'Load sensitivity',new Set(project.scenarios.map((s:D)=>s.name)));
  const used=new Set<string>(project.profiles.map((r:D)=>String(r.profile)));
+ // All enabled scenarios validate the shared profile table, even when
+ // the starting case does not itself use a separate priority curve.
+ const needsPriority=base.settings.priority_mode==='Profile'||project.settings.priority_mode==='Profile'||
+   project.scenarios.some((c:D)=>[true,1,'TRUE','True','Yes'].includes(c.enabled)&&
+     c.changes?.some((ch:D)=>ch.target==='settings.priority_mode'&&ch.value==='Profile'));
  const copies:D[]=[],aliases=new Map<string,string>();
  for(const id of ids){
    const rows:D[]=project.profiles.filter((r:D)=>String(r.profile)===id);
@@ -201,7 +206,7 @@ export function loadOnlyScenario(project:D,index:number,label:string,parsed:D,se
    for(const row of rows){
      const kw=loads.get(profileTimestamp(row.timestamp));
      if(kw===undefined)throw new Error('No matching load for '+id+' at '+row.timestamp+'. Check the date and time.');
-     if(base.settings.priority_mode==='Profile'&&Number(row.priority_load_kW)>kw+1e-8)
+     if(needsPriority&&Number(row.priority_load_kW)>kw)
        throw new Error('The new demand is below the existing priority load at '+row.timestamp+'.');
      copies.push({...row,profile:alias,load_kW:kw,load_kWh:null});
    }
