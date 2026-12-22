@@ -1,3 +1,4 @@
+import {profileTimestamp} from './profile-time.ts';
 import {capacityPowerMode,capacityCRate,inactiveProjectPowerTarget} from './bau-configuration.ts';
 import {existingDefaults,newCostQuantity} from './existing-assets.ts';
 import {searchDefaults} from './sizing-search.ts';
@@ -49,6 +50,9 @@ export function resolveScenarioInputs(project:D,scenario:D):D {
   y.profile=p.years[4].profile;
   if(!p.demand_plan)for(const key of ['households','businesses','anchors','hh_share','business_share','anchor_share'])y[key]=p.years[4][key];
  }
+ // A load-only case uses explicit annual assignments. The shared reference
+ // still validates its original Grand Total interpolation independently.
+ if(scenario.load_only_profiles?.some?.((id:string)=>p.years.some((y:D)=>y.profile===id)))delete p.grand_total;
  return p;
 }
 const quantityNumber=(value:any):number|null=>value===null||value===undefined||typeof value==='string'&&!value.trim()||typeof value==='boolean'||!Number.isFinite(Number(value))||Number(value)<0?null:Number(value);
@@ -153,3 +157,73 @@ export function dispatchChoices(p:D):string[][] {
  return permute(['battery','grid','diesel'].filter(k=>componentSelected(p,k)));
 }
 export function profileFields(p:D){return ['profile','timestamp','load_kW','load_kWh',...(gateEnabled(p,'pv')?[p.settings.pv_mode==='Irradiance'?'irradiance_W_m2':'pv_capacity_factor']:[]),...(p.settings.system!=='Off-grid'&&p.settings.grid_mode==='Profile'?['grid_available']:[]),...(p.settings.system!=='Off-grid'&&p.settings.prices==='Profile'?['grid_price',...(featureEnabled(p,'grid_export')?['export_price']:[])]:[]),...(p.settings.priority_mode==='Profile'?['priority_load_kW']:[])];}
+
+/** Fork only the demand columns. The source case and shared rows stay untouched. */
+export function loadOnlyScenario(project:D,index:number,label:string,parsed:D,selected=''){
+ const source=project.scenarios[index];
+ if(!source)throw new Error('Choose a starting scenario.');
+ const base=resolveScenarioInputs(project,source);
+ const step=base.settings.step;
+ if(![.25,.5,1].includes(step)||parsed.summary?.inferred_step!=null&&parsed.summary.inferred_step!==step)
+   throw new Error('The interval duration must match the starting scenario.');
+ const years:D[]=base.years.filter((y:D)=>!base.settings.growth_enabled||y.year<=5);
+ const ids=[...new Set(years.map(y=>String(y.profile)))].filter(id=>!selected||selected===id);
+ if(!ids.length)throw new Error('Choose a profile used by the starting scenario.');
+ const incoming:D[]=parsed.profiles||[];
+ if(!incoming.length||new Set(incoming.map(r=>r.profile)).size!==1)throw new Error('Import one load curve at a time.');
+ const loads=new Map<number,number>();
+ let total=0;
+ for(const row of incoming){
+   const t=profileTimestamp(row.timestamp);
+   if(!Number.isFinite(t)||loads.has(t))throw new Error('Invalid or duplicate interval at '+row.timestamp);
+   const kw=row.load_kW,energy=row.load_kWh;
+   if([kw,energy].some(x=>x!=null&&(!Number.isFinite(x)||x<0))||kw==null&&energy==null)
+     throw new Error('Supply non-negative demand at '+row.timestamp);
+   if(kw!=null&&energy!=null&&Math.abs(kw*step-energy)>1e-7*Math.max(1,energy))
+     throw new Error('Power and interval energy disagree at '+row.timestamp);
+   const power=kw??energy/step;
+   loads.set(t,power);total+=power*step;
+ }
+ if(!(total>0))throw new Error('At least one interval must have positive demand.');
+ const unique=(stem:string,used:Set<string>)=>{
+   let name=stem;
+   for(let i=2;used.has(name);i++)name=stem+' ('+i+')';
+   used.add(name);return name;
+ };
+ const name=unique(label.trim()||'Load sensitivity',new Set(project.scenarios.map((s:D)=>s.name)));
+ const used=new Set<string>(project.profiles.map((r:D)=>String(r.profile)));
+ // All enabled scenarios validate the shared profile table, even when
+ // the starting case does not itself use a separate priority curve.
+ const needsPriority=base.settings.priority_mode==='Profile'||project.settings.priority_mode==='Profile'||
+   project.scenarios.some((c:D)=>[true,1,'TRUE','True','Yes'].includes(c.enabled)&&
+     c.changes?.some((ch:D)=>ch.target==='settings.priority_mode'&&ch.value==='Profile'));
+ const copies:D[]=[],aliases=new Map<string,string>();
+ for(const id of ids){
+   const rows:D[]=project.profiles.filter((r:D)=>String(r.profile)===id);
+   if(rows.length!==loads.size)throw new Error(id+' needs '+rows.length+' intervals. The file contains '+loads.size+'.');
+   const alias=unique(name+' · '+id,used);
+   aliases.set(id,alias);
+   for(const row of rows){
+     const kw=loads.get(profileTimestamp(row.timestamp));
+     if(kw===undefined)throw new Error('No matching load for '+id+' at '+row.timestamp+'. Check the date and time.');
+     if(needsPriority&&Number(row.priority_load_kW)>kw)
+       throw new Error('The new demand is below the existing priority load at '+row.timestamp+'.');
+     copies.push({...row,profile:alias,load_kW:kw,load_kWh:null});
+   }
+ }
+ const all=years.every(y=>aliases.has(String(y.profile)));
+ const targets=new Map<string,string>();
+ if(all&&aliases.size===1)targets.set('years.*.profile',aliases.get(ids[0])!);
+ else for(const y of years){
+   const value=aliases.get(String(y.profile));
+   if(value)targets.set('years.'+y.year+'.profile',value);
+ }
+ const changes=(source.changes||[]).filter((ch:D)=>!targets.has(ch.target)&&
+   !(all&&/^years\.(\*|\d+)\.profile$/.test(ch.target)));
+ const scenario={...structuredClone(source),name,enabled:true,load_only_profiles:[...aliases.values()],
+   changes:[...changes,...Array.from(targets,([target,value])=>({target,value}))]};
+ const next={...project,settings:{...project.settings,inputs_reviewed:false},profiles:[...project.profiles,...copies],
+   scenarios:[...project.scenarios,scenario],sources:[...(project.sources||[]),{kind:'Load sensitivity',name,
+   from:source.name,profiles:[...aliases.values()],intervals:loads.size}]};
+ return {next,name,total,intervals:loads.size,years:base.years.filter((y:D)=>aliases.has(String(y.profile))).length};
+}
