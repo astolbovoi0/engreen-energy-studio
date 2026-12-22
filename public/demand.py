@@ -118,7 +118,7 @@ def preview(path):
 
 OPTIONS=('pv_degradation_pct','operation_year','growth_enabled','service_enabled','service_period','service_unit','service_min','service_scope','compare_dispatch','bau_dispatch_order','bau_outage_dispatch_order','post_growth_pct',
          'estimate_energy','dispatch_change_year','later_dispatch_order','later_outage_dispatch_order','diesel_min_start_pct',
-         'service_aggregation','pv_loss_allocation')
+         'service_aggregation','pv_loss_allocation','pv_inverter_kw')
 GROWTH_ROW=2+OPTIONS.index('post_growth_pct')
 DIESEL_START_ROW=2+OPTIONS.index('diesel_min_start_pct')
 
@@ -170,6 +170,7 @@ def write_study(w,p,header):
     check.error='Enter a percentage from 0 to 100.'
     ws.add_data_validation(check)
     check.add(minimum)
+    ws.cell(2+OPTIONS.index('pv_inverter_kw'),3,'Fixed inverter kW AC for new PV only. Leave blank for no additional limit.')
     ws.cell(2+OPTIONS.index('estimate_energy'),3,'TRUE simulates years 1–5 and the final year. Other years are estimated.')
     ws.cell(2+OPTIONS.index('dispatch_change_year'),3,'First year using the later project priorities. Leave blank to keep the initial order throughout.')
     ws.cell(2+OPTIONS.index('later_dispatch_order'),3,'Example: battery,grid,diesel. BAU priorities are independent.')

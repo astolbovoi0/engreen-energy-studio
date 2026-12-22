@@ -2,6 +2,7 @@ import {newBoqDraft,boqSections,type BoqDraft} from './boq-document.ts';
 import {keepReference,optimizedAddition} from './existing-assets.ts';
 import {linkedChanges} from './project-state.ts';
 import {componentSelected} from './system-options.ts';
+import {pvInverterSize} from './boq-guide.ts';
 
 type D=Record<string,any>;
 const object=(value:unknown):value is D=>!!value&&typeof value==='object'&&!Array.isArray(value);
@@ -90,7 +91,7 @@ export function boqSizes(project:D,entry?:D):Record<number,number> {
       if(!finite(pf)||pf<=0||pf>1)continue;
       qty/=pf;
     }
-    if(finite(qty))for(const row of rows)sizes[row]=qty;
+    if(finite(qty))for(const row of rows)sizes[row]=row===23?(pvInverterSize(p,qty)??qty):qty;
   }
   return sizes;
 }

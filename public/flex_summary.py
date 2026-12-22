@@ -402,6 +402,9 @@ def add_summary(wb, entry, points, currency):
         ('Stato della ricerca',h.get('status'),'',h.get('stop_reason')),
         *(_charging_rows(entry,True) if bau else []),
         *_charging_rows(entry,False),
+        *([('Inverter nuovo FV',s['pv_inverter_kw'],'kW AC','Limite fisso applicato solo al nuovo FV.'),
+           ('Clipping inverter · anno 1',x['annual'][0].get('pv_clipping',0),'kWh','Energia tagliata prima del dispatch.')]
+          if s.get('pv_inverter_kw') is not None else []),
     ],2):
         _line(info,i,row)
         info.row_dimensions[i].height = 38

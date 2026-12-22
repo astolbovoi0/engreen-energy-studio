@@ -1,4 +1,4 @@
-import {newInvestmentSizes,type Bound} from './boq-guide.ts';
+import {newInvestmentSizes,pvInverterSize,type Bound} from './boq-guide.ts';
 import {inputCurrency,currencyIssues} from './currency-inputs.ts';
 import {distributionCostIncluded,investmentFields,preliminaryRequired} from './investment.ts';
 import {manualItems,workbookCosts} from './boq-costs.ts';
@@ -65,7 +65,8 @@ export function capexPreview(p:D,bound:Bound='max'){
   const rows:D[]=[...manualItems(p),...generated];
   const lines=rows.map(row=>{
     const size=sizes[row?.component]??null;
-    const quantity=row?.basis==='fixed'&&size!==null&&size>0?amount(row.quantity):size;
+    const inverter=row?.boq_row===23&&row.component==='pv'&&row.basis==='unit';
+    const quantity=inverter?pvInverterSize(p,size):row?.basis==='fixed'&&size!==null&&size>0?amount(row.quantity):size;
     const rate=amount(row?.rate);
     const cost=row?.enabled?multiply(quantity,rate):0;
     if(row?.boq_row!=null&&row.basis!=='percent')sources[row.boq_row]=cost;

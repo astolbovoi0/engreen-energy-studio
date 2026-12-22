@@ -45,6 +45,7 @@ const channels:Channel[]=[
  ['pv','PV production','Solar','kW','pv'],
  ['pv_to_load','PV → Load','Solar','kW','pv'],
  ['pv_charge','PV → Battery','Battery flows','kW','pv battery'],
+ ['pv_clipping','PV inverter clipping','Solar','kW','pv'],
  ['curtail','Curtailed PV','Solar','kW','pv'],
  ['export','PV → Grid','Solar','kW','pv grid export'],
  ['grid_to_battery','Grid → Battery','Battery flows','kW','grid battery'],

@@ -43,6 +43,8 @@ def boq(p,z,baseline=False):
     if investment.preliminary(p):return investment.calculate(p,z,baseline)
     s=p['settings'];r={int(k):float(v) for k,v in p['boq_rates'].items()}
     q={i:1.0 for i in r};q.update({21:z['pv'],22:z['pv'],23:z['pv'],25:z['battery'],26:s['container_units'],28:z['diesel']/s['diesel_pf'],30:z['power'],34:s['fence_length'],50:s['mv_poles'],51:s['poles'],52:s['mv_line'],53:s['main_line'],54:s['branch_line'],55:s['stepup'],56:s['stepdown'],57:s['mv_poles'],58:s['poles'],59:s['mv_line']+s['main_line']+s['branch_line'],64:s['connections'],65:s['connections'],67:s['connections'],68:s['main_line']/s['streetlight_spacing'],69:s['shs'],75:z['pv']*s['pv_spares']/100,76:excel_round(s['connections']*s['meter_spares']/100),86:1+excel_round(z['pv']/s['shipping_capacity'])})
+    if not baseline and z['pv']>0 and s.get('pv_inverter_kw') is not None:
+        q[23]=s['pv_inverter_kw']
     if 'configuration' in p:q[24]=int(z['battery']>0)
     r[75]=r[21];r[76]=r[65]
     total={i:q[i]*r[i] for i in r}
@@ -158,6 +160,10 @@ def validate(p):
     for k,v in {**DIESEL_DEFAULTS,**SERVICE_DEFAULTS,**existing_assets.DEFAULTS}.items():p['settings'].setdefault(k,v)
     system_config.apply(p)
     s=p['settings']
+    if not system_config.selected(p,'pv') or s.get('pv_inverter_kw') in (None,''):
+        s.pop('pv_inverter_kw',None)
+    else:
+        s['pv_inverter_kw']=numeric(s['pv_inverter_kw'],'PV inverter power (kW AC)',1e-9)
     if system_config.selected(p,'battery'):charging_policy(s)
     if s.get('power_mode','C-rate')!='C-rate':
         raise ValueError('Project BESS power must follow capacity × C-rate. Review the project C-rate before running an older independent-power design.')
@@ -465,6 +471,8 @@ def operate(p,z,grouped,calendars,detail=False,progress=None,*,dispatch_year=Non
     priority_hours=s['service_enabled'] and s['service_scope']=='Priority'
     initial=battery_state(s,z,p.get('_baseline',False));soc=initial['initial_soc_kWh'];floor=z['battery']*(1-s['dod']);loss=s['distribution_loss']
     reserve=min(z['battery'],initial['reserve_target_soc_kWh'])
+    # Retained modules keep their own inverter. Clip only new PV, before dispatch.
+    inverter=None if p.get('_baseline') else s.get('pv_inverter_kw')
     policy=charging_settings(s,p.get('_baseline',False))
     sources,grid_limit,fraction,windows=charging_policy(policy) if z['battery'] else ([],0,None,None)
     pv_enabled=truth(policy.get('pv_charge_enabled',True))
@@ -517,6 +525,7 @@ def operate(p,z,grouped,calendars,detail=False,progress=None,*,dispatch_year=Non
         clock=service_levels.ServiceClock(s,y['year'],rows) if s['service_enabled'] else None
         service_hours=demand_hours=0.
         tot={k:0. for k in ['load','served','unserved','priority','priority_unserved','pv','grid','diesel','diesel_to_load','diesel_to_battery','pv_charge','export','curtail','charge','discharge','grid_cost','export_revenue','blackout_h','distribution_losses','diesel_startup_h','diesel_running_h','diesel_start_events','startup_priority_unserved','startup_nonpriority_unserved']}
+        if inverter is not None:tot['pv_clipping']=0.
         if grid_limit:tot['grid_to_battery']=0.
         for idx,(r,ok) in enumerate(zip(rows,a)):
             charging_now=ok and grid_limit and (windows is None or int(r['timestamp'][11:13]) in windows)
@@ -526,7 +535,13 @@ def operate(p,z,grouped,calendars,detail=False,progress=None,*,dispatch_year=Non
             priority=r['priority']*load_factor;critical=priority*(1+loss)
             baseline=p.get('_baseline',False);existing=resolved['retained']['pv']
             live=ok or s['existing_pv_blackout_bau' if baseline else 'existing_pv_blackout_project']
-            pv=(resolved['new']['pv']+(existing if live else 0.))*r['factor']*pv_factor
+            if inverter is None:
+                pv=(resolved['new']['pv']+(existing if live else 0.))*r['factor']*pv_factor
+            else:
+                available=resolved['new']['pv']*r['factor']*pv_factor
+                clipped=max(0.,available-inverter)
+                pv=min(available,inverter)+(existing*r['factor']*pv_factor if live else 0.)
+                tot['pv_clipping']+=clipped*dt
             command=False;startup_h=running_h=islanded_h=0.
             if ok:
                 timer=0.;phases=[(dt,'grid')]
@@ -616,6 +631,7 @@ def operate(p,z,grouped,calendars,detail=False,progress=None,*,dispatch_year=Non
             tot['diesel_startup_h']+=startup_h;tot['diesel_running_h']+=running_h;tot['diesel_start_events']+=int(command)
             tot['startup_priority_unserved']+=startup_critical;tot['startup_nonpriority_unserved']+=startup_noncritical
             if capture:dispatch.append(dict(year=y['year'],profile=y['profile'],source_row=r.get('_row',idx+7),timestamp=r['timestamp'],raw_load=r['load_kW'],load=endload,bus_load=load,pv=pv,pv_to_load=f['pv_to_load'],charge=charge,discharge=f['discharge'],grid=f['grid'],diesel=diesel,export=f['export'],curtail=f['curtail'],unserved=f['unserved'],served=served,priority=priority,priority_unserved=f['priority_unserved'],soc_start=start,soc_end=soc,grid_available=ok,outage_step=outage,diesel_ready=int(ready),diesel_start_command=int(command),diesel_startup_h=startup_h,diesel_running_h=running_h,diesel_islanded_h=islanded_h,diesel_delay_remaining_h=timer,diesel_to_load=f['diesel_to_load'],diesel_to_battery=f['diesel_to_battery'],pv_charge=f['pv_charge'],startup_priority_unserved_kWh=startup_critical,startup_nonpriority_unserved_kWh=startup_noncritical,startup_battery_discharge_kWh=startup_battery,grid_price=buy,export_price=sell,**({} if custom_demand else dict(hh=endload*y['hh_share']/100,business=endload*y['business_share']/100,anchor=endload*y['anchor_share']/100))))
+            if capture and inverter is not None:dispatch[-1]['pv_clipping']=clipped
             if capture and grid_limit:
                 dispatch[-1].update(grid_to_battery=f['grid_to_battery'],grid_to_load=max(0,f['grid']-f['grid_to_battery']))
         factor=8760/(len(rows)*dt) if s['period_mode']=='Annualize sample' else 1.
@@ -893,6 +909,7 @@ def scenario_project(base,case):
         if target in seen:raise ValueError(f'{case["name"]}: duplicate change {target}.')
         seen.add(target)
         if target=='settings.pareto_objectives':p['settings']['pareto_objectives']=copy.deepcopy(value)
+        elif target=='settings.pv_inverter_kw':p['settings']['pv_inverter_kw']=value
         elif target in ('settings.dispatch_change_year','settings.later_dispatch_order','settings.later_outage_dispatch_order'):
             p['settings'][parts[1]]=value
         elif len(parts)==2 and parts[0]=='settings' and (parts[1] in OPERATING_DEFAULTS or parts[1] in service_levels.DEFAULTS):

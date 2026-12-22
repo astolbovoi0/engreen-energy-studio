@@ -82,6 +82,10 @@ Il profilo giornaliero si ripete a mezzanotte mantenendo le scorte di energia e 
 
 ## Potenza della BESS e C-rate
 
+In **Component sizes** puoi fissare la potenza AC complessiva degli inverter del nuovo FV nel campo facoltativo **Fixed PV inverter power**. Se lo lasci vuoto, resta il calcolo precedente. Se inserisci 100 kW AC, l’ottimizzatore può scegliere anche 130 kWp di pannelli. A ogni intervallo il modello applica il limite alla produzione del nuovo FV dopo il degrado e prima del dispatch. Il FV esistente conserva il proprio inverter. BAU e PCS della batteria restano indipendenti.
+
+In **Energy** trovi il rapporto DC/AC e l’energia persa per clipping nel primo anno. Nel grafico del dispatch puoi selezionare **PV inverter clipping**. La voce 23 della BoQ usa i kW AC fissati quando acquisti nuovo FV. Moduli e strutture seguono i kWp. Se usi un unico costo installato per kWp, quel prezzo comprende già l’inverter.
+
 La potenza della BESS segue sempre la capacità energetica moltiplicata per il C-rate. In **Component sizes** inserisci il C-rate e la capacità, oppure i limiti di capacità da ottimizzare. Il C-rate resta fisso durante ciascun calcolo. Con 200 kWh e 0,5 C la potenza è 100 kW.
 
 La potenza del PCS viene mostrata come valore calcolato. I risultati, le modifiche manuali alle taglie, i costi per kW e le formule Excel seguono la stessa relazione. I vincoli di potenza e di riserva continuano a valere e possono richiedere più kWh al C-rate scelto.

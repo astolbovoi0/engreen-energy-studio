@@ -144,7 +144,7 @@ def check_selected_prices(p,new_sizes):
         if new_sizes[key]>0 and key not in priced:
             raise ValueError(f'Selected design requires a {label} unit price in the linked BoQ. Enable the item in CAPEX breakdown.')
 
-def _additional_costs(lines,items):
+def _additional_costs(lines,items,pv_inverter_kw=None):
     """Prices use new installed quantities. Manual percentages share the
     pre-percentage subtotal. Linked fees use their own workbook formulas.
     """
@@ -160,6 +160,9 @@ def _additional_costs(lines,items):
         qty=quantities[key]
         if line['basis']=='fixed' and qty>0:
             qty=amount(line['quantity'],'CAPEX quantity')
+        elif qty>0 and key=='pv' and line.get('boq_row')==23 and line['basis']=='unit' and pv_inverter_kw:
+            # Only the inverter line is priced per kW AC. Modules and mounting stay per kWp.
+            qty=amount(pv_inverter_kw,'PV inverter rating')
         row={**line,'quantity':qty,'rate':rate}
         if line['basis']!='percent':
             row['cost']=qty*rate
@@ -194,7 +197,8 @@ def calculate(p,sizes,baseline=False):
     other=items[-1]['cost'];base_gross=sum(assets.values())+other
     # Retained equipment uses the original BAU cost basis for lifecycle costs.
     lines=applicable_lines(p,baseline)
-    computed=_additional_costs(lines,items) if lines else []
+    inverter=None if baseline else s.get('pv_inverter_kw')
+    computed=_additional_costs(lines,items,inverter) if lines else []
     budget_assets=assets.copy()
     budget_other=other
     for row in computed:
