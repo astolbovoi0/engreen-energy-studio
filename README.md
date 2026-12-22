@@ -53,7 +53,7 @@ Se la griglia contiene più taglie del limite di simulazioni, il controllo degli
 - In **Financial KPIs**, subito prima di **Review & run**, scegli gli indicatori del report. **Essentials** propone CAPEX, VAN e TIR economici, payback attualizzato, LCOE di FV e BESS ed EBITDA quando applicabili. **Cash returns** privilegia i flussi monetari. Puoi usare **Select all**, **Clear selection** o spuntare le singole voci. Gli indicatori che richiedono il BAU compaiono solo per i casi confrontabili.
 - Dopo il calcolo usa **Edit KPIs** per aggiornare i riepiloghi senza ripetere l’ottimizzazione. La scelta vale per la dashboard, il Business Plan, il PDF e il primo foglio **Financial KPIs** degli Excel finanziari, combinati e dettagliati. Una selezione vuota omette il foglio. Restano consultabili i flussi di cassa, le tabelle di confronto e i controlli. La scelta resta nel JSON del progetto, nel JSON dei risultati e nel file Excel dettagliato.
 - In **Executive Summary** seleziona l’anno da mostrare per flussi energetici e impatti operativi. VAN e TIR coprono la vita del progetto. Ricavi, OPEX, EBITDA e risparmi operativi si riferiscono all’anno scelto. Il confronto con il BAU e le emissioni dipendono dalle opzioni abilitate. Usa **Print / Save PDF** e scegli il PDF nella finestra di stampa del browser.
-- Nello spazio scenari, il sito salva una versione locale prima di modificare, aggiungere o rimuovere uno scenario e prima di cambiare modalità di studio. Puoi riaprirla da **Open saved project**. Le modifiche consecutive allo stesso scenario condividono il salvataggio iniziale. Dopo modifiche agli input, ricalcola prima di esportare i risultati. I nomi dei file includono progetto, data e ora, oltre allo scenario quando applicabile.
+- Usa **Save as…** per conservare gli scenari e gli input di riferimento nello stesso progetto. Se vuoi tenere anche il caso base con i risultati originali, salvalo prima di avviare lo studio degli scenari. Dopo modifiche agli input, ricalcola prima di esportare i risultati. I nomi dei file includono progetto, data e ora, oltre allo scenario quando applicabile.
 
 ## Pathway: un anno ripetuto oppure cinque anni di crescita
 
@@ -210,9 +210,9 @@ Nel foglio acquisti le quantità servono al preventivo. Dopo la copia, la simula
 
 ## Salvataggi ed esportazioni
 
-**I progetti sono conservati nel browser utilizzato.** La bozza automatica e le versioni create con **Save a version** compaiono in **Open saved project**. Ogni nuovo accesso parte dalla home; il progetto viene riaperto quando lo scegli.
+**Il salvataggio è manuale.** Scegli **Save as…**, inserisci il nome e conferma con **Save**. Ogni conferma crea una copia nel browser, anche se usi un nome già presente. Aprire, modificare, simulare o chiudere un progetto non crea versioni. Per conservare modifiche successive ripeti **Save as…**. Le versioni e le vecchie bozze restano accessibili in **Open saved project**.
 
-In **Open saved project** usa **Delete** accanto a una versione oppure **Select multiple** per eliminarne più di una. Verifica nomi e date prima di confermare. **Undo** ripristina l’ultima selezione eliminata finché resti nell’elenco e non esegui un’altra eliminazione. Per rimuovere la bozza attiva torna prima alla **Home**. Le altre versioni e i file scaricati restano disponibili.
+In **Open saved project** usa **Delete** accanto a una versione oppure **Select multiple** per eliminarne più di una. Verifica nomi e date prima di confermare. **Undo** ripristina l’ultima selezione eliminata finché resti nell’elenco e non esegui un’altra eliminazione. Per rimuovere una vecchia bozza torna prima alla **Home**. Le altre versioni e i file scaricati restano disponibili.
 
 Per conservare una copia trasferibile o continuare su un altro dispositivo, usa **Download project** e importa successivamente il file JSON. Il repository GitHub contiene il sorgente dell'applicazione; i progetti, i profili caricati e i risultati del browser non vi vengono sincronizzati automaticamente.
 

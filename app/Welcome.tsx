@@ -42,6 +42,6 @@ export default function Welcome({busy, onNew, onOpen, onImport}: Props) {
       </div>
     </section>
 
-    <p className="welcome-storage">Drafts and saved versions are kept in this browser. A saved project reopens only when you choose it.</p>
+    <p className="welcome-storage">Use Save as to keep a project in this browser. Nothing is saved automatically.</p>
   </section>;
 }

@@ -22,7 +22,6 @@ import DependencyReview from './DependencyReview';
 import ReportMenu from './ReportMenu';
 import {compactRun,dispatchArchive,filenames,workbookBytes,type ReportKind} from './report-download';
 import {exportName,runScope} from './export-name';
-import {scenarioCheckpoint} from './scenario-history';
 import DispatchSetup,{ChargingSetup,OperatingAlerts} from './DispatchSetup';
 import {applyAlternative,needsDetailedYears} from './dispatch-policy';
 
@@ -214,12 +213,10 @@ export default function Home() {
     const currentUI={tab,scenario,inputPage,yearGroup,profileEditorOpen,tablePage,offset,windowSize,chartTitle,series,newProfile,templateDate,templateCount,pasteText};
     const revision = useRef(0),requestGeneration=useRef(0);
     const savedRequest=useRef(0),projectReturnTrail=useRef<string[]>([]);
-    const editSession=useRef<{row?:D}>({});
-    const [unsavedVersions,UnsavedVersions]=useState<D[]>([]);
-    useEffect(()=>{editSession.current={};},[tab,result]);
+    const saveDialog=useRef<HTMLDialogElement>(null),saving=useRef(false);
+    const [saveName,SaveName]=useState('');
     const [boqOpen,setBoqOpen]=useState(false);
     const projectTemplate=useRef<D|undefined>(undefined);
-    const saveGeneration=useRef(0),draftQueue=useRef<Promise<void>>(Promise.resolve());
     const latestProject=useRef<D|undefined>(undefined), latestResult=useRef<D|undefined>(undefined), pendingSave=useRef(false),resizeGeneration=useRef(0);
     latestProject.current=p;latestResult.current=result;
     const freshnessReader=useRef(createFreshnessReader());
@@ -241,8 +238,6 @@ export default function Home() {
         Promise.all([fetch('/defaults.json').then(r=>{if(!r.ok)throw new Error('Project template unavailable.');return r.json() as Promise<D>;}),fetch('/schema.json').then(r=>{if(!r.ok)throw new Error('Input definitions unavailable.');return r.json() as Promise<D>;})]).then(([defaults,schema])=>{
             if(!mounted)return;
             projectTemplate.current=defaults;Spec(schema);if(!projectActive)P(freshProject(defaults));Ready(true);
-            // A placeholder is not an open project. Leave the stored draft untouched
-            // until the user chooses New project, a saved version or an import.
         }).catch(e=>{if(mounted)Err('Engreen could not finish loading. Reload to try again. '+String(e));});
         return()=>{
             mounted=false;
@@ -251,32 +246,19 @@ export default function Home() {
             if(timer.current)clearTimeout(timer.current);
         };
     },[]);
-    useEffect(()=>{
-        if(!ready||!p||!projectActive)return;
-        pendingSave.current=true;SaveState('Saving draft…');
-        const generation=++saveGeneration.current;
-        const timeout=setTimeout(()=>{draftQueue.current=draftQueue.current.catch(()=>{}).then(async()=>{
-            if(generation!==saveGeneration.current)return;
-            try{
-                await library('save',{...makeSnapshot(p,result,selected,currentUI),id:'__draft__',date:new Date().toISOString()});
-                if(generation===saveGeneration.current){pendingSave.current=false;SaveState('Saved '+new Date().toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'}));}
-            }catch{
-                if(generation!==saveGeneration.current)return;
-                try{await library('save',{...makeSnapshot(p,undefined,undefined,currentUI),id:'__draft__',date:new Date().toISOString()});if(generation===saveGeneration.current){pendingSave.current=false;SaveState('Inputs saved · download the run to keep large results');}}
-                catch{if(generation===saveGeneration.current)SaveState('Draft could not be saved · download your project');}
-            }
-        });},450);
-        return()=>clearTimeout(timeout);
-    // A view change is not a model edit: do not rewrite tens of thousands of
-    // intervals when navigating, paging or choosing a chart. Explicit save and
-    // Home still capture the current view together with the latest inputs.
-    },[ready,projectActive,p,result,selected]);
+    function markUnsaved(){
+        pendingSave.current=true;
+        SaveState('Unsaved changes');
+    }
+    function mayDiscard(){
+        return !pendingSave.current||window.confirm('Discard unsaved changes? Choose Cancel to go back and use Save as.');
+    }
     useEffect(()=>{
         if(!ready||tab!=='My projects')return;
         refreshSavedProjects();
         return()=>{savedRequest.current++;};
     },[ready,tab]);
-    useEffect(()=>{const leave=(event:BeforeUnloadEvent)=>{if(pendingSave.current||unsavedVersions.length){event.preventDefault();event.returnValue='';}};window.addEventListener('beforeunload',leave);return()=>window.removeEventListener('beforeunload',leave);},[unsavedVersions]);
+    useEffect(()=>{const leave=(event:BeforeUnloadEvent)=>{if(pendingSave.current){event.preventDefault();event.returnValue='';}};window.addEventListener('beforeunload',leave);return()=>window.removeEventListener('beforeunload',leave);},[]);
     useEffect(()=>{if(result)Dirty(!freshness.fresh);},[result,freshness]);
     function engine(type: string, payload: D, file?: ArrayBuffer) { return new Promise<any>((resolve, reject) => { if (!worker.current) {
         worker.current = new Worker('/compute-worker.js?v=20261217-43-system-autonomy', { type: 'module' });
@@ -294,24 +276,7 @@ export default function Home() {
     } const id = ++seq.current; tasks.current[id] = { resolve, reject }; worker.current.postMessage({ id, type, payload, file }); }); }
     function change(next: D) {
         const previous=latestProject.current;
-        const version=previous&&scenarioCheckpoint(editSession.current,previous,next);
-        if(previous&&version){
-            // Capture the immutable pre-edit values and queue the checkpoint
-            // ahead of the next draft. A fast second edit cannot replace it.
-            const run=result&&!dirty&&!pendingSize?result:undefined;
-            draftQueue.current=draftQueue.current.catch(()=>{}).then(async()=>{
-                if(run){
-                    try{
-                        await library('save',{...makeSnapshot(previous,run,selected,currentUI),...version});
-                        return;
-                    }catch{/* A large dispatch can exceed browser storage. Save inputs only. */}
-                }
-                const inputs={...makeSnapshot(previous,undefined,selected,currentUI),...version,label:version.label+' · inputs'};
-                try{await library('save',inputs);}
-                catch{UnsavedVersions(list=>[...list,inputs]);}
-            });
-        }
-        revision.current++;pendingSave.current=true;ProjectActive(true);Validated(false);Problems([]);
+        revision.current++;markUnsaved();ProjectActive(true);Validated(false);Problems([]);
         const tracked=previous?trackLinkedInputs(previous,next):next;
         const updated={...tracked,settings:{...tracked.settings,inputs_reviewed:false}};
         latestProject.current=updated;P(updated);Dirty(true);Confirmed(false);
@@ -337,7 +302,7 @@ export default function Home() {
             next.settings.fx_source = 'Same currency';
         }
     } if (k === 'inputs_reviewed') {
-        P({ ...p!, settings: { ...p!.settings, inputs_reviewed: v } });
+        markUnsaved();P({ ...p!, settings: { ...p!.settings, inputs_reviewed: v } });
         return;
     } change(next); }
     function objectiveChange(patch:D){
@@ -393,7 +358,7 @@ export default function Home() {
         // Display preferences are separate from physical inputs and run validity.
         if(busy||pendingSize||!latestProject.current)return;
         const next={...latestProject.current,financial_kpis:keys};
-        pendingSave.current=true;
+        markUnsaved();
         latestProject.current=next;
         P(next);
     }
@@ -407,7 +372,7 @@ export default function Home() {
             change({...latestProject.current,boq_document:value});
             return;
         }
-        revision.current++;pendingSave.current=true;
+        revision.current++;markUnsaved();
         const patch=typeof value==='boolean'?{boq_requested:value}:{boq_document:value};
         const next={...latestProject.current!,...patch};
         latestProject.current=next;P(next);
@@ -443,7 +408,6 @@ export default function Home() {
     async function refreshSavedProjects(){
         const generation=++savedRequest.current;SavedStatus('loading');SavedError('');
         try{
-            await draftQueue.current.catch(()=>{});
             const items=await library('list');
             if(generation!==savedRequest.current)return;
             Saved(items.sort((a:D,b:D)=>(Date.parse(b.date)||0)-(Date.parse(a.date)||0)));SavedStatus('ready');
@@ -514,7 +478,7 @@ export default function Home() {
             const computed=await engine('run',{dispatch_limit:100000,project:prepareInputs(requested)});
             recordRunTiming(requested,computed,performance.now()-calculationStarted);
             const out=bindRunResult(computed,requested);
-            Result(out);Selected(selectedFromResult(out));PendingSize(false);Confirmed(false);Scenario(0);Offset(0);TablePage(0);
+            markUnsaved();Result(out);Selected(selectedFromResult(out));PendingSize(false);Confirmed(false);Scenario(0);Offset(0);TablePage(0);
             const changed=before!==revision.current;
             Dirty(changed);Tab(out.results.some((entry:D)=>entry.search?.pareto)?'Dashboard':isAnalysis(requested)||out.results.some((entry:D)=>entry.budget_variant==='without')?'Compare':'Dashboard');
             Notice(changed?'The calculation finished for the previous inputs. Your edits are retained; calculate again to update the results.':'Calculation complete. Review the sizes and results, then use the selected solution as your base case.');
@@ -546,7 +510,7 @@ export default function Home() {
             return [name,{...sizes,power:blank(sizes.battery)||blank(rate)?null:Number(sizes.battery)*Number(rate)}];
         }));
         const baseResult=result!,requested=structuredClone(p!),before=revision.current;
-        Selected(next);PendingSize(true);Confirmed(false);
+        markUnsaved();Selected(next);PendingSize(true);Confirmed(false);
         const generation=++resizeGeneration.current;
         if(timer.current)clearTimeout(timer.current);
         if(Object.values(next).some((sizes:any)=>Object.values(sizes).some(value=>value===null||value===''||!Number.isFinite(Number(value))||Number(value)<0))){PendingSize(false);Notice('Complete all selected capacities with non-negative numbers to recalculate. Previous results are retained.');return;}
@@ -563,7 +527,7 @@ export default function Home() {
                         entry.search={...previous.search,...entry.search,pareto:{...frontier,selected_id:point?.id??null}};
                     }
                 });
-                Result(bindRunResult(out,requested,next));Dirty(before!==revision.current);
+                markUnsaved();Result(bindRunResult(out,requested,next));Dirty(before!==revision.current);
                 Notice(before===revision.current?'Selected sizes recalculated. Energy and financial results now use these sizes.':'Inputs changed during the calculation. These results still belong to the previous inputs.');
             }finally{if(generation===resizeGeneration.current)PendingSize(false);}
         });},650);
@@ -608,22 +572,15 @@ export default function Home() {
         if(safe(view.templateCount)>0)TemplateCount(view.templateCount);
         if(typeof view.pasteText==='string')PasteText(view.pasteText);
     }
-    function openSnapshot(raw:D){
+    function openSnapshot(raw:D,saved=false){
         const restored=restoreSnapshot(raw),project=preserveImportedWorkspace(withConfiguration(restored.project));
-        resizeGeneration.current++;saveGeneration.current++;savedRequest.current++;if(timer.current)clearTimeout(timer.current);requestGeneration.current++;
+        resizeGeneration.current++;savedRequest.current++;if(timer.current)clearTimeout(timer.current);requestGeneration.current++;
         projectReturnTrail.current=[];ProjectActive(true);Err('');
         revision.current++;latestProject.current=project;P(project);Result(restored.result);Selected(restored.selected||{});Dirty(!!restored.result&&!restored.fresh);
         Validated(false);Problems([]);PendingSize(false);Confirmed(false);restoreViewState(restored.ui,project,restored.result);
-        Notice((restored.upgraded?'Project opened with updated input definitions. Review the update notice. ':'Project opened. ')+(restored.result&&!restored.fresh?'Previous results are retained and marked for recalculation.':'Your saved inputs and selected sizes are available.'));
-    }
-    async function preserveWorkingProject(targetId?:string){
-        // A dormant draft can belong to a real project even though the welcome
-        // screen currently holds only a blank template in memory.
-        await draftQueue.current.catch(()=>{});
-        const previous=projectActive?makeSnapshot(p!,result,selected,currentUI):targetId==='__draft__'?undefined:await library('get',{id:'__draft__'});
-        if(!previous?.project)return false;
-        await library('save',{...previous,id:crypto.randomUUID(),date:new Date().toISOString()});
-        return true;
+        if(saved){pendingSave.current=false;SaveState('Saved in this browser');}
+        else markUnsaved();
+        Notice((restored.upgraded?'Project opened with updated input definitions. Review the update notice. ':'Project opened. ')+(restored.result&&!restored.fresh?'Previous results are retained and marked for recalculation.':'Your inputs and selected sizes are available.'));
     }
     async function openSavedProject(item:D){await task(async()=>{
         const before=revision.current,generation=++requestGeneration.current,purpose=importPurpose;
@@ -631,28 +588,22 @@ export default function Home() {
         if(before!==revision.current||generation!==requestGeneration.current)throw new Error('Opening was cancelled or the project changed. Your current inputs are preserved.');
         if(!raw?.project)throw new Error('This saved project is no longer available. Refresh the list and choose a project again.');
         const restored=restoreSnapshot(raw);
-        await preserveWorkingProject(item.id);
-        if(!projectActive&&item.id==='__draft__'&&restored.upgraded)await library('save',{...raw,id:crypto.randomUUID(),label:'Before update · '+(raw.project.settings.name||'Unnamed project'),date:new Date().toISOString()});
-        if(before!==revision.current||generation!==requestGeneration.current)throw new Error('The project changed while its previous version was being saved. Your edits are preserved; try again.');
+        if(!mayDiscard())return;
         if(purpose==='reference'){await startAnalysis(withConfiguration(restored.project),'Saved project');return;}
-        openSnapshot(raw);
+        openSnapshot(raw,true);
     });}
     async function applyImportedProject(next:D){await task(async()=>{
-        const before=revision.current,generation=++requestGeneration.current,purpose=importPurpose;
+        const purpose=importPurpose;
         const project=preserveImportedWorkspace(withConfiguration(next));
-        await preserveWorkingProject();
-        if(before!==revision.current||generation!==requestGeneration.current)throw new Error('The project changed during import. Your edits are preserved; apply the import again.');
+        if(!mayDiscard())return;
         if(purpose==='reference'){await startAnalysis(project,'Imported project');return;}
         openSnapshot({project});
         Notice('Imported inputs applied. Review the project before calculating.');
     });}
     async function closeProject(){await task(async()=>{
-        const before=revision.current,generation=++requestGeneration.current,snapshot=makeSnapshot(p!,result,selected,currentUI);
-        saveGeneration.current++;resizeGeneration.current++;if(timer.current)clearTimeout(timer.current);PendingSize(false);
-        await draftQueue.current.catch(()=>{});
-        if(before!==revision.current||generation!==requestGeneration.current)throw new Error('The project changed while it was being saved. Your edits are preserved; return home again.');
-        await library('save',{...snapshot,id:'__draft__',date:new Date().toISOString()});
-        if(before!==revision.current||generation!==requestGeneration.current)throw new Error('The project changed while it was being saved. Your edits are preserved; return home again.');
+        if(!mayDiscard())return;
+        requestGeneration.current++;resizeGeneration.current++;if(timer.current)clearTimeout(timer.current);PendingSize(false);
+        SaveState('');
         pendingSave.current=false;projectReturnTrail.current=[];
         ProjectActive(false);if(projectTemplate.current)P(freshProject(projectTemplate.current));Result(undefined);Selected({});Dirty(false);Tab('Overview');Problems([]);Err('');Notice('');
         window.scrollTo({top:0,behavior:'smooth'});
@@ -661,11 +612,37 @@ export default function Home() {
         const before=revision.current,generation=++requestGeneration.current;
         const response=await fetch('/defaults.json');if(!response.ok)throw new Error('The new-project template could not be loaded.');const defaults=await response.json() as D;
         if(before!==revision.current||generation!==requestGeneration.current)throw new Error('The project changed while a new study was being prepared. Your edits are preserved; try again.');
-        const preserved=await preserveWorkingProject();
-        if(before!==revision.current||generation!==requestGeneration.current)throw new Error('The project changed while its previous version was being saved. Your edits are preserved; try again.');
-        openSnapshot({project:freshProject(defaults)});Tab('Project guide');Notice('New project ready.'+(preserved?' Your previous work is available in Open saved project.':''));
+        if(!mayDiscard())return;
+        openSnapshot({project:freshProject(defaults)});Tab('Project guide');Notice('New project ready.');
     });}
-    async function saveSnapshot(){if(!projectActive)return;await task(async()=>{await library('save',{...makeSnapshot(p!,result,selected,currentUI),id:crypto.randomUUID(),date:new Date().toISOString()});editSession.current={};if(tab==='My projects')await refreshSavedProjects();Notice('Saved a named version of this study. Your working draft continues to save automatically.');});}
+    function saveSnapshot(){
+        if(!projectActive||busy||pendingSize||saving.current)return;
+        SaveName(String(p!.settings.name||''));
+        saveDialog.current?.showModal();
+    }
+    async function confirmSave(){
+        const label=saveName.trim();
+        if(!projectActive||!saveDialog.current?.open||!label||busy||pendingSize||saving.current)return;
+        saving.current=true;
+        saveDialog.current?.close();
+        try{
+            await task(async()=>{
+                const before=revision.current,sizing=resizeGeneration.current,original=p!;
+                const project={...original,settings:{...original.settings,name:label}};
+                try{
+                    await library('save',{...makeSnapshot(project,result,selected,currentUI),id:crypto.randomUUID(),label,date:new Date().toISOString()});
+                }catch{
+                    throw new Error('The project could not be saved in this browser. Download the project or free up space and try again.');
+                }
+                if(before===revision.current&&sizing===resizeGeneration.current&&latestProject.current===original){
+                    latestProject.current=project;P(project);
+                    pendingSave.current=false;SaveState('Saved in this browser');
+                }
+                Notice('Saved “'+label+'” in this browser.');
+                if(tab==='My projects')await refreshSavedProjects();
+            });
+        }finally{saving.current=false;}
+    }
     async function importJSON(file?:File,asReference=false){if(!file)return;await task(async()=>{
         const before=revision.current,generation=++requestGeneration.current;
         const data=JSON.parse(await file.text()),project=data.project||data;
@@ -673,34 +650,29 @@ export default function Home() {
         if(project.version!==2)throw new Error('Choose an Engreen project or run JSON. Use the Excel importer for spreadsheet inputs.');
         const raw=data.results?{project,result:data}:data.project?data:{project:data};
         restoreSnapshot(raw);
-        await preserveWorkingProject();
-        if(before!==revision.current||generation!==requestGeneration.current)throw new Error('The project changed during import. Your edits are preserved; open the file again.');
+        if(!mayDiscard())return;
         if(asReference){await startAnalysis(withConfiguration(project),file.name);return;}
         openSnapshot(raw);
     });}
     async function startAnalysis(reference:D=p!,source='Current base case'){
-        const before=revision.current,generation=requestGeneration.current;
         const canUseResult=result&&resultFreshness(reference,result,selected).fresh;
         const independent=canUseResult?promoteSelectedScenario(result!,result!.results[scenario]?.name||result!.results[0].name,reference.settings.name):structuredClone(reference);delete independent.analysis_workspace;
         if(canUseResult&&reference.boq_document)independent.boq_document=structuredClone(reference.boq_document);
         if(canUseResult)independent.scenarios.push(...structuredClone(reference.scenarios.filter((item:D)=>![true,1,'TRUE','True','Yes'].includes(item.enabled))));
         const missing=allIssues(independent,spec!,formSections);
         if(missing.length){change(independent);Result(undefined);Selected({});Tab('Review');showIssues(missing);Notice('Complete this reference project first. Then open Scenarios & sensitivity to create its working copy.');return;}
-        await library('save',{...makeSnapshot(independent),id:crypto.randomUUID(),date:new Date().toISOString()});
-        if(before!==revision.current||generation!==requestGeneration.current)throw new Error('The project changed or opening was cancelled while its reference was being saved. Your edits are preserved; start the scenario study again.');
         resizeGeneration.current++;if(timer.current)clearTimeout(timer.current);change(beginAnalysis(independent,source,{optimizationSource:reference}));Result(undefined);Selected({});Tab('Scenarios');SensitivityTarget('');
-        Notice('Scenario workspace created from '+(independent.settings.name||'your project')+'. The reference project is kept separately.');
+        Notice('Scenario workspace created from '+(independent.settings.name||'your project')+'. The workspace includes a copy of the reference inputs.');
     }
     async function returnToReference(){await task(async()=>{
-        const before=revision.current;
         const reference=p!.analysis_workspace?.reference_project;if(!reference)return;
-        await library('save',{...makeSnapshot(p!,result,selected,currentUI),id:crypto.randomUUID(),date:new Date().toISOString()});
-        if(before!==revision.current)throw new Error('The study changed while it was being saved. Your edits are preserved; open the reference again.');
-        resizeGeneration.current++;if(timer.current)clearTimeout(timer.current);change(structuredClone(reference));Result(undefined);Selected({});Scenario(0);Tab('Overview');Notice('Returned to the reference project. The scenario study was saved as a separate version.');
+        if(!mayDiscard())return;
+        resizeGeneration.current++;if(timer.current)clearTimeout(timer.current);change(structuredClone(reference));Result(undefined);Selected({});Scenario(0);Tab('Overview');Notice('Returned to the reference project. Use Save as to keep a separate copy.');
     });}
     async function adoptSolution(name:string,warning?:D){await task(async()=>{
         if(!resultFreshness(p!,result!,selected).fresh)throw new Error('Recalculate the current inputs and sizes before choosing a base case.');
-        const previous=makeSnapshot(p!,result,selected,currentUI),next=promoteSelectedScenario(result!,name);
+        if(!mayDiscard())return;
+        const next=promoteSelectedScenario(result!,name);
         if(p!.boq_document)next.boq_document=structuredClone(p!.boq_document);
         if(warning){
             next.settings=applyAlternative(next.settings,warning.key,warning.proposed,warning.start_year||1);
@@ -710,10 +682,8 @@ export default function Home() {
         const calculation=prepareInputs({...next,settings:{...next.settings,inputs_reviewed:true}});
         const out=await engine('run',{dispatch_limit:100000,project:calculation});
         if(before!==revision.current)throw new Error('The study changed while this solution was being prepared. Your edits are preserved; choose it again.');
-        await library('save',{...previous,id:crypto.randomUUID(),date:new Date().toISOString()});
-        if(before!==revision.current)throw new Error('The study changed while its previous version was being saved. Your edits are preserved; choose the solution again.');
         change(next);const bound=bindRunResult(out,next);Result(bound);Selected(selectedFromResult(bound));Dirty(false);PendingSize(false);Confirmed(true);Scenario(0);Offset(0);TablePage(0);Tab('Dashboard');
-        Notice('The selected solution is now the base project. Its sizes are saved in project downloads and the automatic draft. The previous study is available in Open saved project.');
+        Notice('The selected solution is now the base project. Use Save as to keep this base project.');
     });}
 
     function replayPayload(entry:D,year:number){
@@ -874,17 +844,19 @@ export default function Home() {
       <span className="eyebrow">Engreen{showProject?' / '+p.settings.system.toUpperCase():' / ENERGY STUDIO'}</span>
       <h1>{tab==='Overview'&&!projectActive?'Start your energy study':pageNames[tab]||tab}</h1>
       {showProject?<><p>{p.settings.name||'New project'} · {p.settings.life} economic years · {p.profiles.length.toLocaleString('en-GB')} profile intervals</p><span className={'save-state'+(saveState.includes('could not')?' save-error':'')} role="status">{saveState}</span></>:<p>{tab==='My projects'?'Choose the project you want to open.':tab==='Open project'?'Bring an Engreen project or compatible Excel inputs.':'Build, calculate and compare an energy system.'}</p>}
-    </div>{showProject&&<div className="actions"><button disabled={busy} onClick={saveSnapshot}>Save a version</button><button onClick={()=>download(exportName(p,'Project','json'),JSON.stringify(makeSnapshot(p,freshness.fresh&&!pendingSize?result:undefined,selected,currentUI)))}>Download project</button><button className="primary" onClick={()=>navigate('Review')} disabled={busy||pendingSize}>Review & run</button></div>}</header>}
- {showProject&&(p.update_history||[]).filter((update:D)=>update.pending).map((update:D)=><section className="card update-notice" role="status" key={update.id}><h2>{update.title}</h2><p>{update.message}</p><div className="tablewrap"><table><thead><tr><th>Setting or rule</th><th>Before</th><th>After update</th></tr></thead><tbody>{update.changes.map((item:D,i:number)=><tr key={i}><th>{item.label}</th><td>{String(item.before)}</td><td>{String(item.after)}</td></tr>)}</tbody></table></div><p>Your original copy is available in Open saved project when the working draft is updated. Saving happens in this browser; Download project keeps a portable copy of inputs, results and view settings. Reopening starts at Project overview.</p><div className="actions"><button onClick={()=>navigate(update.page||'Supply')}>{update.reviewLabel||'Review operating rules'}</button><button onClick={()=>change(acknowledgeUpdate(p,update.id))}>I have read these changes</button></div></section>)}
- {unsavedVersions.map(item=><div className="warning" role="alert" key={item.id}>
-   <strong>Could not save an automatic version in this browser.</strong> {item.label} · {new Date(item.date).toLocaleString('en-GB')}.
-   Download these previous inputs before closing the page, or free browser storage and retry.
-   <div className="actions">
-     <button onClick={()=>download(exportName(item.project,'Before edit','json',undefined,new Date(item.date)),JSON.stringify(item))}>Download previous inputs</button>
-     <button disabled={busy} onClick={()=>task(async()=>{await library('save',item);UnsavedVersions(items=>items.filter(x=>x.id!==item.id));if(tab==='My projects')await refreshSavedProjects();})}>Retry saving</button>
-     <button onClick={()=>UnsavedVersions(items=>items.filter(x=>x.id!==item.id))}>Dismiss backup</button>
-   </div>
- </div>)}
+    </div>{showProject&&<div className="actions"><button disabled={busy||pendingSize} onClick={saveSnapshot} aria-haspopup="dialog">Save as…</button><button onClick={()=>download(exportName(p,'Project','json'),JSON.stringify(makeSnapshot(p,freshness.fresh&&!pendingSize?result:undefined,selected,currentUI)))}>Download project</button><button className="primary" onClick={()=>navigate('Review')} disabled={busy||pendingSize}>Review & run</button></div>}</header>}
+ {showProject&&(p.update_history||[]).filter((update:D)=>update.pending).map((update:D)=><section className="card update-notice" role="status" key={update.id}><h2>{update.title}</h2><p>{update.message}</p><div className="tablewrap"><table><thead><tr><th>Setting or rule</th><th>Before</th><th>After update</th></tr></thead><tbody>{update.changes.map((item:D,i:number)=><tr key={i}><th>{item.label}</th><td>{String(item.before)}</td><td>{String(item.after)}</td></tr>)}</tbody></table></div><p>The stored version is unchanged. Use Save as to keep the updated project in this browser or Download project for a portable copy.</p><div className="actions"><button onClick={()=>navigate(update.page||'Supply')}>{update.reviewLabel||'Review operating rules'}</button><button onClick={()=>change(acknowledgeUpdate(p,update.id))}>I have read these changes</button></div></section>)}
+ {projectActive&&<dialog ref={saveDialog} className="saved-projects-dialog" aria-labelledby="save-project-title">
+   <form onSubmit={event=>{event.preventDefault();void confirmSave();}}>
+     <h2 id="save-project-title">Save project as</h2>
+     <p>Create one copy in this browser. Existing versions stay unchanged.</p>
+     <label className="field"><span>Project name</span><input autoFocus required autoComplete="off" value={saveName} onChange={event=>SaveName(event.target.value)} onFocus={event=>event.currentTarget.select()}/></label>
+     <div className="saved-projects-buttons">
+       <button type="button" onClick={()=>saveDialog.current?.close()}>Cancel</button>
+       <button type="submit" className="primary" disabled={!saveName.trim()||busy||pendingSize}>Save</button>
+     </div>
+   </form>
+ </dialog>}
  {showProject&&isAnalysis(p)&&<div className="reference-strip"><span>Reference: <b>{p.analysis_workspace.reference_name}</b></span><button disabled={busy} onClick={returnToReference}>Open reference project</button></div>}
 
  {showProject&&pages(p).includes(tab)&&!['Review','Financial KPIs'].includes(tab)&&<InputViewSwitch {...inputView}/>}
@@ -903,7 +875,7 @@ export default function Home() {
  {tab === 'Review' && <section className="card reviewcard"><span className="eyebrow">BEFORE YOU RUN</span><h2>Review your study</h2><p>Check the study scope and assumptions below. Run the input checks before confirming this study.</p><div className="reviewgrid">{[['Study', p.settings.study], ['Energy calculation',estimatesActive(p)?'Simulated years 1–5 and '+p.settings.life+(p.settings.life===7?' · estimated year 6':' · estimated years 6–'+(p.settings.life-1)):'Every year simulated'], ['Included components', keys.filter(k => k !== 'power' && componentSelected(p, k)).map(k => labels[k]).join(', ')], ['System', p.settings.system], ['Objective', p.settings.study==='Simulate'?'Simulate known capacities':p.settings.objective + (['Max NPV','Max IRR'].includes(p.settings.objective)?(p.settings.use_bau?' versus BAU':' · BAU required'):'')], ['Investment budget', isAnalysis(p)?'Set per scenario':budgetLabel(p.scenarios[0],inputCurrency(p,'scenarios.*.total_budget'))], ['Economic horizon', p.settings.life + ' years'], ['Time step', blank(p.settings.step)?'Not set':Number(p.settings.step)*60+' min'], ['Demand', p.profiles.length + ' profile intervals'], ['Profile treatment', p.settings.period_mode], ['State between years', operatingValue(p.settings,'annual_state_mode')], ['Blackout calendar', p.settings.system==='Off-grid'?'Off-grid · no grid supply':p.settings.grid_mode==='Profile'?'Supplied calendar, shared by BAU and candidates':p.settings.grid_mode==='Random'?'Generated once per scenario and year, shared by BAU and candidates':'No blackouts'], ['Scenarios', p.scenarios.filter((c: D) => c.enabled).length]].map(([k, v]) => <div key={String(k)}><span>{k}</span><b>{v}</b></div>)}</div><div className="actions"><button onClick={openBudget}>Review investment budget</button></div><KpiReview project={p} onEdit={openKpis} disabled={!!(busy||pendingSize)}/><ReviewInputs project={p} onOpen={navigate}/><h3>Defaults you explicitly accepted</h3>{!(p.accepted_defaults || []).length ? <p>None. No suggested technical default has been accepted.</p> : <ul>{p.accepted_defaults.map((d: D) => <li key={d.path}>{approvedDefaults[d.path]?.name || d.path.split('.')[1]}: {approvedDefaults[d.path]?.label || String(d.value)}{p.settings[d.path.split('.')[1]] !== d.value ? ' · subsequently edited' : ''}</li>)}</ul>}<p>Other visible operating settings must also be reviewed. Prices, capacities, budgets, demand and location are never inferred. A complete annual profile is reused according to Annual assumptions; Annualize sample scales annual totals explicitly.</p><RunEstimate project={p}/><div className="actions"><button className="primary" disabled={busy} onClick={validateReview}>Check all inputs</button><span className={validated ? 'success' : ''}>{validated ? 'Input checks passed' : 'Final check required'}</span></div><label className="toggle"><input type="checkbox" checked={p.settings.inputs_reviewed} disabled={!validated} onChange={e => setting('inputs_reviewed', e.target.checked)}/>I have reviewed all inputs, operating rules and costs.</label><button className="primary runfinal" onClick={run} disabled={busy || !validated || !p.settings.inputs_reviewed}>{p.settings.study === 'Optimize' ? 'Optimize sizes' : 'Simulate my sizes'}</button><p>After the run you can change any selected capacity and resimulate the energy and financial results.</p></section>}
  {tab==='Overview'&&!projectActive&&<Welcome busy={busy} onNew={newProject} onOpen={()=>openSavedProjects()} onImport={()=>openProjectFile()}/>}
  {tab==='Overview'&&projectActive&&<><section className="card overviewintro"><span className="eyebrow">{isAnalysis(p)?'EXPLORE YOUR REFERENCE PROJECT':'BUILD YOUR BASE CASE'}</span><h2>{isAnalysis(p)?'Change assumptions. Compare the outcomes.':'Your energy study, from demand to results.'}</h2><p>{isAnalysis(p)?'Create explicit variations of the reference project, then compare energy, investment and economics.':'Configure and calculate your project here. Start with known capacities or find suitable sizes, then review Energy, Business Plan and BoQ together.'}</p><div className="actions"><button className="primary" onClick={()=>navigate(isAnalysis(p)?'Scenarios':'Project')}>{isAnalysis(p)?'Set up scenarios':'Continue base project'}</button><button onClick={()=>openSavedProjects()}>Open a saved project</button><button disabled={busy} onClick={newProject}>Start a new project</button>{!isAnalysis(p)&&<button onClick={()=>navigate('Scenarios')}>Explore scenarios after the base case</button>}</div><div className="overviewstatus"><span><b>{p.profiles.length.toLocaleString('en-GB')}</b> profile intervals</span><span><b>{p.settings.life}</b> economic years</span><span><b>{p.settings.study==='Simulate'?'Known sizes':'Optimization'}</b></span><span><b>{result?(dirty?'Recalculation needed':'Results available'):'No run yet'}</b></span></div><div className="overview-budget"><div><b>Investment budget</b><span>{isAnalysis(p)?'Set separately for each scenario':budgetLabel(p.scenarios[0],inputCurrency(p,'scenarios.*.total_budget'))}</span></div><button onClick={openBudget}>{isAnalysis(p)?'Review scenario budgets':'Set or review budget'}</button></div>{result&&<div className="actions"><button className="primary" onClick={()=>navigate('Dashboard')}>Open results overview</button></div>}</section>{!isAnalysis(p)&&<SystemOverview project={p} onOpen={(page,path)=>{navigate(page);if(path)FocusPath(path);}}/>}<div className="categorycards">{visibleNavigation.map(group=><section className="card" key={group.title}><h2>{group.title}</h2><p>{group.description}</p><div className="categorylinks">{group.items.map(name=><button key={name} onClick={()=>navigate(name)}>{pageNames[name]||name}</button>)}</div></section>)}</div></>}
- {tab==='Shared inputs'&&isAnalysis(p)&&<section className="card"><h2>Shared inputs & profiles</h2><p>Add the time-series data or supporting values needed by your scenarios here. The original reference project remains stored separately. Changes made here apply to the current workspace; use a scenario variable when a value should differ for one case.</p><div className="categorylinks">{Array.from(new Set(['Project','Load profiles',...p.scenarios.filter((item:D)=>item.enabled).flatMap((item:D)=>basePages(resolveScenarioInputs(p,item),false))])).filter(name=>!['Review','Scenarios','GA','Components'].includes(name)).map(name=><button key={name} onClick={()=>navigate(name)}>{pageNames[name]||name}</button>)}</div><p>Profile columns include the requirements of every enabled scenario. To compare a new demand profile, add it under a different name and select that name in the scenario's annual profile variable.</p><button className="primary" onClick={()=>navigate('Scenarios')}>Return to scenarios</button></section>}
+ {tab==='Shared inputs'&&isAnalysis(p)&&<section className="card"><h2>Shared inputs & profiles</h2><p>Add the time-series data or supporting values needed by your scenarios here. The workspace keeps the original reference inputs separate. Use a scenario variable when a value should differ for one case.</p><div className="categorylinks">{Array.from(new Set(['Project','Load profiles',...p.scenarios.filter((item:D)=>item.enabled).flatMap((item:D)=>basePages(resolveScenarioInputs(p,item),false))])).filter(name=>!['Review','Scenarios','GA','Components'].includes(name)).map(name=><button key={name} onClick={()=>navigate(name)}>{pageNames[name]||name}</button>)}</div><p>Profile columns include the requirements of every enabled scenario. To compare a new demand profile, add it under a different name and select that name in the scenario's annual profile variable.</p><button className="primary" onClick={()=>navigate('Scenarios')}>Return to scenarios</button></section>}
  {tab==='Open project'&&<><section className="card">
    <div className="actions"><button disabled={busy} onClick={backFromProjects}>{backLabel}</button><button disabled={busy} onClick={()=>openSavedProjects(importPurpose)}>Choose a saved project</button></div>
    <span className="eyebrow">{importPurpose==='reference'?'IMPORT A REFERENCE':'IMPORT PROJECT INPUTS'}</span>
@@ -979,10 +951,10 @@ export default function Home() {
 
  {tab==='Operating costs'&&<section className="card"><div className="annualhead"><h2>Component lifecycle costs</h2><button type="button" disabled={busy} onClick={()=>{YearGroup('Financial assumptions');navigate('Annual adjustments');FocusPath('component-factors')}}>Optional yearly O&amp;M and replacement adjustments</button></div>{lifecycleTable('components')}{p.settings.use_bau&&<ExistingAssets project={p} change={change} costs/>}</section>}
 
- {tab==='Scenarios'&&!isAnalysis(p)&&<section className="card analysis-start"><span className="eyebrow">AFTER YOUR BASE CASE</span><h2>Choose a reference project</h2><p>Create scenarios from a configured project. Its profiles, components and costs are copied once; you then specify only what changes. The original project remains available separately.</p><div className="studychoices"><button disabled={busy||!p.profiles.length||!p.settings.name} onClick={()=>task(async()=>startAnalysis(p))}><b>Use this base project</b><span>{p.settings.name||'Complete your base project first'}</span></button><button onClick={()=>openSavedProjects('reference')}><b>Open a reference project</b><span>Choose a saved project or import a compatible project file.</span></button></div><button onClick={()=>navigate('Review')}>Review the base case</button></section>}
+ {tab==='Scenarios'&&!isAnalysis(p)&&<section className="card analysis-start"><span className="eyebrow">AFTER YOUR BASE CASE</span><h2>Choose a reference project</h2><p>Create scenarios from a configured project. The workspace includes the reference profiles, components and costs. Use Save as first if you also want a separate copy of the base project.</p><div className="studychoices"><button disabled={busy||!p.profiles.length||!p.settings.name} onClick={()=>task(async()=>startAnalysis(p))}><b>Use this base project</b><span>{p.settings.name||'Complete your base project first'}</span></button><button onClick={()=>openSavedProjects('reference')}><b>Open a reference project</b><span>Choose a saved project or import a compatible project file.</span></button></div><button onClick={()=>navigate('Review')}>Review the base case</button></section>}
  {tab==='Scenarios'&&isAnalysis(p)&&<>
- <section className="card"><span className="eyebrow">SCENARIO WORKSPACE</span><h2>{p.analysis_workspace.reference_name}</h2><p>Each case starts from the reference inputs. The saved reference project remains available separately.</p>
- <p>Find automatic versions in <button type="button" disabled={busy} onClick={()=>openSavedProjects()}>Open saved project</button>. The first edit to each scenario saves the previous version. Adding or removing scenarios and switching the study mode also save a version.</p>
+ <section className="card"><span className="eyebrow">SCENARIO WORKSPACE</span><h2>{p.analysis_workspace.reference_name}</h2><p>Each case starts from the reference inputs. Use Open reference project to return to those inputs.</p>
+ <p>Use <strong>Save as</strong> to keep this study and its scenarios together. Changes are kept in memory until you save.</p>
  <h3>What should the scenarios test?</h3><div className="studychoices">
  <button disabled={busy} aria-pressed={p.settings.study==='Simulate'} onClick={()=>{change(setAnalysisMode(p,'Simulate'));Notice('Scenarios will simulate the reference sizes and any explicit size changes you add.');}}><b>Simulate reference sizes</b><span>Keep the chosen design and change only the assumptions or capacities entered in each scenario.</span></button>
  <button disabled={busy} aria-pressed={p.settings.study==='Optimize'} onClick={()=>{change(setAnalysisMode(p,'Optimize'));Notice('Set the components and size ranges to optimize. Each case will be optimized separately.');}}><b>Optimize each case</b><span>Find sizes independently for the reference case and each alternative, within explicit ranges.</span></button></div>
@@ -1023,7 +995,7 @@ export default function Home() {
  {tab === 'BoQ rates' && <BoqGuide project={p} items={spec.boq_items} change={change} busy={busy} onOpen={navigate} focusPath={focusPath} onPreliminary={()=>{setting('investment_mode','Preliminary component costs');navigate('Investment costs')}}/>}
  {['Dashboard', 'Executive Summary', 'Energy', 'Business Plan', 'Warnings', 'BoQ'].includes(tab) && <>{!result||!chosen ? <div className="empty"><h2>No results yet</h2><p>Review your data and run a simulation or optimization. No sample results are presented as your project.</p></div> : <><div className="resultbar"><Field label="Scenario" value={chosen.name} options={result.results.map((x: D) => x.name)} change={(v: string) => { Scenario(result.results.findIndex((x: D) => x.name === v)); Offset(0); TablePage(0); }}/><span className={confirmed||resolved.settings.study==='Simulate' ? 'status' : 'status draft'}>{pendingSize ? 'Recalculating selected sizes' : resolved.settings.study==='Simulate'?'Simulated with your sizes':confirmed ? 'Selected design accepted' : chosen.search?.pareto?(chosen.search.pareto.selected_id?'Pareto design selected':'Review Pareto alternatives'):'Review suggested sizes'}</span>{tab!=='Dashboard'&&<button onClick={()=>navigate('Dashboard')}>Results overview</button>}<button disabled={busy||pendingSize||dirty||!freshness.fresh} title={freshness.fresh?undefined:'Recalculate before downloading the run.'} onClick={() => download(exportName(p,'Run','json',runScope(result)), JSON.stringify(runForDownload(result,p)))}>Download run JSON</button></div>{tab==='Dashboard'&&<SizingBasis project={resolved} entry={chosen}/>}<ReportMenu result={result} entry={rawChosen} boqEnabled={boqWorkbookEnabled(p)} busy={busy||pendingSize||dirty} onGlobal={exportGlobal} onAnnual={exportAnnual} onDetails={exportResults} onArchive={exportArchive} onBoq={openBoq}/>{(chosen.case.entered_changes || chosen.case.changes || []).length > 0 && <details><summary>Inputs changed in this scenario</summary><ul>{(chosen.case.entered_changes || chosen.case.changes || []).map((ch: D, i: number) => <li key={i}>{scenarioVariables().find(v => v.target === ch.target.replace(/^years\.\d+\./, 'years.*.'))?.label || ch.target}: <b>{String(ch.value)}</b>{ch.target.startsWith('years.') ? ' · year ' + ch.target.split('.')[1] : ''}</li>)}</ul></details>}{!r.within_budget && <div className="error">Selected design exceeds this scenario’s budget. Simulation is shown, but this is not a budget-compliant design.</div>}{chosen.search?.error&&<div className="error">{chosen.search.error}</div>}{r.reserve_shortfall_kWh>0&&<div className="warning">The selected battery has {money(r.reserve_shortfall_kWh,2)} kWh less usable storage than the configured reserve requires. Increase battery capacity or review the reserve.</div>}{!r.feasible&&(r.continuity_violation??r.violation)>1e-6&&<div className="warning">The selected design does not meet the configured continuity targets. Unserved energy is shown explicitly.</div>}
  {result.results.some((entry:D)=>entry.budget_variant==='without')&&<button onClick={()=>Tab('Compare')}>Compare budget solutions</button>}
- {tab==='Warnings'&&<StudyWarnings entry={chosen} sources={chosen.inputs?.sources||result.project.sources||[]} busy={busy||dirty||pendingSize} currency={currency} onApply={w=>adoptSolution(chosen.name,w)} onKeep={id=>Result({...result,results:result.results.map((entry:D)=>entry.name!==chosen.name?entry:{...entry,warning_decisions:{...entry.warning_decisions,[id]:true}})})}/>}
+ {tab==='Warnings'&&<StudyWarnings entry={chosen} sources={chosen.inputs?.sources||result.project.sources||[]} busy={busy||dirty||pendingSize} currency={currency} onApply={w=>adoptSolution(chosen.name,w)} onKeep={id=>{markUnsaved();Result({...result,results:result.results.map((entry:D)=>entry.name!==chosen.name?entry:{...entry,warning_decisions:{...entry.warning_decisions,[id]:true}})});}}/>}
  {tab==='Executive Summary'&&<><div className="actions"><button type="button" disabled={busy||pendingSize} onClick={openKpis}>Edit financial KPIs</button></div><ExecutiveSummary kpis={kpis} key={chosen.name} entry={chosen} currency={currency} stale={!!(dirty||busy||pendingSize)}/></>}
  {['Dashboard','Business Plan'].includes(tab)&&(tab==='Business Plan'&&!headlineKpis.length?<div className="actions"><button type="button" disabled={busy||!!pendingSize} onClick={openKpis}>Edit financial KPIs</button></div>:<KpiCards key={chosen.name} entry={chosen} currency={currency} kpis={headlineKpis} stale={!!(dirty||pendingSize)} disabled={!!(busy||pendingSize)} onEdit={openKpis}/> )}
  {tab==='Dashboard'&&<section className="card"><div className="actions"><button type="button" className="primary" onClick={()=>navigate('Executive Summary')}>Executive Summary</button><button onClick={()=>navigate('Warnings')}>Warnings · {warningCount(chosen)}</button><button onClick={()=>navigate('Business Plan')}>Cash flow and payback</button><button disabled={busy||dirty||pendingSize} onClick={exportCash}>Download cash flow Excel</button></div>{r.sizing_year&&<p>Service reference · Year {r.sizing_year.year} · {r.sizing_year.profile} · {money(r.sizing_year.load,0)} kWh demand · {money(r.sizing_year.unserved,1)} kWh unmet. The energy limits apply to this year and the entire horizon.</p>}{r.service&&<p><strong>{r.service.failed} of {r.service.periods}</strong> periods missed the minimum service target.</p>}{r.discounted_pbp!=null&&<p>Discounted payback vs BAU · Year <b>{r.discounted_pbp}</b></p>}</section>}
@@ -1051,7 +1023,7 @@ export default function Home() {
  </>}</>}
  {tab === 'About the tool' && <article className="card"><h2>From demand to a design you can explain.</h2><p>Engreen compares PV, battery, diesel and grid configurations using supplied load profiles, explicit operating rules and discrete size steps with Genetic algorithm, Fast search or Complete search. Multi-objective studies compare a Pareto frontier for two or three explicit goals.</p><div className="steps"><div><b>Define</b><p>Users, profiles, assumptions, costs and objective.</p></div><div><b>Size</b><p>Explore capacities within stated limits and budgets.</p></div><div><b>Review</b><p>Accept or override any suggested capacity.</p></div><div><b>Explain</b><p>Inspect dispatch, financial equations and BoQ.</p></div></div><h3>Site first, Excel when you need it</h3><p>Configure every input on this site. Profiles can be entered, pasted or imported. Use your own sizes or optimize within ranges, then change any selected capacity and resimulate. Export Excel only when you want the complete input, formula and result record.</p><h3>No hidden AI decisions</h3><p>No generative AI is used during import, optimization, simulation or financial calculations. Randomness has an explicit seed. PVGIS and ECB are external data sources requested by the user. Missing information is never silently invented.</p><h3>Limits</h3><p>Genetic algorithm and Fast search do not prove global optimality. Complete search checks the chosen discrete grid, subject to its stated combination limit. Multi-objective NSGA-II returns trade-offs among evaluated feasible designs; a complete frontier is claimed only when the full allowed grid has been checked. Interval-based dispatch cannot certify sub-second electrical continuity. Annual category shares allocate demand; they are not independently measured category profiles. Sample annualization does not replace a chronological full-year reliability study.</p><p>Your project stays in this browser or in exported files. PVGIS receives only location and PV settings; ECB receives no load data.</p><a href="https://joint-research-centre.ec.europa.eu/photovoltaic-geographical-information-system-pvgis/using-pvgis-5/api-non-interactive-service_en" target="_blank" rel="noreferrer">Official PVGIS API</a> · <a href="https://www.ecb.europa.eu/stats/policy_and_exchange_rates/euro_reference_exchange_rates/html/index.en.html" target="_blank" rel="noreferrer">ECB reference rates</a></article>}
  {tab === 'Code & methodology' && <section className="card"><h2>Read the calculation, not just its answer</h2><p><b>model.py:</b> input checks, dispatch, detailed BoQ, cash flows and genetic algorithm. <b>run_audit.py</b> checks energy and financial balances and calculates the cost of the next size step. <b>investment.py / investment_options.json:</b> base costs, additional CAPEX items and the choice of investment method. <b>system_config.py / system_options.json:</b> included components and optional inputs. <b>project_io.py:</b> imports, PVGIS alignment and ECB conversion. <b>reports.py:</b> native Excel equations and editable charts. The site and the standalone Excel support the same study activities with their own calculation and data connections. The downloaded site report records the equations used in this run.</p><div className="actions">{['model.py', 'sizing_search.py', 'run_audit.py', 'pareto.py', 'dispatch_report.py', 'existing_assets.py', 'existing_options.json', 'search_options.json', 'investment.py', 'investment_options.json', 'system_config.py', 'system_options.json', 'project_io.py', 'reports.py', 'README_EN.md'].map(n => <button key={n} onClick={() => openCode(n)}>{n}</button>)}<a className="button" href={'/' + codeFile} download>Download selected file</a></div><pre className="source">{code}</pre></section>}
- {tab==='My projects'&&<SavedProjectManager onManage={manageSavedProjects} items={saved} status={savedStatus} error={savedError} busy={busy} currentName={projectActive?(p.settings.name||'Unnamed project'):''} purpose={importPurpose} backLabel={backLabel} onOpen={openSavedProject} onBack={backFromProjects} onImport={()=>openProjectFile(importPurpose)} onRefresh={refreshSavedProjects} onSave={saveSnapshot}/>}
+ {tab==='My projects'&&<SavedProjectManager onManage={manageSavedProjects} items={saved} status={savedStatus} error={savedError} busy={busy||pendingSize} currentName={projectActive?(p.settings.name||'Unnamed project'):''} purpose={importPurpose} backLabel={backLabel} onOpen={openSavedProject} onBack={backFromProjects} onImport={()=>openProjectFile(importPurpose)} onRefresh={refreshSavedProjects} onSave={saveSnapshot}/>}
 
  <CalculationProgress busy={busy} progress={calculationProgress} logs={logs} onCancel={cancel}/>
  {projectActive&&pages(p).includes(tab) && <nav className="wizardfooter" aria-label="Page controls"><button disabled={busy} onClick={()=>navigate(pages(p)[pages(p).indexOf(tab)-1]||'Overview')}>{pages(p).indexOf(tab)===0?'Back to project overview':'Back'}</button><div><b>{pageNames[tab] || tab}</b><span>{tab === 'Review' ? 'Check and confirm your study above' : 'Next: ' + (pageNames[pages(p)[pages(p).indexOf(tab) + 1]] || pages(p)[pages(p).indexOf(tab) + 1])}</span></div>{tab !== 'Review' && <button className="primary" disabled={busy} onClick={continueStep}>Continue to {pageNames[pages(p)[pages(p).indexOf(tab)+1]]||pages(p)[pages(p).indexOf(tab)+1]}</button>}</nav>}

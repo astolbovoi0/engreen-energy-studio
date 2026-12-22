@@ -36,7 +36,7 @@ test('empty saved projects gives one primary back action without a project-selec
   const props={...defaults,onBack:()=>back++,onImport:()=>imports++};
   const html=render(props),actions=buttons(SavedProjects(props));
   assert.match(html,/No saved projects yet/);
-  assert.match(html,/No projects or autosaved drafts are available in this browser/);
+  assert.match(html,/No projects have been saved in this browser/);
   assert.equal((html.match(/>Back to welcome<\/button>/g)||[]).length,1);
   assert.doesNotMatch(html,/Save current project|Refresh list|aria-label="Open project:/);
   const backAction=actions.find(button=>button.props.onClick===props.onBack);
@@ -59,14 +59,14 @@ test('loading and a storage failure are distinct from an empty project library',
   assert.equal(retries,1);
 });
 
-test('the latest automatic draft is shown and opens only after its explicit button is clicked',()=>{
+test('a legacy draft is shown and opens only after its explicit button is clicked',()=>{
   const draft=item('__draft__','Current working design'),named=item('v1','Saved design');
   const opened=[];const props={...defaults,items:[draft,named],onOpen:value=>opened.push(value)};
   const html=render(props),tree=SavedProjects(props);
   assert.equal(opened.length,0);
-  assert.match(html,/Latest autosaved draft/);assert.match(html,/It opens only when you choose it/);
+  assert.match(html,/Draft from an earlier version/);assert.match(html,/It opens only when you choose it/);
   assert(html.indexOf('Current working design')<html.indexOf('Saved design'));
-  buttons(tree).find(button=>button.props['aria-label']==='Open project: Current working design · latest autosaved draft').props.onClick();
+  buttons(tree).find(button=>button.props['aria-label']==='Open project: Current working design · draft from an earlier version').props.onClick();
   assert.equal(opened.length,1);assert.equal(opened[0],draft);
 });
 
@@ -86,7 +86,9 @@ test('an active project offers saving and back context, while an inactive welcom
   const props={...defaults,currentName:'My active project',items:[item('v1','Stored project')],onSave:()=>saves++};
   const html=render(props);
   assert.match(html,/Current project: <strong>My active project<\/strong>/);
-  assert.match(html,/Going back keeps it open/);assert.match(html,/Save current project/);
+  assert.match(html,/Going back keeps it open/);assert.match(html,/Save current project as…/);
+  assert.match(html,/Each confirmed save creates one named copy/);
+  assert.doesNotMatch(html,/automatic draft/);
   buttons(SavedProjects(props)).find(button=>button.props.onClick===props.onSave).props.onClick();
   assert.equal(saves,1);
   assert.doesNotMatch(render({items:props.items}),/Current project:|Save current project/);

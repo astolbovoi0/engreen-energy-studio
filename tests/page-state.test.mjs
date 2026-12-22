@@ -10,7 +10,6 @@ import {boqWorkbookEnabled} from '../app/investment.ts';
 import {initialBoq} from '../app/boq-project.ts';
 import * as state from '../app/project-state.ts';
 import * as workspace from '../app/study-workspace.ts';
-import {scenarioCheckpoint} from '../app/scenario-history.ts';
 import {exportName,runScope} from '../app/export-name.ts';
 
 // Exercise the actual async page handlers without a browser or the numerical
@@ -22,7 +21,6 @@ const handlers=home.body.statements.filter(ts.isFunctionDeclaration);
 const effects=home.body.statements.filter(ts.isExpressionStatement).map(node=>node.expression).filter(node=>ts.isCallExpression(node)&&node.expression.getText(ast)==='useEffect');
 const dependencies=effect=>ts.isArrayLiteralExpression(effect.arguments[1])?effect.arguments[1].elements.map(item=>item.getText(ast)):[];
 const bootstrap=effects.find(effect=>!dependencies(effect).length&&effect.arguments[0].getText(ast).includes("fetch('/defaults.json')"));
-const autosave=effects.find(effect=>dependencies(effect).includes('projectActive'));
 const savedProjectsEffect=effects.find(effect=>dependencies(effect).join(',')==='ready,tab');
 const seed=JSON.parse(fs.readFileSync(new URL('../public/defaults.json',import.meta.url),'utf8'));
 const tick=()=>new Promise(resolve=>setImmediate(resolve));
@@ -44,38 +42,48 @@ function calculated(p,sizes={pv:10,battery:20,power:10,diesel:0,grid:100}){
 function harness(p=project()){
   const timers=new Map();let timerSeq=0;
   const context={...state,...workspace,freshProject,prepareInputs,withConfiguration,blank,structuredClone,Date,crypto,URLSearchParams,AbortController,console,
-    scenarioCheckpoint,editSession:{current:{}},unsavedVersions:[],
+    saveName:'',saving:{current:false},saveDialog:{current:{open:false,showModal(){this.open=true;},close(){this.open=false;}}},
     p,currentUI:{tab:'Supply',inputPage:2},pages:()=>[],spec:{},result:undefined,selected:{},scenario:0,validated:true,busy:false,pendingSize:false,dirty:false,ready:true,
     tab:'Supply',projectActive:true,importPurpose:'project',saved:[],savedStatus:'idle',savedError:'',
     boqWorkbookEnabled,boqOpen:false,setBoqOpen:value=>{context.boqOpen=value;},
     revision:{current:0},latestProject:{current:p},latestResult:{current:undefined},pendingSave:{current:false},resizeGeneration:{current:0},timer:{current:null},
-    worker:{current:null},tasks:{current:{}},requestGeneration:{current:0},saveGeneration:{current:0},draftQueue:{current:Promise.resolve()},
+    worker:{current:null},tasks:{current:{}},requestGeneration:{current:0},
     savedRequest:{current:0},projectReturnTrail:{current:[]},projectTemplate:{current:seed},
     performance,recordRunTiming,allIssues:()=>[],formSections:{},
     setTimeout(fn){const id=++timerSeq;timers.set(id,fn);return id;},clearTimeout(id){timers.delete(id);},
-    library:async()=>[],engine:async(type,args)=>calculated(args.project),fetch:async()=>{throw new Error('Unexpected fetch');},
-    document:{querySelector:()=>null,getElementById:()=>null},window:{scrollTo(){}},
+    writes:[],library:async(action,value)=>{if(action==='save')context.writes.push(structuredClone(value));return [];},
+    engine:async(type,args)=>calculated(args.project),fetch:async()=>{throw new Error('Unexpected fetch');},
+    document:{querySelector:()=>null,getElementById:()=>null},window:{scrollTo(){},confirm:()=>true},
     money:value=>String(value),showIssues(){},keys:['pv','battery','power','diesel','grid']
   };
-  const setters={UnsavedVersions:'unsavedVersions',P:'p',Result:'result',Selected:'selected',Dirty:'dirty',PendingSize:'pendingSize',Confirmed:'confirmed',Validated:'validated',Busy:'busy',Err:'err',Notice:'notice',Tab:'tab',Scenario:'scenario',Offset:'offset',Problems:'problems',Logs:'logs',CalculationState:'calculationProgress',Saved:'saved',SensitivityTarget:'sensitivityTarget',SaveState:'saveState',InputPage:'inputPage',YearGroup:'yearGroup',ProfileEditorOpen:'profileEditorOpen',TablePage:'tablePage',WindowSize:'windowSize',ChartTitle:'chartTitle',Series:'series',NewProfile:'newProfile',TemplateDate:'templateDate',TemplateCount:'templateCount',PasteText:'pasteText',ProjectActive:'projectActive',ImportPurpose:'importPurpose',SavedStatus:'savedStatus',SavedError:'savedError',Spec:'spec',Ready:'ready'};
+  const setters={SaveName:'saveName',P:'p',Result:'result',Selected:'selected',Dirty:'dirty',PendingSize:'pendingSize',Confirmed:'confirmed',Validated:'validated',Busy:'busy',Err:'err',Notice:'notice',Tab:'tab',Scenario:'scenario',Offset:'offset',Problems:'problems',Logs:'logs',CalculationState:'calculationProgress',Saved:'saved',SensitivityTarget:'sensitivityTarget',SaveState:'saveState',InputPage:'inputPage',YearGroup:'yearGroup',ProfileEditorOpen:'profileEditorOpen',TablePage:'tablePage',WindowSize:'windowSize',ChartTitle:'chartTitle',Series:'series',NewProfile:'newProfile',TemplateDate:'templateDate',TemplateCount:'templateCount',PasteText:'pasteText',ProjectActive:'projectActive',ImportPurpose:'importPurpose',SavedStatus:'savedStatus',SavedError:'savedError',Spec:'spec',Ready:'ready'};
   for(const [setter,key] of Object.entries(setters))context[setter]=value=>{context[key]=typeof value==='function'?value(context[key]):value;if(key==='p')context.latestProject.current=context.p;if(key==='result')context.latestResult.current=context.result;};
   vm.createContext(context);
-  for(const name of ['task','restoreViewState','change','setting','run','cancel','resize','recalculateSelectedSizes','choosePareto','fx','pvgis','navigate','openBoq','editBoq','editKpis','backFromProjects','openSavedProjects','openProjectFile','refreshSavedProjects','manageSavedProjects','preserveWorkingProject','openSavedProject','applyImportedProject','closeProject','saveSnapshot','importJSON','openSnapshot','newProject','startAnalysis','returnToReference','adoptSolution']){
+  for(const name of ['task','restoreViewState','change','setting','run','cancel','resize','recalculateSelectedSizes','choosePareto','fx','pvgis','navigate','openBoq','editBoq','editKpis','backFromProjects','openSavedProjects','openProjectFile','refreshSavedProjects','manageSavedProjects','markUnsaved','mayDiscard','confirmSave','openSavedProject','applyImportedProject','closeProject','saveSnapshot','importJSON','openSnapshot','newProject','startAnalysis','returnToReference','adoptSolution']){
     const declaration=handlers.find(node=>node.name?.text===name);
     assert.ok(declaration,`Page handler ${name} exists`);
     const code=ts.transpileModule(declaration.getText(ast),{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.ESNext}}).outputText;
     vm.runInContext(code,context,{filename:`page-handler-${name}.js`});
   }
-  assert.ok(autosave,'Autosave effect exists');
-  // Real React effects capture each render's p/result/selected. Preserve that
-  // behavior instead of accidentally resolving these three through globals.
-  vm.runInContext(ts.transpileModule(`function autosaveForRender(p,result,selected){return (${autosave.arguments[0].getText(ast)});}`,{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.ESNext}}).outputText,context);
   for(const [name,effect] of [['bootstrapForRender',bootstrap],['savedProjectsForRender',savedProjectsEffect]]){
     assert.ok(effect,`${name} effect exists`);
     vm.runInContext(ts.transpileModule(`function ${name}(){return (${effect.arguments[0].getText(ast)});}`,{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.ESNext}}).outputText,context);
   }
   return Object.assign(context,{timers,async flushTimers(){const jobs=[...timers.values()];timers.clear();for(const job of jobs)await job();await tick();}});
 }
+
+test('only explicit Save as confirmation can write to the project library',()=>{
+  const writers=[];
+  function visit(node){
+    if(ts.isCallExpression(node)&&node.expression.getText(ast)==='library'&&node.arguments[0]?.text==='save'){
+      const handler=ts.findAncestor(node,ts.isFunctionDeclaration);
+      writers.push(handler?.name?.text);
+    }
+    ts.forEachChild(node,visit);
+  }
+  visit(home);
+  assert.deepEqual(writers,['confirmSave'],'no effects, checkpoints or project transitions may create copies');
+});
 
 test('opening and editing the optional workbook leaves the current page and selected design in place',async()=>{
   const h=harness(),run=state.bindRunResult(calculated(h.p),h.p);
@@ -96,10 +104,10 @@ test('opening and editing the optional workbook leaves the current page and sele
   }
   h.editBoq(false);assert.equal(boqWorkbookEnabled(h.p),false);
   h.editBoq(true);
-  let saved;
-  h.library=async(action,value)=>{if(action==='save')saved=value;};
-  h.autosaveForRender(h.p,run,h.selected)();await h.flushTimers();
-  assert.equal(saved.project.boq_document.lines[21].rate,173.5);
+  await h.flushTimers();
+  assert.equal(h.pendingSave.current,true);assert.equal(h.writes.length,0);
+  h.saveSnapshot();await h.confirmSave();
+  assert.equal(h.writes.length,1);assert.equal(h.writes[0].project.boq_document.lines[21].rate,173.5);
   assert.equal(h.p.settings.inputs_reviewed,true);
 });
 
@@ -111,8 +119,8 @@ test('welcome loads a blank template without reopening or overwriting the dorman
   const cleanup=h.bootstrapForRender()();await tick();
   assert.equal(h.ready,true);assert.equal(h.spec,schema);assert.equal(h.p.settings.name,'');
   assert.equal(h.projectActive,false);assert.equal(h.tab,'Overview');
-  h.autosaveForRender(h.p,h.result,h.selected)();await h.flushTimers();
-  await h.saveSnapshot();
+  await h.flushTimers();h.saveSnapshot();
+  assert.equal(h.saveDialog.current.open,false);
   assert.equal(calls.length,0,'an inactive welcome must neither restore nor save a project');
   assert.equal(h.pendingSave.current,false);assert.equal(stored.project.settings.name,'Dormant work');
   cleanup();
@@ -126,7 +134,7 @@ test('refreshing input definitions cannot reset an already active project',async
   assert.equal(h.projectActive,true);cleanup();
 });
 
-for(const entry of ['new project','saved project','JSON import'])test(`inactive ${entry} archives the dormant draft before activating new work`,async()=>{
+for(const entry of ['new project','saved project','JSON import'])test(`inactive ${entry} leaves any legacy draft untouched`,async()=>{
   const h=harness(freshProject(seed)),dormantProject=project('Previous working draft'),chosen=project('Chosen project');
   const dormantResult=state.bindRunResult(calculated(dormantProject),dormantProject);
   const dormant={...state.makeSnapshot(dormantProject,dormantResult,state.selectedFromResult(dormantResult),{tab:'Energy'}),id:'__draft__'};
@@ -144,9 +152,7 @@ for(const entry of ['new project','saved project','JSON import'])test(`inactive 
   else if(entry==='saved project')await h.openSavedProject({id:'chosen'});
   else await h.importJSON({name:'chosen.json',text:async()=>JSON.stringify(target)});
   assert.equal(h.err,'');assert.equal(h.projectActive,true);
-  assert.equal(writes.length,1,'preserve the actual dormant work, not the blank welcome template');
-  assert.notEqual(writes[0].id,'__draft__');assert.equal(writes[0].project.settings.name,'Previous working draft');
-  assert.ok(writes[0].result,'the archived copy includes its calculated results');
+  assert.equal(writes.length,0);
   assert.deepEqual(dormant,originalDraft,'opening must not mutate the source snapshot');
   assert.equal(h.p.settings.name,entry==='new project'?'':'Chosen project');
   assert.equal(h.tab,entry==='new project'?'Project guide':'Overview','only new projects start with the guide');
@@ -154,9 +160,8 @@ for(const entry of ['new project','saved project','JSON import'])test(`inactive 
     assert.equal(h.result.project.settings.name,'Chosen project');assert.equal(h.selected.Base.pv,10);
     assert.equal(h.scenario,0);assert.equal(h.inputPage,0,'restored UI indices are clamped to available data');
   }
-  h.autosaveForRender(h.p,h.result,h.selected)();await h.flushTimers();await h.draftQueue.current;
-  assert.equal(writes.length,2);assert.equal(writes[1].id,'__draft__');
-  assert.equal(writes[1].project.settings.name,h.p.settings.name,'the new draft is written only after preserving the old one');
+  await h.flushTimers();assert.equal(writes.length,0);
+  assert.equal(h.pendingSave.current,entry!=='saved project');
 });
 
 test('opening the latest draft explicitly retains its inputs and results without a duplicate archive',async()=>{
@@ -167,7 +172,7 @@ test('opening the latest draft explicitly retains its inputs and results without
   await h.openSavedProject({id:'__draft__'});
   assert.equal(h.err,'');assert.equal(h.p.settings.name,'Latest draft');assert.equal(h.tab,'Overview');
   assert.equal(h.projectActive,true);assert.equal(h.selected.Base.battery,20);assert.ok(h.result);
-  assert.equal(writes.length,0,'an unchanged latest draft does not need to be archived against itself');
+  assert.equal(writes.length,0);assert.equal(h.pendingSave.current,false);
 });
 
 test('entering saved projects automatically loads recent versions and keeps errors distinct from empty',async()=>{
@@ -202,12 +207,12 @@ test('Back returns through the import and project list without changing work or 
   cleanup();
 });
 
-test('opening a saved project preserves edits made while the preceding project is being archived',async()=>{
-  const h=harness(),save=deferred(),raw=state.makeSnapshot(project('Other saved project'));
-  h.library=async action=>action==='get'?raw:save.promise;
+test('a late saved project read cannot overwrite current edits',async()=>{
+  const h=harness(),read=deferred(),raw=state.makeSnapshot(project('Other saved project'));
+  h.library=async action=>{assert.equal(action,'get');return read.promise;};
   const opening=h.openSavedProject({id:'other'});await tick();
   const edited=structuredClone(h.p);edited.components.pv.fixed=37;h.change(edited);
-  save.resolve();await opening;
+  read.resolve(raw);await opening;
   assert.equal(h.p.settings.name,'Page state');assert.equal(h.p.components.pv.fixed,37);
   assert.match(h.err,/changed.*preserved/i);
 });
@@ -221,43 +226,35 @@ test('a missing saved project leaves the welcome inactive and reports a recovera
 });
 
 test('leaving the chooser cancels a late reference open even when the project inputs did not change',async()=>{
-  const h=harness(),save=deferred(),original=h.p;h.Tab('My projects');h.library=()=>save.promise;
-  const opening=h.startAnalysis(h.p);await tick();const revision=h.revision.current;
-  h.navigate('Supply');save.resolve();
-  await assert.rejects(opening,/cancelled.*preserved/i);
+  const h=harness(),read=deferred(),original=h.p;h.Tab('My projects');h.ImportPurpose('reference');
+  h.library=async action=>{assert.equal(action,'get');return read.promise;};
+  const opening=h.openSavedProject({id:'reference'});await tick();const revision=h.revision.current;
+  h.navigate('Supply');read.resolve(state.makeSnapshot(project('Reference')));await opening;
+  assert.match(h.err,/cancelled.*preserved/i);
   assert.equal(h.revision.current,revision);assert.equal(h.p,original);assert.equal(h.tab,'Supply');
   assert.equal(h.p.analysis_workspace,undefined,'the cancelled operation must not create a workspace later');
 });
 
-test('returning home waits for queued work and saves the latest draft before leaving the project',async()=>{
-  const h=harness(),queued=deferred(),save=deferred(),writes=[];
+test('Home respects cancellation, then discards edits without creating a draft',async()=>{
+  const h=harness();
   h.Result(state.bindRunResult(calculated(h.p),h.p));h.Selected(state.selectedFromResult(h.result));
-  h.autosaveForRender(h.p,h.result,h.selected)();
   const edited=structuredClone(h.p);edited.components.pv.fixed=37;h.change(edited);
-  h.Selected({...h.selected,Base:{...h.selected.Base,pv:41}});
-  h.draftQueue.current=queued.promise;
-  h.library=async(action,value)=>{assert.equal(action,'save');writes.push(structuredClone(value));await save.promise;};
-  const closing=h.closeProject();await tick();
-  assert.equal(writes.length,0,'Home must wait for an earlier draft transaction');
+  let prompts=0;h.window.confirm=()=>++prompts>1;
+  await h.closeProject();
   assert.equal(h.projectActive,true);assert.equal(h.tab,'Supply');
-  queued.resolve();await tick();
-  assert.equal(writes.length,1);assert.equal(writes[0].id,'__draft__','Home updates the working draft without creating a named version');
-  assert.equal(writes[0].project.components.pv.fixed,37);assert.equal(writes[0].selected.Base.pv,41);assert.ok(writes[0].result);
-  assert.equal(h.projectActive,true,'the project stays open until persistence succeeds');
-  save.resolve();await closing;
+  assert.equal(h.p.components.pv.fixed,37);assert.equal(h.pendingSave.current,true);
+  assert.equal(h.writes.length,0);
+  await h.closeProject();assert.equal(prompts,2);
   assert.equal(h.projectActive,false);assert.equal(h.tab,'Overview');assert.equal(h.pendingSave.current,false);
   assert.equal(h.p.settings.name,'');assert.equal(h.p.profiles.length,0);assert.equal(h.result,undefined);
   assert.equal(Object.keys(h.selected).length,0);assert.equal(h.dirty,false);
-  h.autosaveForRender(h.p,h.result,h.selected)();await h.flushTimers();await h.draftQueue.current;
-  assert.equal(writes.length,1,'an obsolete autosave timer must not overwrite the flushed draft after Home');
+  await h.flushTimers();assert.equal(h.writes.length,0);
 });
 
-test('a failed Home save keeps the project and unsaved changes open',async()=>{
-  const h=harness(),edited=structuredClone(h.p);edited.components.pv.fixed=37;h.change(edited);
-  const original=h.p;h.library=async()=>{throw new Error('Storage quota exceeded');};
-  await h.closeProject();
-  assert.equal(h.projectActive,true);assert.equal(h.p,original);assert.equal(h.tab,'Supply');
-  assert.equal(h.pendingSave.current,true);assert.match(h.err,/Storage quota exceeded/);
+test('a clean project can close without prompting or writing',async()=>{
+  const h=harness();let prompts=0;h.window.confirm=()=>{prompts++;return false;};
+  await h.closeProject();assert.equal(h.projectActive,false);
+  assert.equal(prompts,0);assert.equal(h.writes.length,0);
 });
 
 test('page run binds the captured request and preserves edits made while engine is running',async()=>{
@@ -269,16 +266,16 @@ test('page run binds the captured request and preserves edits made while engine 
   assert.match(h.notice,/previous inputs/);
 });
 
-test('adopting a solution cannot overwrite edits made while the previous study is being saved',async()=>{
-  const h=harness(),save=deferred();h.Result(state.bindRunResult(calculated(h.p),h.p));h.Selected(state.selectedFromResult(h.result));
-  h.library=()=>save.promise;const operation=h.adoptSolution('Base');await tick();
+test('adopting a solution cannot overwrite edits made during verification',async()=>{
+  const h=harness(),worker=deferred();h.Result(state.bindRunResult(calculated(h.p),h.p));h.Selected(state.selectedFromResult(h.result));
+  h.engine=()=>worker.promise;const operation=h.adoptSolution('Base');await tick();
   const edited=structuredClone(h.p);edited.components.pv.fixed=21;h.change(edited);
-  save.resolve([]);await operation;
-  assert.equal(h.p.components.pv.fixed,21,'late persistence must not replace the edited project');
+  worker.resolve(calculated(edited));await operation;
+  assert.equal(h.p.components.pv.fixed,21);assert.equal(h.writes.length,0);
   assert.match(h.err,/changed|preserved|again/i);
 });
 
-test('adopting a fresh selected solution authorizes its verification run and persists fixed sizes',async()=>{
+test('adopting a fresh selected solution verifies the fixed sizes without saving a version',async()=>{
   const h=harness();h.Result(state.bindRunResult(calculated(h.p),h.p));h.Selected(state.selectedFromResult(h.result));
   let request;
   h.engine=async(type,args)=>{request=args.project;assert.equal(args.project.settings.inputs_reviewed,true);return calculated(args.project);};
@@ -286,6 +283,7 @@ test('adopting a fresh selected solution authorizes its verification run and per
   assert.equal(h.err,'');assert.equal(request.settings.study,'Simulate');
   assert.equal(h.p.components.pv.fixed,10);assert.equal(h.confirmed,true);
   assert.equal(state.resultFreshness(h.p,h.result,h.selected).fresh,true);
+  assert.equal(h.pendingSave.current,true);assert.equal(h.writes.length,0);
 });
 
 test('an empty selected capacity stays editable and does not launch an invalid calculation',async()=>{
@@ -298,12 +296,13 @@ test('an empty selected capacity stays editable and does not launch an invalid c
   assert.equal(calls,1);assert.equal(h.selected.Base.pv,125);
 });
 
-test('creating a scenario workspace preserves edits made during reference persistence',async()=>{
-  const h=harness(),save=deferred();h.library=()=>save.promise;
-  const operation=h.startAnalysis(h.p);await tick();const edited=structuredClone(h.p);edited.components.pv.fixed=21;h.change(edited);
-  save.resolve([]);await operation.catch(error=>h.Err(String(error)));
-  assert.equal(h.p.components.pv.fixed,21);assert.equal(h.p.analysis_workspace,undefined);
-  assert.match(h.err,/changed|preserved|again/i);
+test('applying imported inputs asks before discarding work and keeps the import unsaved',async()=>{
+  const h=harness(),other=project('Imported project');h.setting('name','My edits');
+  h.window.confirm=()=>false;await h.applyImportedProject(other);
+  assert.equal(h.p.settings.name,'My edits');assert.equal(h.pendingSave.current,true);
+  h.window.confirm=()=>true;await h.applyImportedProject(other);
+  assert.equal(h.p.settings.name,'Imported project');assert.equal(h.pendingSave.current,true);
+  assert.equal(h.writes.length,0);
 });
 
 test('starting analysis from a fresh result retains inactive imported scenario presets',async()=>{
@@ -313,14 +312,17 @@ test('starting analysis from a fresh result retains inactive imported scenario p
   assert.equal(workspace.isAnalysis(h.p),true);assert.equal(h.p.scenarios.length,2);
   assert.equal(h.p.scenarios[1].name,'Prepared case');assert.equal(h.p.scenarios[1].enabled,false);
   assert.equal(h.p.scenarios[1].changes[0].value,.3);
+  assert.equal(h.pendingSave.current,true);assert.equal(h.writes.length,0);
 });
 
-test('returning to the reference preserves scenario edits made during save',async()=>{
-  const h=harness(workspace.beginAnalysis(project())),save=deferred();h.library=()=>save.promise;
-  const operation=h.returnToReference();await tick();const edited=structuredClone(h.p);edited.components.pv.fixed=21;h.change(edited);
-  save.resolve([]);await operation;
+test('returning to the reference can be cancelled and never archives a scenario automatically',async()=>{
+  const h=harness(workspace.beginAnalysis(project()));
+  const edited=structuredClone(h.p);edited.components.pv.fixed=21;h.change(edited);
+  h.window.confirm=()=>false;await h.returnToReference();
   assert.equal(h.p.components.pv.fixed,21);assert.equal(workspace.isAnalysis(h.p),true);
-  assert.match(h.err,/changed|preserved|again/i);
+  h.window.confirm=()=>true;await h.returnToReference();
+  assert.equal(h.p.components.pv.fixed,10);assert.equal(workspace.isAnalysis(h.p),false);
+  assert.equal(h.writes.length,0);
 });
 
 test('opening a saved study invalidates a previous pending size recalculation',async()=>{
@@ -350,19 +352,19 @@ test('scenario workspace and immutable reference survive a snapshot round trip',
   h.p.components.pv.fixed=55;assert.equal(base.components.pv.fixed,10);
 });
 
-test('starting a new project saves the previous study before clearing its working state',async()=>{
-  const h=harness(),saved=[];h.Result(state.bindRunResult(calculated(h.p),h.p));h.Selected(state.selectedFromResult(h.result));
-  h.fetch=async()=>({ok:true,json:async()=>seed});h.library=async(action,value)=>saved.push(value);
+test('starting a new project leaves the previous study out of storage',async()=>{
+  const h=harness();h.Result(state.bindRunResult(calculated(h.p),h.p));h.Selected(state.selectedFromResult(h.result));
+  h.fetch=async()=>({ok:true,json:async()=>seed});
   await h.newProject();
-  assert.equal(saved.length,1);assert.equal(saved[0].project.settings.name,'Page state');assert.ok(saved[0].result);
+  assert.equal(h.writes.length,0);assert.equal(h.pendingSave.current,true);
   assert.equal(h.p.settings.name,'');assert.equal(h.p.profiles.length,0);assert.equal(h.result,undefined);assert.equal(h.validated,false);assert.equal(h.pendingSize,false);
-  assert.match(h.notice,/previous work.*available/i);
 });
 
-test('new project does not discard an edit made while the preceding study is being saved',async()=>{
-  const h=harness(),save=deferred();h.fetch=async()=>({ok:true,json:async()=>seed});h.library=()=>save.promise;
-  const operation=h.newProject();await tick();const edited=structuredClone(h.p);edited.components.pv.fixed=21;h.change(edited);save.resolve();await operation;
+test('new project does not discard an edit made while the template loads',async()=>{
+  const h=harness(),defaults=deferred();h.fetch=async()=>({ok:true,json:()=>defaults.promise});
+  const operation=h.newProject();await tick();const edited=structuredClone(h.p);edited.components.pv.fixed=21;h.change(edited);defaults.resolve(seed);await operation;
   assert.equal(h.p.components.pv.fixed,21);assert.match(h.err,/changed.*preserved/);
+  assert.equal(h.writes.length,0);
 });
 
 test('the actual Optimize each case click changes the active workspace after calculated sensitivities',()=>{
@@ -383,43 +385,57 @@ test('the actual Optimize each case click changes the active workspace after cal
   assert.equal(h.p.scenarios.length,caseCount);assert.deepEqual(h.p.analysis_workspace.reference_project,reference);
 });
 
-test('autosave serializes draft writes and never falls back to old inputs after a newer edit',async()=>{
-  const h=harness(),firstSave=deferred(),writes=[];
-  h.Result(state.bindRunResult(calculated(h.p),h.p));h.Selected(state.selectedFromResult(h.result));
-  h.library=async(action,value)=>{writes.push(structuredClone(value));if(writes.length===1)await firstSave.promise;};
-  const cleanup=h.autosaveForRender(h.p,h.result,h.selected)();await h.flushTimers();
-  assert.equal(writes.length,1);
-  const edited=structuredClone(h.p);edited.components.pv.fixed=21;h.change(edited);cleanup();
-  h.autosaveForRender(h.p,h.result,h.selected)();await h.flushTimers();
-  assert.equal(writes.length,1,'a second draft write must wait for the first transaction');
-  firstSave.reject(new Error('QuotaExceededError'));await h.draftQueue.current;
-  assert.equal(writes.length,2,'the obsolete full-run save must not enqueue its old input-only fallback');
-  assert.equal(writes.at(-1).project.components.pv.fixed,21);assert.equal(h.pendingSave.current,false);assert.match(h.saveState,/^Saved /);
+test('opening Save as, cancelling, or submitting a blank name leaves work in memory',async()=>{
+  const h=harness();h.setting('name','Unfinished');
+  h.saveSnapshot();assert.equal(h.saveDialog.current.open,true);assert.equal(h.saveName,'Unfinished');
+  h.SaveName('Cancelled');h.saveDialog.current.close();await h.confirmSave();await h.flushTimers();
+  assert.equal(h.writes.length,0);assert.equal(h.p.settings.name,'Unfinished');
+  h.saveSnapshot();assert.equal(h.saveName,'Unfinished');
+  h.SaveName('   ');await h.confirmSave();await h.flushTimers();
+  assert.equal(h.writes.length,0);assert.equal(h.pendingSave.current,true);
+  assert.equal(h.p.settings.name,'Unfinished');
 });
 
-test('a result or size-only change keeps the draft pending until that newer state is saved',async()=>{
-  const h=harness(),firstSave=deferred(),secondSave=deferred(),writes=[];
-  h.Result(state.bindRunResult(calculated(h.p),h.p));h.Selected(state.selectedFromResult(h.result));
-  h.library=async(action,value)=>{writes.push(structuredClone(value));await (writes.length===1?firstSave.promise:secondSave.promise);};
-  const revision=h.revision.current;
-  const cleanup=h.autosaveForRender(h.p,h.result,h.selected)();await h.flushTimers();
-  h.Selected({...h.selected,Base:{...h.selected.Base,pv:22}});cleanup();h.autosaveForRender(h.p,h.result,h.selected)();await h.flushTimers();
-  firstSave.resolve();await tick();
-  assert.equal(h.revision.current,revision,'selection editing does not change the project revision');
-  assert.equal(h.pendingSave.current,true);assert.equal(h.saveState,'Saving draft…');
-  secondSave.resolve();await h.draftQueue.current;
-  assert.equal(writes.at(-1).selected.Base.pv,22);assert.equal(h.pendingSave.current,false);
+test('a confirmed name writes one restorable copy including results and current sizes',async()=>{
+  const h=harness();h.engine=async(type,args)=>calculated(h.p,args.overrides?.Base);
+  await h.run();await h.flushTimers();
+  assert.ok(h.result);assert.equal(h.pendingSave.current,true);assert.equal(h.writes.length,0);
+  h.saveSnapshot();h.SaveName('  Village  ');await h.confirmSave();
+  assert.equal(h.saveDialog.current.open,false);assert.equal(h.writes.length,1);
+  const [saved]=h.writes;assert.ok(saved.id);assert.notEqual(saved.id,'__draft__');
+  assert.equal(saved.label,'Village');assert.equal(saved.project.settings.name,'Village');
+  assert.equal(h.p.settings.name,'Village');assert.equal(h.pendingSave.current,false);
+  const restored=state.restoreSnapshot(saved);
+  assert.ok(restored.result);assert.equal(restored.selected.Base.pv,10);
+  assert.equal(restored.fresh,true);
+  h.resize('Base','pv',22);await h.flushTimers();
+  assert.equal(h.pendingSave.current,true);assert.equal(h.writes.length,1);
+  assert.equal(saved.selected.Base.pv,10,'later edits must leave the named copy intact');
+  h.saveSnapshot();h.SaveName('Larger PV');await h.confirmSave();
+  assert.equal(h.writes.length,2);assert.notEqual(h.writes[1].id,saved.id);
+  assert.equal(h.writes[1].selected.Base.pv,22);assert.equal(h.pendingSave.current,false);
 });
 
-test('quota fallback saves the latest inputs and states that large results were not persisted',async()=>{
-  const h=harness(),writes=[];h.Result(state.bindRunResult(calculated(h.p),h.p));h.Selected(state.selectedFromResult(h.result));
-  h.library=async(action,value)=>{writes.push(structuredClone(value));if(writes.length===1)throw new Error('QuotaExceededError');};
-  h.autosaveForRender(h.p,h.result,h.selected)();await h.flushTimers();await h.draftQueue.current;
-  assert.equal(writes.length,2);assert.ok(writes[0].result);assert.equal(writes[1].result,undefined);
-  assert.equal(writes[1].project.components.pv.fixed,10);assert.equal(h.pendingSave.current,false);
-  assert.match(h.saveState,/Inputs saved.*download the run/);
+test('repeated confirmation writes once and late completion preserves newer edits',async()=>{
+  const h=harness(),save=deferred(),writes=[];h.setting('name','Working project');
+  h.library=async(action,value)=>{assert.equal(action,'save');writes.push(value);await save.promise;};
+  h.saveSnapshot();h.SaveName('Original sizes');
+  const first=h.confirmSave(),duplicate=h.confirmSave();await tick();
+  assert.equal(writes.length,1);assert.equal(writes[0].project.components.pv.fixed,10);
+  const edited=structuredClone(h.p);edited.components.pv.fixed=21;h.change(edited);
+  save.resolve();await Promise.all([first,duplicate]);await h.flushTimers();
+  assert.equal(writes.length,1);assert.equal(h.pendingSave.current,true);
+  assert.equal(h.p.settings.name,'Working project');assert.equal(h.p.components.pv.fixed,21);
 });
 
+test('a failed manual save preserves edits without writing a fallback copy',async()=>{
+  const h=harness();h.setting('name','My edits');
+  let attempts=0;h.library=async()=>{attempts++;throw new Error('Storage quota exceeded');};
+  h.saveSnapshot();h.SaveName('Proposed name');await h.confirmSave();await h.flushTimers();
+  assert.equal(attempts,1);assert.equal(h.pendingSave.current,true);
+  assert.equal(h.p.settings.name,'My edits');assert.equal(h.saving.current,false);
+  assert.match(h.err,/quota|storage|save/i);
+});
 
 test('choosing a Pareto point applies all capacities atomically and preserves the alternatives',async()=>{
   const h=harness(),run=calculated(h.p);
@@ -487,57 +503,30 @@ test('deleting and undoing saved copies refreshes the list without touching the 
   assert.equal(h.saved.length,2);assert.equal(h.busy,false);
 });
 
-test('scenario session captures the original version once and serializes it before the working draft',async()=>{
+test('scenario edits create no checkpoints and only the explicitly named scenario is persisted',async()=>{
   const p=workspace.beginAnalysis(project('Village'));
   p.scenarios.push({...structuredClone(p.scenarios[0]),name:'Solar'});
-  const h=harness(p),writes=[],saving=deferred();
+  const h=harness(p);
   h.Result(state.bindRunResult(calculated(h.p),h.p));h.Selected(state.selectedFromResult(h.result));
-  h.library=async(action,value)=>{assert.equal(action,'save');writes.push(value);if(writes.length===1)await saving.promise;};
   const rename=name=>h.change({...h.p,scenarios:[h.p.scenarios[0],{...h.p.scenarios[1],name}]});
-  rename('S');rename('Su');rename('Sun');
-  h.autosaveForRender(h.p,h.result,h.selected)();await h.flushTimers();
-  assert.equal(writes.length,1);assert.match(writes[0].label,/Before editing Solar/);
-  assert.notEqual(writes[0].id,'__draft__');
-  assert.equal(writes[0].project.scenarios[1].name,'Solar');
-  assert.equal(state.restoreSnapshot(writes[0]).project.scenarios[1].name,'Solar');
-  assert.ok(writes[0].result);
-  saving.resolve();await h.draftQueue.current;
-  assert.equal(writes.length,2);assert.equal(writes[1].id,'__draft__');assert.equal(writes[1].project.scenarios[1].name,'Sun');
-  await h.saveSnapshot();rename('Wind');await h.draftQueue.current;
-  assert.equal(writes.length,4);assert.match(writes[3].label,/Before editing Sun/);
-  assert.equal(writes[3].project.scenarios[1].name,'Sun');assert.equal(writes[3].result,undefined);
+  rename('S');rename('Su');rename('Sun');await h.flushTimers();
+  assert.equal(h.writes.length,0);assert.equal(h.pendingSave.current,true);
+  h.saveSnapshot();h.SaveName('Scenario study');await h.confirmSave();
+  rename('Wind');await h.flushTimers();
+  assert.equal(h.writes.length,1);assert.equal(h.writes[0].label,'Scenario study');
+  assert.equal(state.restoreSnapshot(h.writes[0]).project.scenarios[1].name,'Sun');
+  assert.equal(h.p.scenarios[1].name,'Wind');assert.equal(h.pendingSave.current,true);
 });
 
-test('scenario edits, additions, removal and mode switches each preserve the pre-change inputs',async()=>{
-  const h=harness(workspace.beginAnalysis(project('Farm'))),writes=[];
-  h.library=async(_,value)=>writes.push(value);
+test('scenario additions, disabling, removal and mode switches stay in memory',async()=>{
+  const h=harness(workspace.beginAnalysis(project('Farm')));
   h.change(structuredClone(h.p));
   h.change({...h.p,scenarios:[...h.p.scenarios,{...structuredClone(h.p.scenarios[0]),name:'Grid'}]});
   h.change({...h.p,scenarios:[h.p.scenarios[0],{...h.p.scenarios[1],enabled:false}]});
   h.change({...h.p,scenarios:[h.p.scenarios[0]]});
   h.change(workspace.setAnalysisMode(h.p,h.p.settings.study==='Optimize'?'Simulate':'Optimize'));
-  await h.draftQueue.current;
-  assert.equal(writes.length,4);assert.equal(new Set(writes.map(x=>x.id)).size,4);
-  assert.equal(writes[0].project.scenarios.length,1);
-  assert.equal(writes[1].project.scenarios[1].enabled,true);
-  assert.equal(writes[2].project.scenarios[1].enabled,false);
-  assert.notEqual(writes[3].project.settings.study,h.p.settings.study);
-});
-
-test('automatic scenario version falls back to inputs or offers a recoverable copy when storage fails',async()=>{
-  for(const full of [true,false]){
-    const h=harness(workspace.beginAnalysis(project('Reserve'))),writes=[];
-    h.Result(state.bindRunResult(calculated(h.p),h.p));h.Selected(state.selectedFromResult(h.result));
-    h.library=async(_,value)=>{writes.push(value);if(full||value.result)throw new Error('Storage full');};
-    h.change({...h.p,scenarios:[...h.p.scenarios,{...structuredClone(h.p.scenarios[0]),name:'BESS'}]});
-    await h.draftQueue.current;
-    assert.equal(writes.length,2);
-    assert.ok(writes[0].result);assert.equal(writes[1].result,undefined);
-    assert.equal(writes[0].id,writes[1].id);
-    assert.equal(h.unsavedVersions.length,full?1:0);
-    const previous=state.restoreSnapshot(full?h.unsavedVersions[0]:writes[1]);
-    assert.equal(previous.project.scenarios.length,1);assert.equal(h.p.scenarios.length,2);
-  }
+  await h.flushTimers();
+  assert.equal(h.writes.length,0);assert.equal(h.pendingSave.current,true);
 });
 
 test('actual Download run JSON button rejects stale, pending and unverified runs, while project inputs remain downloadable',()=>{
@@ -582,6 +571,7 @@ test('editing KPIs preserves current results, validation and the run snapshot ac
   const signature=state.projectSignature(h.p);
   h.editKpis(['capex','ebitda']);
   assert.deepEqual(h.p.financial_kpis,['capex','ebitda']);
+  assert.equal(h.pendingSave.current,true);assert.equal(h.writes.length,0);
   assert.equal(h.p.settings.inputs_reviewed,true);
   assert.equal(h.validated,true);
   assert.equal(state.projectSignature(h.p),signature);
