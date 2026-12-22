@@ -52,12 +52,14 @@ test('load change uses aggregate energy and percentage points, with the displaye
   b.case.load_only_profiles=['Shifted'];
   b.case.changes=[{target:'years.*.profile',value:'Shifted'}];
   b.result.annual[0].curtail=2;
+  b.result.annual[0].grid-=10;
   b.search={pareto:{points:[{sizes:{pv:50}},{sizes:b.result.sizes}]}};
   const before=structuredClone(b),html=render([a,b]);
   assert.match(html,/Load profile/);
   assert.match(html,/N1_P002/);
   assert.match(html,/same installed capacities/);
   assert.match(html,/3 percentage points higher/);
+  assert.match(html,/Grid purchases are 10 kWh lower/);
   assert.match(html,/Grid purchase savings \+5 USD/);
   assert.match(html,/Economic NPV vs BAU is 5 USD higher/);
   assert.equal(compare(b,a).rows.find(r=>r.key==='used').delta,-3);

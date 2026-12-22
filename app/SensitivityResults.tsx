@@ -12,9 +12,10 @@ const join=(labels:string[])=>labels.length<2?labels.join(''):labels.slice(0,-1)
 
 function describe(row:ComparisonMetric){
   const n=row.delta!;
-  if(!visible(n,row.digits))return row.label+' is unchanged.';
+  const subject=row.label+(row.key==='grid'?' are ':' is ');
+  if(!visible(n,row.digits))return subject+'unchanged.';
   const unit=row.unit==='%'?'percentage points':row.unit;
-  return row.label+' is '+number(Math.abs(n),row.digits)+' '+unit+(n>0?' higher.':' lower.');
+  return subject+number(Math.abs(n),row.digits)+' '+unit+(n>0?' higher.':' lower.');
 }
 
 function change(row:ComparisonMetric){
@@ -68,7 +69,7 @@ export default function SensitivityResults({result,stale,kpis,variables}:{
     {selectors}
     <div aria-live="polite">
       <div className="sr-finding">
-        <h3>{b.name} compared with {a.name}</h3>
+        <h3>{b.name} compared with {a.name} · {years} {years===1?'year':'years'}</h3>
         <p>{[benefit,investment,...technical].filter((r):r is ComparisonMetric=>!!r).map(describe).join(' ')}</p>
         {!!drivers?.length&&<p><b>Largest contributions to the NPV change</b> · {drivers.slice(0,2).map(d=>d.label+' '+signed(d.delta)+' '+currency).join(' · ')}</p>}
       </div>
