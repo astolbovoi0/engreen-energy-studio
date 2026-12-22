@@ -100,6 +100,9 @@ def energy_sheet(book,run,side):
         ('charge','Battery charge'),('discharge','Battery discharge'),
         ('starting_soc','Opening stored energy'),('ending_soc','Closing stored energy')]:
         physical(key,label)
+    if 'pv_clipping' in annual[0]:
+        physical('pv_clipping','New PV inverter clipping (before dispatch)')
+        sheet.note(f"Fixed inverter for new PV · {settings['pv_inverter_kw']:g} kW AC. PV generation is shown after clipping.")
     if 'grid_to_battery' in annual[0]:
         physical('grid_to_battery','Grid to battery (included in purchases)')
     cf.supply_split(sheet, run, side)
@@ -190,7 +193,7 @@ def preliminary_sheet(ws,run):
         ws.column_dimensions['B'].width=14
         ws.column_dimensions['D'].width=17
         ws.column_dimensions['H'].width=20
-        reports.write_capex_detail(ws,last+2,run['inputs']['capex_lines'],base_cells)
+        reports.write_capex_detail(ws,last+2,run['inputs']['capex_lines'],base_cells,run['inputs']['settings'].get('pv_inverter_kw'))
         budget=reports.capex_budget_refs(ws,last+2,base_cells)
     link_pcs_quantity(ws,run,base_cells['battery'][0],base_cells['power'][0])
     return dict(gross=f"'BoQ'!G{last}",assets=assets,**budget)
@@ -208,6 +211,8 @@ def detailed_sheet(ws,run):
                 'branch_line','stepup','stepdown','connections','streetlight_spacing','shs','pv_spares',
                 'meter_spares','shipping_capacity','logistics','duties','vat','epc'):
         inputs.append((key,labels[key],settings[key]))
+    if settings.get('pv_inverter_kw') is not None:
+        inputs.append(('pv_inverter_kw','New PV inverter (kW AC)',settings['pv_inverter_kw']))
     ws['B1']='Engreen  |  BoQ · '+str(run['name'])
     ws['C2']='Blue cells contain editable unit prices and assumptions. Quantity inputs start on row 97. Tax rates apply to the cost bases in column F.'
     ws['B96']='Quantity and tax assumptions  ·  New equipment only'

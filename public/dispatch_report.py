@@ -50,6 +50,7 @@ FIELDS = {
     'grid_to_battery': ('Rete alla BESS', 'kW', 'Prelievo per la ricarica prima delle perdite, incluso nel totale rete.'),
     'diesel': ('Produzione diesel totale', 'kW', 'Potenza media totale del diesel al bus, comprensiva della ricarica BESS.'),
     'export': ('Immissione in rete', 'kW', 'Potenza media FV immessa in rete.'),
+    'pv_clipping': ('Clipping inverter FV', 'kW', 'Potenza media del nuovo FV persa per il limite AC prima del dispatch.'),
     'curtail': ('FV non utilizzato', 'kW', 'Potenza media FV disponibile ma non utilizzata né immessa in rete.'),
     'unserved': ('Carico non servito', 'kW', 'Potenza media richiesta dagli utenti e non coperta nell’intervallo.'),
     'served': ('Carico servito', 'kW', 'Potenza media consegnata agli utenti, dopo le perdite di distribuzione.'),

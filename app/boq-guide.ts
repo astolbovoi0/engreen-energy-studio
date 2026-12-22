@@ -112,6 +112,11 @@ export function newInvestmentSizes(project:D,bound:Bound) {
   return z;
 }
 
+export function pvInverterSize(project:D,newPv:Value):Value {
+  const ac=numeric(project.settings?.pv_inverter_kw);
+  return newPv!==null&&newPv>0&&ac!==null&&ac>0?ac:newPv;
+}
+
 function quantities(project:D,bound:Bound) {
   const read=(k:string)=>numeric(project.settings[k]);
   const z=newInvestmentSizes(project,bound);
@@ -128,6 +133,7 @@ function quantities(project:D,bound:Bound) {
     if(value!==null&&basis.round)value=Math.floor(value+.5);
     qty[Number(id)]=value;
   }
+  qty[23]=pvInverterSize(project,z.pv);
   qty[24]=!project.configuration?1:z.battery===null?null:Number(z.battery>0);
   qty[28]=divide(z.diesel,read('diesel_pf'));
   qty[68]=divide(read('main_line'),read('streetlight_spacing'));

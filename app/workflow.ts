@@ -173,6 +173,9 @@ export function issuesFor(p:D,page:string,spec:D,sections:D):Issue[] {
   }
   if(page==='Components'||page==='BAU'){
     const scope=page==='BAU'?'bau_components':'components';
+    if(page==='Components'&&componentSelected(p,'pv')&&!blank(s.pv_inverter_kw)){
+      if(!valid(s.pv_inverter_kw,1e-9))add('settings.pv_inverter_kw','Fixed PV inverter power','Enter a positive AC power in kW or leave the field blank.');
+    }
     if(page==='Components'&&s.power_mode!=='C-rate')add('settings.c_rate','Battery C-rate','Reopen the legacy project to review its C-rate. Project power must follow battery capacity.');
     if(page==='BAU'){if(s.bau_power_mode!==undefined&&!['Follow project','Independent','C-rate'].includes(s.bau_power_mode))add('settings.bau_power_mode','BAU battery power mode','Choose a power mode.');num('bau_initial_capex','BAU initial investment',p.bau_initial_capex);if(componentSelected(p,'battery','bau_components')&&capacityPowerMode(p,'bau_components')==='C-rate')num(s.bau_power_mode==='C-rate'?'settings.bau_c_rate':'settings.c_rate','BAU battery C-rate',capacityCRate(p,'bau_components'),Number.EPSILON);}
     for(const k of keys){
@@ -429,6 +432,8 @@ export function allIssues(p:D,spec:D,sections:D):Issue[]{
 export function prepareInputs(p:D):D {
   const prepareCase=(project:D):D=>{
   const n=applyConfiguration(structuredClone(project)),s=n.settings;
+  if(!componentSelected(n,'pv')||blank(s.pv_inverter_kw))delete s.pv_inverter_kw;
+  else if(valid(s.pv_inverter_kw,1e-9))s.pv_inverter_kw=Number(s.pv_inverter_kw);
   prepareWorkbookCosts(n);
   for(const key of chargingKeys){
     if(!componentSelected(n,'battery','bau_components')||s.system==='Off-grid'&&key.startsWith('grid_charge_'))delete s['bau_'+key];

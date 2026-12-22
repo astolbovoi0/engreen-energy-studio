@@ -20,6 +20,10 @@ const money=(v:number|null)=>v==null?'—':moneyFormat.format(v);
 const qty=(v:number|null,unit='')=>v==null?'—':(qtyFormat.format(v)+' '+unit).trim();
 const baseNames:Record<string,string>={other:'Other initial costs',grid:'Grid and distribution',diesel:'Diesel generator',power:'Battery power / PCS'};
 
+function lineUnit(row:D,settings?:D){
+  return row.boq_row===23&&row.component==='pv'&&settings?.pv_inverter_kw>0?'kW AC':units[row.component];
+}
+
 function previewBudget(p:D,estimate:ReturnType<typeof capexPreview>){
   const scenario=p.scenarios?.[0]||{};
   const code=inputCurrency(p,'scenarios.0.total_budget');
@@ -158,7 +162,7 @@ export default function CapexEditor({project:p,change,busy,invalidPaths,onOpenBo
         <div className="cx-linked cx-header" aria-hidden="true"><span>Use</span>{constrained&&<span>Include in budget</span>}<span>BoQ item</span><span>Applies to</span><span>Qty / base</span><span>Rate</span><span>Amount</span></div>
         {linked.map((row,index)=>{
           const item=estimate.lines[rows.length+index],percent=row.basis==='percent';
-          const unit=row.basis==='unit'?units[row.component]:'';
+          const unit=row.basis==='unit'?lineUnit(row,p.settings):'';
           return <div key={row.id} className={'cx-linked'+(row.enabled?'':' cx-off')}>
             <label className="cx-use"><span>Use</span><input type="checkbox" aria-label={'Use BoQ '+row.label} disabled={busy} checked={!!row.enabled} onChange={e=>editLinked(row,{enabled:e.target.checked})}/></label>
             {include(row,index)}
@@ -177,7 +181,7 @@ export default function CapexEditor({project:p,change,busy,invalidPaths,onOpenBo
       <div className="cx-row cx-header" aria-hidden="true"><span>Use</span>{constrained&&<span>Include in budget</span>}<span>Item</span><span>Applies to</span><span>Basis</span><span>Qty / base</span><span>Rate</span><span>Amount</span><span/></div>
       {rows.map((row,i)=>{
         const f=(key:string,label:string)=>props('capex_lines.'+i+'.'+key,label+' · item '+(i+1));
-        const item=estimate.lines[i],unit=units[row.component];
+        const item=estimate.lines[i],unit=lineUnit(row,p.settings);
         const percent=row.basis==='percent';
         const remove=()=>change({...p,capex_lines:saved.filter(r=>r!==row)});
         return <div className={'cx-row'+(row.enabled?'':' cx-off')} key={row.id}>
@@ -243,7 +247,7 @@ export function CapexBreakdown({boq,currency,entry}:{boq:D;currency:string;entry
       {rows.map((row,i)=><tr key={i}>
         <td style={{whiteSpace:'normal',overflowWrap:'anywhere',minWidth:120}}>{row.base?(baseNames[row.component]||scopes[row.component])+' · base':row.label}</td>
         <td>{scopes[row.component]}</td>
-        <td>{row.basis==='percent'?money(row.quantity):qty(row.quantity,row.base||row.basis==='unit'?units[row.component]:'')}</td>
+        <td>{row.basis==='percent'?money(row.quantity):qty(row.quantity,row.base||row.basis==='unit'?lineUnit(row,entry?.inputs?.settings):'')}</td>
         <td>{qty(row.rate,row.basis==='percent'?'%':'')}</td>
         {showBudget&&<td>{inScope(row.component,budget.mode)&&row.include_in_budget!==false?'Yes':'No'}</td>}
         <td>{money(row.cost)}</td>
