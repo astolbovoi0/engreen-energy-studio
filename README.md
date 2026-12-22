@@ -4,6 +4,15 @@
 
 Engreen Energy Studio accompagna l'utente dal profilo di consumo ai risultati energetici ed economici. Permette di verificare un impianto con taglie già definite oppure di cercare una configurazione entro limiti tecnici e di budget, confrontandola con una situazione di riferimento.
 
+## Percorso finanziario e risultati
+
+- In **Project setup → Financial analysis** scegli **Basic** per prezzi, costi e tasso di sconto. I progetti precedenti con moltiplicatori personalizzati si aprono in **Advanced**. Tornare a Basic conserva i valori nel progetto e sospende gli aggiustamenti per il calcolo.
+- In **Financial inputs** gli aggiustamenti annuali di Advanced incidono sui valori usati nel dimensionamento. I moduli opzionali di finanziamento, fiscalità, ricavi e costi aggiuntivi, capitale circolante, costruzione e riserve si applicano invece alla configurazione scelta, senza modificare i vincoli o la classifica di Pareto. Verifica le ipotesi prima di usare i risultati.
+- Imposta il budget una volta nella configurazione del progetto, oppure per singolo scenario nella relativa scheda. Con un limite attivo puoi chiedere anche il confronto senza budget.
+- Dopo una ricerca multiobiettivo, seleziona un punto del fronte per l'anteprima. Apri i risultati con doppio clic o con il pulsante di conferma. Puoi cambiare punto senza ripetere l'ottimizzazione.
+- Le quattro viste sono **Overview**, **Energy & Dispatch**, **Economics** ed **Export**. In Economics i prospetti aggiuntivi utilizzano i flussi monetari rispetto al BAU quando disponibile. Escludono il valore imputato all'energia non servita. Il piano del debito usa l'investimento netto incrementale positivo. Il prospetto patrimoniale sintetico assume la distribuzione della liquidità disponibile e la copertura dei deficit con capitale proprio.
+- I nuovi prospetti si consultano sul sito. Salva il progetto JSON per conservare le relative ipotesi. Gli Excel globali e i dispatch annuali mantengono il formato precedente.
+
 ## Apri l'applicazione
 
 ### [Apri Engreen Energy Studio](https://astolbovoi0.github.io/engreen-energy-studio/)

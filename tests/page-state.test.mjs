@@ -59,7 +59,7 @@ function harness(p=project()){
   const setters={SaveName:'saveName',P:'p',Result:'result',Selected:'selected',Dirty:'dirty',PendingSize:'pendingSize',Confirmed:'confirmed',Validated:'validated',Busy:'busy',Err:'err',Notice:'notice',Tab:'tab',Scenario:'scenario',Offset:'offset',Problems:'problems',Logs:'logs',CalculationState:'calculationProgress',Saved:'saved',SensitivityTarget:'sensitivityTarget',SaveState:'saveState',InputPage:'inputPage',YearGroup:'yearGroup',ProfileEditorOpen:'profileEditorOpen',TablePage:'tablePage',WindowSize:'windowSize',ChartTitle:'chartTitle',Series:'series',NewProfile:'newProfile',TemplateDate:'templateDate',TemplateCount:'templateCount',PasteText:'pasteText',ProjectActive:'projectActive',ImportPurpose:'importPurpose',SavedStatus:'savedStatus',SavedError:'savedError',Spec:'spec',Ready:'ready'};
   for(const [setter,key] of Object.entries(setters))context[setter]=value=>{context[key]=typeof value==='function'?value(context[key]):value;if(key==='p')context.latestProject.current=context.p;if(key==='result')context.latestResult.current=context.result;};
   vm.createContext(context);
-  for(const name of ['task','restoreViewState','change','setting','run','cancel','resize','recalculateSelectedSizes','choosePareto','fx','pvgis','navigate','openBoq','editBoq','editKpis','backFromProjects','openSavedProjects','openProjectFile','refreshSavedProjects','manageSavedProjects','markUnsaved','mayDiscard','confirmSave','openSavedProject','applyImportedProject','closeProject','saveSnapshot','importJSON','openSnapshot','newProject','startAnalysis','returnToReference','adoptSolution']){
+  for(const name of ['task','restoreViewState','change','setting','run','cancel','resize','recalculateSelectedSizes','choosePareto','inspectScenario','fx','pvgis','navigate','openBoq','editBoq','editKpis','backFromProjects','openSavedProjects','openProjectFile','refreshSavedProjects','manageSavedProjects','markUnsaved','mayDiscard','confirmSave','openSavedProject','applyImportedProject','closeProject','saveSnapshot','importJSON','openSnapshot','newProject','startAnalysis','returnToReference','adoptSolution']){
     const declaration=handlers.find(node=>node.name?.text===name);
     assert.ok(declaration,`Page handler ${name} exists`);
     const code=ts.transpileModule(declaration.getText(ast),{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.ESNext}}).outputText;
@@ -435,6 +435,70 @@ test('a failed manual save preserves edits without writing a fallback copy',asyn
   assert.equal(attempts,1);assert.equal(h.pendingSave.current,true);
   assert.equal(h.p.settings.name,'My edits');assert.equal(h.saving.current,false);
   assert.match(h.err,/quota|storage|save/i);
+});
+
+test('multi-objective runs open the active frontier before the four detailed views',async()=>{
+  const h=harness(),run=calculated(h.p);
+  const point={id:'p0',sizes:run.results[0].result.sizes,feasible:true};
+  run.results[0].search={pareto:{points:[point],representative_id:'p0'}};
+  let runs=0;
+  h.engine=async()=>{runs++;return run;};
+  await h.run();
+  assert.equal(h.tab,'Pareto');
+  h.choosePareto(point);
+  assert.equal(h.tab,'Dashboard');
+  assert.equal(h.pendingSize,false);
+  h.navigate('Pareto');
+  h.choosePareto(point);
+  await h.flushTimers();
+  assert.equal(runs,1,'returning to the current point reuses the computed result');
+  h.openSnapshot(state.makeSnapshot(h.p,h.result,h.selected));
+  assert.equal(h.tab,'Pareto');
+  const single=harness();
+  await single.run();
+  assert.equal(single.tab,'Dashboard');
+  const tabs=home.parent.statements.filter(ts.isVariableStatement)
+    .flatMap(node=>node.declarationList.declarations).find(node=>node.name.getText(ast)==='resultTabs');
+  assert.deepEqual(tabs.initializer.properties.map(p=>p.initializer.text),['Overview','Energy & Dispatch','Economics','Export']);
+});
+
+test('scenario selection resets the chart, offers only that frontier, and rejects stale choices',async()=>{
+  const h=harness();
+  h.p.scenarios.push({...h.p.scenarios[0],name:'Other'});
+  const run=calculated(h.p),first={id:'p0',sizes:run.results[1].result.sizes,feasible:true};
+  const second={id:'p1',sizes:{...first.sizes,pv:20},feasible:true};
+  run.results[1].search={pareto:{points:[first,second],representative_id:'p0'}};
+  h.engine=async()=>run;
+  await h.run();
+  assert.equal(h.scenario,1);
+  assert.equal(h.tab,'Pareto');
+  h.Offset(123);h.TablePage(3);h.inspectScenario(0);
+  assert.equal(h.tab,'Dashboard');
+  assert.equal(h.offset,0);assert.equal(h.tablePage,0);
+  h.choosePareto(second);
+  assert.equal(h.pendingSize,false,'the other scenario has no Pareto set');
+  h.inspectScenario(1);
+  assert.equal(h.tab,'Pareto');
+  h.change({...h.p,settings:{...h.p.settings,buy_price:42}});
+  h.choosePareto(second);
+  assert.equal(h.pendingSize,false);
+  assert.equal(h.tab,'Pareto');
+});
+
+test('a failed Pareto recalculation keeps the last valid result and selection',async()=>{
+  const h=harness(),run=calculated(h.p);
+  const first={id:'p0',sizes:run.results[0].result.sizes,feasible:true};
+  const second={id:'p1',sizes:{...first.sizes,pv:20},feasible:true};
+  run.results[0].search={pareto:{points:[first,second],representative_id:'p0'}};
+  h.Result(state.bindRunResult(run,h.p));h.Selected(state.selectedFromResult(h.result));
+  h.engine=async()=>{throw new Error('Failed to calculate this point.');};
+  h.choosePareto(second);
+  assert.equal(h.selected.Base.pv,10);
+  await h.flushTimers();
+  assert.equal(h.pendingSize,false);
+  assert.equal(h.tab,'Pareto');
+  assert.equal(h.selected.Base.pv,10);
+  assert.equal(state.resultFreshness(h.p,h.result,h.selected).fresh,true);
 });
 
 test('choosing a Pareto point applies all capacities atomically and preserves the alternatives',async()=>{

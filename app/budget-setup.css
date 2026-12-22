@@ -1,0 +1,12 @@
+.budget-input-heading h3 { margin: 0; }
+.budget-mode-choices.budget-setup {
+  min-width: 0;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+}
+.budget-setup > label:focus-within {
+  outline: 2px solid var(--teal);
+  outline-offset: 2px;
+}
+.scenario-budget { margin: 1rem 0; }
+.scenario-budget > summary { cursor: pointer; font-weight: 600; }
+.scenario-budget[open] > summary { margin-bottom: 1rem; }

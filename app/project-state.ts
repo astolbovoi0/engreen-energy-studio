@@ -332,5 +332,5 @@ export function retainLinkedChange(project:D,issue:LinkedChange):D {
 // report. The format is shared between the standalone run and detailed XLSX.
 export function runForDownload(result:D,project:D):D {
   const keys=selectedKpis(project);
-  return {...result,financial_kpis:keys,project:{...result.project,financial_kpis:keys}};
+  return {...result,financial_kpis:keys,project:{...result.project,financial_kpis:keys,...(project.financial_analysis?{financial_analysis:copy(project.financial_analysis)}:{})}};
 }

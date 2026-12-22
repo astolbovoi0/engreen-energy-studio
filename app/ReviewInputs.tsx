@@ -15,8 +15,8 @@ export function useInputView(){
 }
 export function InputViewSwitch({view,choose}:{view:InputView; choose:(mode:InputView)=>void}){
   return <div className="view-switch" role="group" aria-label="Input detail">
-    <span>Input view</span>
-    {(['Basic','Advanced'] as const).map(mode=><button type="button" aria-pressed={mode===view} key={mode} onClick={()=>choose(mode)}>{mode}</button>)}
+    <span>Technical fields</span>
+    {(['Basic','Advanced'] as const).map(mode=><button type="button" aria-pressed={mode===view} key={mode} onClick={()=>choose(mode)}>{mode==='Basic'?'Grouped':'Expanded'}</button>)}
     <small>{view==='Basic'?'Technical settings are grouped under expandable headings.':'All applicable technical fields are shown.'} Switching views keeps every value.</small>
   </div>;
 }
