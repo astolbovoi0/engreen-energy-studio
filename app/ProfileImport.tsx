@@ -5,11 +5,12 @@ import {mergeImportedProfiles, profileImportPlan, type ImportMode} from './profi
 import {scopedColumns,columnImportPlan,mergeProfileColumns,type ProfileScope} from './profile-inputs';
 import {scenarioProfileFields} from './scenario-workspace';
 import {inputCurrency} from './currency-inputs';
+import {loadOnlyScenario,resolveScenarioInputs} from './system-options';
 import './profile-import.css';
 
 type D = Record<string, any>;
 type Source = {name:string; data:ArrayBuffer};
-type Props = {project:D; onChange:(project:D)=>void; callWorker:(type:string,payload:D,file?:ArrayBuffer)=>Promise<any>; busy:boolean; onMessage?:(message:string)=>void;scope?:ProfileScope|'all'};
+type Props = {project:D; onChange:(project:D)=>void; callWorker:(type:string,payload:D,file?:ArrayBuffer)=>Promise<any>; busy:boolean; onMessage?:(message:string)=>void;scope?:ProfileScope|'all';loadOnly?:{index:number;name:string}};
 const allFields = [
   ['profile','Profile name'],['timestamp','Interval start'],['load_kW','Average load (kW)'],['load_kWh','Interval energy (kWh)'],
   ['pv_capacity_factor','PV AC factor (0–1)'],['irradiance_W_m2','Irradiance (W/m²)'],['grid_available','Grid available (0 or 1)'],
@@ -25,8 +26,8 @@ const importErrorMessage = (value:string) => {
   return messages.at(-1)?.[1] || 'The file could not be read. Check the selected format and table layout, or paste the profile table.';
 };
 
-export default function ProfileImport({project,onChange,callWorker,busy,onMessage,scope='all'}:Props) {
-  const fields=allFields.filter(([key])=>scopedColumns[scope==='all'?'load':scope].includes(key)).filter(([key])=>scope!=='prices'||key!=='export_price'||scenarioProfileFields(project).includes(key));
+export default function ProfileImport({project,onChange,callWorker,busy,onMessage,scope='all',loadOnly}:Props) {
+  const fields=allFields.filter(([key])=>!loadOnly||key!=='priority_load_kW').filter(([key])=>scopedColumns[scope==='all'?'load':scope].includes(key)).filter(([key])=>scope!=='prices'||key!=='export_price'||scenarioProfileFields(project).includes(key));
   const series=scope==='grid'||scope==='prices';
   const mappingForScope=(mapping:D)=>Object.fromEntries(Object.entries(mapping).filter(([key])=>fields.some(([field])=>field===key)));
   const valueFields=(mapping:D)=>fields.filter(([key])=>!['profile','timestamp'].includes(key)&&mapping[key]!=null).map(([key])=>key);
@@ -35,6 +36,14 @@ export default function ProfileImport({project,onChange,callWorker,busy,onMessag
   const [options, Options] = useState<D>({delimiter:'auto',profile_name:'Base',mapping:{},decimal:'dot',date_format:'iso'});
   const [tableDirty, TableDirty] = useState(false), [working, Working] = useState(false), [error, ErrorText] = useState('');
   const [mode, Mode] = useState<ImportMode>('add'), [step, Step] = useState<number|null>(null), [confirmed, Confirmed] = useState(false), [projectConfirmed, ProjectConfirmed] = useState(false);
+  const [selected,SelectProfile]=useState('');
+  const base=loadOnly&&project.scenarios[loadOnly.index]?resolveScenarioInputs(project,project.scenarios[loadOnly.index]):null;
+  const ids=[...new Set<string>((base?.years||[]).map((y:D)=>String(y.profile)))];
+  const previewLoad=useMemo(()=>{
+    if(!loadOnly||!parsed)return null;
+    try{return {data:loadOnlyScenario(project,loadOnly.index,loadOnly.name,parsed,selected)};}
+    catch(cause){return {error:(cause as Error).message};}
+  },[project,loadOnly?.index,loadOnly?.name,parsed,selected]);
   const generation = useRef(0);
   useEffect(() => () => {generation.current += 1;}, []);
   const disabled = busy || working;
@@ -46,7 +55,7 @@ export default function ProfileImport({project,onChange,callWorker,busy,onMessag
   }
   function acceptPreview(result:D){
     Parsed(result);Step(supported(result.summary.inferred_step)?result.summary.inferred_step:supported(project.settings.step)?project.settings.step:null);
-    if(scope==='load'&&!columnImportPlan(project,result,valueFields(result.source.mapping),result.summary.inferred_step??project.settings.step).error)Mode('update-values');
+    if(!loadOnly&&scope==='load'&&!columnImportPlan(project,result,valueFields(result.source.mapping),result.summary.inferred_step??project.settings.step).error)Mode('update-values');
   }
   async function inspect(next:Source, config:D={}) {
     const request = ++generation.current;
@@ -105,7 +114,12 @@ export default function ProfileImport({project,onChange,callWorker,busy,onMessag
   const columnSelect = ([key,label]:string[]) => <label className="field" key={key}><span>{label}</span><select aria-label={`Import column for ${label}`} disabled={disabled} value={options.mapping?.[key] ?? ''} onChange={event => changeOption('mapping',{...options.mapping,[key]:event.target.value === '' ? null : Number(event.target.value)})}><option value="">Not supplied</option>{inspection?.headers.map((header:string,index:number) => <option key={index} value={index}>{index+1}. {header || '(unnamed column)'}</option>)}</select></label>;
 
   return <section className="card profileimport" aria-label="Import profiles or a project workbook">
-    <span className="eyebrow">FILE OR COPIED TABLE</span><h2>{scope==='grid'?'Import grid availability':scope==='prices'?'Import interval prices':scope==='load'?'Import load data':'Import with a preview'}</h2>
+    <span className="eyebrow">FILE OR COPIED TABLE</span><h2>{loadOnly?'Load only':scope==='grid'?'Import grid availability':scope==='prices'?'Import interval prices':scope==='load'?'Import load data':'Import with a preview'}</h2>
+    {loadOnly&&<><p>Upload one demand curve with the same timestamps as <b>{project.scenarios[loadOnly.index]?.name}</b>. Only kW or kWh is replaced. Solar production inputs, priority load, tariffs, outage settings, equipment and budget are copied. The starting scenario stays unchanged.</p>
+     {ids.length>1&&<label className="field">Apply the curve to<select value={selected} onChange={ev=>SelectProfile(ev.target.value)}>
+      <option value="">All years (requires matching calendars)</option>
+      {ids.map(id=><option key={id} value={id}>Years using {id}</option>)}
+     </select></label>}</>}
     <p>{series?'Import a CSV or Excel table with dates matching your load calendar. Only the values for this section are updated.':scope==='load'?'Upload the load profile you already created in Excel, import a CSV, or paste its table. Your file supplies both dates and consumption; you do not need to create empty rows.':'Use a CSV, an Excel profile, or paste a table with headers. Review the detected columns and time step, then decide which profiles to keep. An Engreen project workbook opens as a separate project preview.'}</p>
     {scope==='load'&&<p className="profileimport-start-note">15, 30 and 60 minute intervals are supported. Supply average power in kW or energy in kWh for each interval. You will see a preview before any project data changes.</p>}
     <div className="profileimport-tabs" role="group" aria-label="Import source">
@@ -117,7 +131,8 @@ export default function ProfileImport({project,onChange,callWorker,busy,onMessag
     {error && <div className="profileimport-error" role="alert"><p>{importErrorMessage(error)}</p>{importErrorMessage(error)!==error&&<details><summary>Technical details</summary><pre>{error}</pre></details>}</div>}
     {inspection?.warnings?.map((warning:string)=><p className="profileimport-warning" key={warning}>{warning}</p>)}
 
-    {inspection?.kind==='project' && <div className="profileimport-preview">
+    {loadOnly&&inspection?.kind==='project'&&<p role="alert">Choose a table of load values with timestamps.</p>}
+    {!loadOnly&&inspection?.kind==='project' && <div className="profileimport-preview">
       <h3>Full project workbook detected</h3>
       <p><b>{source?.name}</b> · {inspection.project_format}. Applying this replaces the current project inputs, including its profiles.</p>
       <div className="profileimport-stats"><span><b>{valueText(inspection.summary.name)}</b>Project</span><span><b>{count(inspection.summary.intervals)}</b>Supplied intervals</span><span><b>{inspection.summary.years}</b>Economic years</span><span><b>{inspection.summary.scenarios}</b>Enabled scenarios</span></div>
@@ -152,6 +167,14 @@ export default function ProfileImport({project,onChange,callWorker,busy,onMessag
         {parsed.summary.warnings.map((warning:string)=><p className="profileimport-warning" key={warning}>{warning}</p>)}
         {parsed.summary.skipped_empty_rows>0 && <p>{count(parsed.summary.skipped_empty_rows)} completely empty rows were omitted. No demand value was filled.</p>}
         <details><summary>Check the first mapped values</summary><div className="profileimport-scroll"><table><thead><tr>{fields.filter(([key])=>key==='profile'||options.mapping?.[key]!=null).map(([key,label])=><th key={key}>{label}</th>)}</tr></thead><tbody>{parsed.profiles.slice(0,8).map((row:D,index:number)=><tr key={index}>{fields.filter(([key])=>key==='profile'||options.mapping?.[key]!=null).map(([key])=><td key={key}>{valueText(row[key])}</td>)}</tr>)}</tbody></table></div></details>
+        {loadOnly?<>{previewLoad?.error&&<p role="alert" className="profileimport-error">{previewLoad.error}</p>}
+          {previewLoad?.data&&<p><b>{previewLoad.data.name}</b> · {count(previewLoad.data.intervals)} matching intervals · {count(previewLoad.data.total)} kWh in the imported curve · {previewLoad.data.years} project years affected</p>}
+          <div className="actions"><button type="button" className="primary" disabled={disabled||!previewLoad?.data} onClick={()=>{
+            if(!previewLoad?.data)return;
+            try{onChange(previewLoad.data.next);onMessage?.('Created '+previewLoad.data.name+'. Review the scenario and run the comparison.');clear();}
+            catch(cause){ErrorText((cause as Error).message);}
+          }}>Create load-only scenario</button><button type="button" disabled={disabled} onClick={clear}>Cancel import</button></div>
+        </>:<>
         <div className="formgrid"><div className="field"><span>Project time step<InfoPopover title="Project time step">{parsed.summary.inferred_step!=null?`Source timestamps indicate ${parsed.summary.inferred_step*60} minutes.`:'The source does not contain enough consecutive timestamps to infer a step. Confirm it from your data.'} No resampling is performed.</InfoPopover></span><select aria-label="Confirmed import time step" value={step??''} disabled={disabled} onChange={event=>{Step(event.target.value===''?null:Number(event.target.value));Confirmed(false);}}><option value="" disabled>Choose the interval duration</option><option value={.25}>15 minutes</option><option value={.5}>30 minutes</option><option value={1}>60 minutes</option></select></div><div className="field"><span>How to import<InfoPopover title="How to import">{mode==='update-values'?'Updates the selected value columns on matching dates.':mode==='add'?'Keeps existing profiles. New profiles must have different names.':mode==='replace-matching'?'Replaces every row of the incoming profile names. Other profiles stay.':'Removes all existing profile rows and uses this table.'}</InfoPopover></span><select aria-label="Profile import choice" value={mode} disabled={disabled} onChange={event=>{Mode(event.target.value as ImportMode);Confirmed(false);}}>{!series&&<><option value="add">Add new profiles</option><option value="replace-matching">Replace profiles with matching names</option><option value="replace-all">Replace all profiles</option></>}{scope!=='all'&&<option value="update-values">Update values on the existing calendar</option>}</select></div></div>
         <div className="profileimport-stats"><span><b>{count(parsed.profiles.length)}</b>Incoming intervals</span><span><b>{count(plan.removedRows)}</b>Existing intervals removed</span><span><b>{count(plan.resultingRows)}</b>Resulting intervals</span><span><b>{plan.resultingProfiles}</b>Resulting profiles</span></div>
         {step!=null && <p>The imported rows cover {count(parsed.profiles.length*step)} profile-hours at {step*60} minutes per interval. Coverage is checked for each profile after import.</p>}
@@ -162,6 +185,7 @@ export default function ProfileImport({project,onChange,callWorker,busy,onMessag
         {mode!=='add'&&<label className="toggle"><input type="checkbox" checked={confirmed} disabled={disabled||Boolean(plan.error)} onChange={event=>Confirmed(event.target.checked)}/><span>I confirm the {mode==='update-values'?'update of the selected value columns':mode==='replace-matching'?'replacement of matching profiles':'replacement of all profiles'} shown above. Existing values in those rows will be replaced.</span></label>}
         {mode==='add'&&<p>Your existing profiles will be kept. The table shown above is added as a new profile.</p>}
         <div className="actions"><button type="button" className="primary" disabled={disabled||(mode!=='add'&&!confirmed)||Boolean(plan.error)} onClick={applyProfiles}>{mode==='update-values'?'Update values on this calendar':mode==='replace-matching'?'Replace matching profiles':mode==='replace-all'?'Replace all profiles':`Add ${parsed.summary.profiles.length===1?'this profile':`${parsed.summary.profiles.length} profiles`}`}</button><button type="button" disabled={disabled} onClick={clear}>Cancel import</button></div>
+        </>}
       </div>}
     </div>}
   </section>;
