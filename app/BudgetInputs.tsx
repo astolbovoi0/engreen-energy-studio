@@ -2,6 +2,7 @@
 import InfoPopover from './InfoPopover';
 import {fieldId} from './workflow';
 import './budget-inputs.css';
+import './budget-setup.css';
 
 type D = Record<string, any>;
 type Props = {
@@ -50,18 +51,35 @@ export default function BudgetInputs({item, index, currency, study, hasPV, hasBE
       {issue && <small id={id + '-error'} className="budget-input-error">{issue.message}</small>}
     </div>;
   }
+  const modeIssue = problems.find(problem => problem.path === prefix + 'budget_mode');
+  function option(value: string, title: string, hint: string) {
+    const checked = item.budget_mode === value;
+    return <label>
+      <input id={checked || (!enabled && value === 'None') ? modeId : undefined}
+        type="radio" name={modeId + '-type'} value={value} checked={checked}
+        onChange={() => onChange('budget_mode', value)}/>
+      <span><b>{title}</b><small>{hint}</small></span>
+    </label>;
+  }
   return <div className="budget-inputs">
-    <div className="budget-input-heading"><label className="toggle" htmlFor={modeId}><input id={modeId} type="checkbox" checked={enabled} disabled={disabled} onChange={event => onChange('budget_mode', event.target.checked ? 'Shared' : 'None')}/>Set an investment budget</label><InfoPopover title="What the budget limits"><p>A total budget covers base costs and the items you choose to count. Separate limits apply only to the items assigned to PV or BESS and its power converter (PCS). Project-wide costs stay outside both separate limits.</p><p>For example, if you budget 100,000 for equipment and pay 5,000 for engineering separately, clear “Include in budget” for engineering. An equipment purchase of 95,000 leaves 5,000 available. The project still costs 100,000 before funding.</p><p>Grants and community contributions reduce the net investment. Operating costs and future replacements are calculated separately.</p></InfoPopover></div>
-    {!enabled ? <p className="budget-input-status"><b>No investment limit set.</b> The study still includes the investment and operating costs you enter. Enable this option to set a maximum spend.</p> : <>
-      <fieldset className="budget-mode-choices" disabled={disabled}><legend>Apply the limit to</legend>
-        <label><input type="radio" name={modeId + '-type'} value="Shared" checked={item.budget_mode === 'Shared'} onChange={() => onChange('budget_mode', 'Shared')}/><span><b>Total project budget</b><small>One limit for initial costs included in the budget.</small></span></label>
-        <label><input type="radio" name={modeId + '-type'} value="Separate" checked={item.budget_mode === 'Separate'} onChange={() => onChange('budget_mode', 'Separate')}/><span><b>Separate PV and BESS budgets</b><small>Independent limits for PV and for BESS + PCS.</small></span></label>
-      </fieldset>
+    <div className="budget-input-heading">
+      <h3 id={modeId + '-label'}>Investment budget</h3>
+      <InfoPopover title="What the budget limits"><p>Limits apply to initial costs before grants and contributions. Clear “Include in budget” for any cost paid separately, such as engineering. It stays in the financial results.</p><p>Separate limits cover PV and BESS including its power converter. Project-wide costs stay outside both limits.</p></InfoPopover>
+    </div>
+    <fieldset className="budget-mode-choices budget-setup" disabled={disabled}
+      aria-labelledby={modeId + '-label'} aria-invalid={!!modeIssue}
+      aria-describedby={modeIssue ? modeId + '-error' : undefined}>
+      {option('None', 'No budget', 'Include all costs without a spending limit.')}
+      {option('Shared', 'Total project budget', 'Set one limit for the project.')}
+      {option('Separate', 'Separate PV and BESS budgets', 'Set individual limits for PV and BESS + PCS.')}
+    </fieldset>
+    {modeIssue && <p className="budget-input-error" id={modeId + '-error'}>{modeIssue.message}</p>}
+    {enabled && <>
       {!validCurrency && <p className="budget-input-status">Choose the cost currency before entering an amount. <button type="button" onClick={onCurrency}>Choose cost currency</button></p>}
       <div className="formgrid">{item.budget_mode === 'Shared' ? amount('total_budget', 'Total investment budget') : <>{hasPV && amount('pv_budget', 'PV investment budget')}{hasBESS && amount('bess_budget', 'BESS + PCS investment budget')}</>}</div>
       <BudgetRunOption item={item} index={index} study={study} disabled={disabled} onChange={onChange}/>
       {item.budget_mode === 'Separate' && !hasPV && !hasBESS && <p className="warning">This system has no PV or BESS to constrain. Choose Total project budget to limit its initial investment.</p>}
-      <p className="budget-input-status"><b>Limits apply before grants and contributions.</b> {item.budget_mode === 'Separate' && 'Project-wide items stay outside both limits. '}Clearing “Include in budget” keeps the cost in CAPEX and the financial results. {study === 'Optimize' ? 'The optimizer checks the budget at each size.' : 'Simulation keeps your chosen capacities and reports whether they exceed the budget.'}</p>
+      <p className="budget-input-status">{study === 'Optimize' ? 'Limits apply before grants and contributions.' : 'Simulation keeps your chosen capacities and reports whether the investment exceeds the limit.'}</p>
     </>}
   </div>;
 }

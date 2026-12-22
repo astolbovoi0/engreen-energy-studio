@@ -1,3 +1,5 @@
+import {activeFinanceInputs,advancedFinance} from './finance-mode.ts';
+import {financeIssues} from './project-finance.ts';
 import {factorNames} from './component-factors.ts';
 import {capexIssues} from './capex-lines.ts';
 import {manualItems,prepareWorkbookCosts,workbookCosts} from './boq-costs.ts';
@@ -131,6 +133,7 @@ function outagePeriodCapacity(p:D):{hours:number;profile:string;period:string}|n
   const shortest=[...groups.values()].sort((a,b)=>a.count-b.count)[0];return shortest?{hours:shortest.count*p.settings.step,profile:shortest.profile,period:shortest.period}:null;
 }
 export function issuesFor(p:D,page:string,spec:D,sections:D):Issue[] {
+  p=activeFinanceInputs(p);
   const out:Issue[]=[],s=p.settings;
   const add=(path:string,label:string,message:string,extra:Partial<Issue>={})=>{if(!out.some(x=>x.path===path))out.push({page,path,label,message,...extra});};
   const num=(path:string,label:string,v:any,min=0,max=Infinity)=>{if(!valid(v,min,max))add(path,label,blank(v)?'Enter a value. Blank is not zero.':min===Number.EPSILON?'Enter a positive number'+(max<Infinity?' no greater than '+max:'')+'.':`Enter a number from ${min}${max<Infinity?' to '+max:' or above'}.`);};
@@ -236,6 +239,10 @@ export function issuesFor(p:D,page:string,spec:D,sections:D):Issue[] {
     if(i>=0)add('profiles.'+i+'.'+key,label,`Row ${i+1}: supply ${label.toLowerCase()} for every interval.`,{row:i,page});
   };
   if(page==='Years'||page==='Annual adjustments'){
+    if(page==='Annual adjustments'&&advancedFinance(p)&&p.financial_analysis?.options){
+      const errors=financeIssues(p.financial_analysis.options,p.years.length);
+      if(errors.length)add('financial_analysis','Advanced finance',errors.join(' '));
+    }
     const ids=new Set(p.profiles.map((r:D)=>r.profile));
     if(s.operation_year!==undefined&&(!Number.isInteger(s.operation_year)||!valid(s.operation_year,1900,9900))){
       add('settings.operation_year','First operating year','Use a whole year from 1900 to 9900, or leave this blank to use the date of the load profile.',{yearGroup:'Financial assumptions'});
@@ -413,6 +420,7 @@ export function issuesFor(p:D,page:string,spec:D,sections:D):Issue[] {
   return out;
 }
 export function allIssues(p:D,spec:D,sections:D):Issue[]{
+  p=activeFinanceInputs(p);
   const base=pages(p).filter(x=>x!=='Review').flatMap(page=>issuesFor(p,page,spec,sections));
   // A scenario may activate a previously unused input (e.g. constant prices).
   p.scenarios.forEach((c:D,i:number)=>{
@@ -430,6 +438,7 @@ export function allIssues(p:D,spec:D,sections:D):Issue[]{
 }
 // Only neutral placeholders for mathematically unused fields. Never repair active inputs.
 export function prepareInputs(p:D):D {
+  p=activeFinanceInputs(p);
   const prepareCase=(project:D):D=>{
   const n=applyConfiguration(structuredClone(project)),s=n.settings;
   if(!componentSelected(n,'pv')||blank(s.pv_inverter_kw))delete s.pv_inverter_kw;
@@ -449,7 +458,7 @@ export function prepareInputs(p:D):D {
     if(!componentSelected(n,'battery'))delete n.autonomy.soc;
     if(!componentSelected(n,'diesel')){delete n.autonomy.tank;delete n.autonomy.fill;}
   }
-  delete n.boq_requested;delete n.financial_kpis;
+  delete n.boq_requested;delete n.financial_kpis;delete n.financial_analysis;
   for(const [key,value] of Object.entries({...searchDefaults,...existingDefaults}))if(s[key]===undefined)s[key]=value;
   // Only the calculation copy is normalized: saved user inputs remain untouched.
   if(!canEstimateYears(n))s.estimate_energy=false;
