@@ -36,7 +36,7 @@ def project_annual(settings, year, first, last, sizes):
     # Older annual records only tracked the duration of grid outages.
     ready = min(offline, max(0., row.get('diesel_running_h', offline)))
     diesel_max = sizes['diesel'] * (ready + (online if settings['diesel_mode']=='Dispatchable' else 0.))
-    grid = max(0., total - diesel_max, min(total * share, grid_max, total - row['diesel_to_battery']))
+    grid = max(row.get('grid_to_battery',0.), total - diesel_max, min(total * share, grid_max, total - row['diesel_to_battery']))
     row['grid'] = min(grid, max(0.,total - row['diesel_to_battery']))
     row['diesel'] = max(0., total - row['grid'])
     row['diesel_to_load'] = max(0., row['diesel'] - row['diesel_to_battery'])

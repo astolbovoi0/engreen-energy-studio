@@ -89,10 +89,11 @@ def _write_xlsx(wb, streams):
                 continue
             count, rows = mapping[path]
             before, marker, after = raw.partition(b'</sheetData>')
-            if not marker or b'A1:AM1"' not in before:
+            end=b'A1:AO' if b'A1:AO1"' in before else b'A1:AM'
+            if not marker or end+b'1"' not in before:
                 raise ValueError('Unexpected dispatch sheet layout.')
             with dst.open(path,'w') as stream:
-                stream.write(before.replace(b'A1:AM1"', ('A1:AM%d"' % (count+1)).encode(), 1))
+                stream.write(before.replace(end+b'1"', end+str(count+1).encode()+b'"', 1))
                 rows.seek(0)
                 with gzip.GzipFile(fileobj=rows,mode='rb') as body:
                     shutil.copyfileobj(body,stream,131072)

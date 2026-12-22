@@ -51,7 +51,7 @@ def _side(p, result, baseline):
         if installed['diesel'] or a['diesel'] or a['diesel_to_battery'] or a['diesel_to_load']:
             compare('diesel', a['diesel'], a['diesel_to_battery'] + a['diesel_to_load'], n)
         if installed['battery'] or a['charge'] or a['pv_charge'] or a['diesel_to_battery']:
-            compare('charging', a['charge'], a['pv_charge'] + a['diesel_to_battery'], n)
+            compare('charging', a['charge'], a['pv_charge'] + a['diesel_to_battery'] + a.get('grid_to_battery',0), n)
         if a.get('estimated'):
             estimated += 1
         elif installed['battery'] > 0:
